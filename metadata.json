@@ -1,0 +1,8 @@
+{
+  "name": "cherry — Premium Companionship Marketplace",
+  "description": "A discreet, modern Miami-inspired adult companionship marketplace prototype with synchronized client, service provider, and administrative experiences.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

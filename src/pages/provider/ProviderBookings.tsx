@@ -1,0 +1,287 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Calendar,
+  CheckCircle2,
+  Clock,
+  Flag,
+  MapPin,
+  MessageCircle,
+  Navigation,
+  Play,
+} from 'lucide-react';
+import { useCherry } from '../../hooks/useCherry';
+import {
+  BOOKING_STATUS_META,
+  formatCurrency,
+  formatDate,
+  formatTime12h,
+} from '../../utils/format';
+
+type ManageTab = 'pending' | 'upcoming' | 'active' | 'completed' | 'cancelled';
+
+export function ProviderBookings() {
+  const {
+    state,
+    activeProvider,
+    acceptBookingRequest,
+    rejectBookingRequest,
+    updateBookingStatus,
+    cancelBooking,
+    toggleLocationConsent,
+    navigateProvider,
+    openReportModal,
+  } = useCherry();
+
+  const [tab, setTab] = useState<ManageTab>('upcoming');
+
+  const myBookings = useMemo(
+    () => state.bookings.filter((b) => b.providerId === activeProvider.id),
+    [state.bookings, activeProvider.id]
+  );
+
+  const grouped = useMemo(
+    () => ({
+      pending: myBookings.filter((b) => b.status === 'pending'),
+      upcoming: myBookings.filter((b) => ['accepted', 'confirmed'].includes(b.status)),
+      active: myBookings.filter((b) => b.status === 'in_progress'),
+      completed: myBookings.filter((b) => b.status === 'completed'),
+      cancelled: myBookings.filter((b) => ['cancelled', 'rejected'].includes(b.status)),
+    }),
+    [myBookings]
+  );
+
+  const activeList = grouped[tab];
+
+  const openChat = (clientId: string) => {
+    const conv = state.conversations.find(
+      (c) => c.clientId === clientId && c.providerId === activeProvider.id
+    );
+    navigateProvider('messages', { conversationId: conv?.id });
+  };
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="font-display text-3xl sm:text-4xl font-semibold text-[#25131F]">
+          Booking management
+        </h1>
+        <p className="text-sm text-[#6B5362] mt-1">
+          Update engagement statuses in real time for {activeProvider.displayName}.
+        </p>
+      </div>
+
+      {/* Tabs */}
+      <div className="flex items-center gap-1 p-1 bg-white border border-[#EFE0E7] rounded-xl overflow-x-auto no-scrollbar">
+        {[
+          { id: 'pending' as const, label: 'Pending', count: grouped.pending.length },
+          { id: 'upcoming' as const, label: 'Upcoming', count: grouped.upcoming.length },
+          { id: 'active' as const, label: 'In progress', count: grouped.active.length },
+          { id: 'completed' as const, label: 'Completed', count: grouped.completed.length },
+          { id: 'cancelled' as const, label: 'Cancelled', count: grouped.cancelled.length },
+        ].map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => setTab(item.id)}
+            className={`h-10 px-4 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 tabular-nums transition-colors ${
+              tab === item.id
+                ? 'bg-[#25131F] text-white font-semibold'
+                : 'text-[#6B5362] hover:text-[#25131F]'
+            }`}
+          >
+            {item.label} ({item.count})
+          </button>
+        ))}
+      </div>
+
+      {activeList.length === 0 ? (
+        <div className="bg-white border border-[#EFE0E7] rounded-2xl p-12 text-center">
+          <p className="font-display text-2xl font-semibold text-[#25131F]">
+            No {tab} bookings
+          </p>
+          <p className="text-sm text-[#6B5362] mt-1">
+            Bookings in this stage will appear here automatically as statuses change.
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {activeList.map((bk) => {
+            const meta = BOOKING_STATUS_META[bk.status];
+            const bothLocation =
+              bk.locationSharing.clientConsent && bk.locationSharing.providerConsent;
+
+            return (
+              <article
+                key={bk.id}
+                className="bg-white border border-[#EFE0E7] rounded-2xl p-5 space-y-4"
+              >
+                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+                  <div className="flex items-start gap-3.5 min-w-0">
+                    <div className="w-12 h-12 rounded-xl bg-[#25131F] text-white text-sm font-semibold flex items-center justify-center shrink-0">
+                      {bk.clientInitials}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs text-[#6B5362] tabular-nums">
+                        <span className={`font-semibold ${meta.textClass}`}>{meta.label}</span>
+                        {' · '}
+                        {bk.referenceCode}
+                      </p>
+                      <h3 className="font-display text-xl font-semibold text-[#25131F] mt-0.5">
+                        {bk.clientName}
+                      </h3>
+                      <p className="text-sm text-[#43303C]">{bk.serviceTitle}</p>
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#6B5362] mt-1.5 tabular-nums">
+                        <span className="inline-flex items-center gap-1">
+                          <Calendar className="w-3.5 h-3.5" />
+                          {formatDate(bk.date)}
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          <Clock className="w-3.5 h-3.5" />
+                          {formatTime12h(bk.time)} ({bk.durationHours} hrs)
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          <MapPin className="w-3.5 h-3.5" />
+                          {bk.meetingArrangement} — {bk.venueNotes}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="sm:text-right shrink-0">
+                    <p className="font-mono text-lg font-semibold text-[#25131F] tabular-nums">
+                      {formatCurrency(bk.providerPayout)}
+                    </p>
+                    <p className="text-[11px] text-[#6B5362]">Simulated net payout</p>
+                  </div>
+                </div>
+
+                {/* Mutual consent arrival sharing */}
+                {['confirmed', 'in_progress'].includes(bk.status) && (
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#FFF8FB] border border-[#EFE0E7] rounded-xl px-4 py-3 text-xs">
+                    <div className="flex items-start gap-2.5">
+                      <Navigation
+                        className={`w-4 h-4 mt-0.5 shrink-0 ${
+                          bothLocation ? 'text-emerald-600' : 'text-[#6B5362]'
+                        }`}
+                      />
+                      <div>
+                        <p className="font-semibold text-[#25131F]">
+                          {bothLocation
+                            ? 'Live arrival pin sharing active (mutual consent)'
+                            : 'Consent-based arrival location sharing'}
+                        </p>
+                        <p className="text-[#6B5362]">
+                          You: {bk.locationSharing.providerConsent ? 'Opted in' : 'Off'} ·{' '}
+                          {bk.clientName.split(' ')[0]}:{' '}
+                          {bk.locationSharing.clientConsent ? 'Opted in' : 'Off'}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => toggleLocationConsent(bk.id, 'provider')}
+                      className={`h-8 px-3 rounded-lg text-xs font-semibold whitespace-nowrap self-start sm:self-auto ${
+                        bk.locationSharing.providerConsent
+                          ? 'bg-[#25131F] text-white'
+                          : 'bg-white border border-[#EFE0E7] text-[#25131F] hover:border-[#F42E85]'
+                      }`}
+                    >
+                      {bk.locationSharing.providerConsent ? 'Revoke consent' : 'Enable my consent'}
+                    </button>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[#EFE0E7]">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {bk.status === 'pending' && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => acceptBookingRequest(bk.id)}
+                          className="h-9 px-4 rounded-xl bg-[#F42E85] text-white text-xs font-semibold hover:bg-[#D91F55]"
+                        >
+                          Accept &amp; confirm
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => rejectBookingRequest(bk.id)}
+                          className="h-9 px-3.5 rounded-xl border border-[#EFE0E7] text-xs font-semibold text-[#D91F55] hover:bg-rose-50"
+                        >
+                          Decline
+                        </button>
+                      </>
+                    )}
+                    {bk.status === 'accepted' && (
+                      <button
+                        type="button"
+                        onClick={() => updateBookingStatus(bk.id, 'confirmed')}
+                        className="h-9 px-4 rounded-xl bg-[#F42E85] text-white text-xs font-semibold hover:bg-[#D91F55]"
+                      >
+                        Mark confirmed
+                      </button>
+                    )}
+                    {bk.status === 'confirmed' && (
+                      <button
+                        type="button"
+                        onClick={() => updateBookingStatus(bk.id, 'in_progress')}
+                        className="h-9 px-4 rounded-xl bg-[#F42E85] text-white text-xs font-semibold hover:bg-[#D91F55] inline-flex items-center gap-1.5"
+                      >
+                        <Play className="w-3.5 h-3.5" />
+                        Start booking
+                      </button>
+                    )}
+                    {bk.status === 'in_progress' && (
+                      <button
+                        type="button"
+                        onClick={() => updateBookingStatus(bk.id, 'completed')}
+                        className="h-9 px-4 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 inline-flex items-center gap-1.5"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        Mark completed
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => openChat(bk.clientId)}
+                      className="h-9 px-3.5 rounded-xl border border-[#EFE0E7] text-xs font-medium text-[#25131F] hover:bg-[#FFF8FB] inline-flex items-center gap-1.5"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5 text-[#D91F55]" />
+                      Message
+                    </button>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    {['accepted', 'confirmed'].includes(bk.status) && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          cancelBooking(bk.id, 'Cancelled by service provider.', 'provider')
+                        }
+                        className="h-9 px-3 rounded-xl text-xs font-medium text-[#D91F55] hover:bg-rose-50"
+                      >
+                        Cancel
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        openReportModal({
+                          targetType: 'booking',
+                          targetId: bk.id,
+                          targetName: `Booking ${bk.referenceCode} (${bk.clientName})`,
+                        })
+                      }
+                      className="h-9 px-2.5 rounded-xl text-xs text-[#6B5362] hover:text-[#D91F55] inline-flex items-center gap-1"
+                    >
+                      <Flag className="w-3.5 h-3.5" />
+                      Report
+                    </button>
+                  </div>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}

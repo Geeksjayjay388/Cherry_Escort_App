@@ -1,0 +1,507 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Calendar,
+  Clock,
+  Flag,
+  MapPin,
+  MessageCircle,
+  Navigation,
+  Star,
+  X,
+} from 'lucide-react';
+import { useCherry } from '../../hooks/useCherry';
+import { Booking } from '../../types';
+import {
+  BOOKING_STATUS_META,
+  formatCurrency,
+  formatDate,
+  formatTime12h,
+} from '../../utils/format';
+import { SafeImage } from '../../components/SafeImage';
+
+type BookingTab = 'upcoming' | 'pending' | 'completed' | 'cancelled';
+
+export function ClientBookings() {
+  const {
+    state,
+    activeClient,
+    navigateClient,
+    viewProviderProfile,
+    startOrOpenConversation,
+    cancelBooking,
+    toggleLocationConsent,
+    submitReview,
+    openReportModal,
+    switchRole,
+  } = useCherry();
+
+  const [tab, setTab] = useState<BookingTab>('upcoming');
+  const [selectedBookingId, setSelectedBookingId] = useState<string | null>(null);
+  const [cancelTargetId, setCancelTargetId] = useState<string | null>(null);
+  const [cancelReason, setCancelReason] = useState('');
+  const [reviewTarget, setReviewTarget] = useState<Booking | null>(null);
+  const [reviewRating, setReviewRating] = useState(5);
+  const [reviewComment, setReviewComment] = useState('');
+
+  const clientBookings = useMemo(
+    () => state.bookings.filter((b) => b.clientId === activeClient.id),
+    [state.bookings, activeClient.id]
+  );
+
+  const grouped = useMemo(
+    () => ({
+      upcoming: clientBookings.filter((b) =>
+        ['accepted', 'confirmed', 'in_progress'].includes(b.status)
+      ),
+      pending: clientBookings.filter((b) => b.status === 'pending'),
+      completed: clientBookings.filter((b) => b.status === 'completed'),
+      cancelled: clientBookings.filter((b) =>
+        ['cancelled', 'rejected'].includes(b.status)
+      ),
+    }),
+    [clientBookings]
+  );
+
+  const activeList = grouped[tab];
+  const detailBooking = clientBookings.find((b) => b.id === selectedBookingId) ?? null;
+
+  const handleConfirmCancel = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!cancelTargetId) return;
+    cancelBooking(cancelTargetId, cancelReason, 'client');
+    setCancelTargetId(null);
+    setCancelReason('');
+  };
+
+  const handleReviewSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reviewTarget || !reviewComment.trim()) return;
+    submitReview(reviewTarget.id, reviewRating, reviewComment);
+    setReviewTarget(null);
+    setReviewComment('');
+    setReviewRating(5);
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div>
+          <h1 className="font-display text-3xl sm:text-4xl font-semibold text-[#25131F]">
+            My bookings
+          </h1>
+          <p className="text-sm text-[#6B5362] mt-1">
+            Track pending requests, upcoming engagements, and live mutual check-in consent.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => navigateClient('explore')}
+          className="h-10 px-4 rounded-xl bg-[#F42E85] hover:bg-[#D91F55] text-white text-xs font-semibold transition-colors self-start sm:self-auto whitespace-nowrap"
+        >
+          New booking
+        </button>
+      </div>
+
+      {/* Segmented tabs */}
+      <div className="flex items-center gap-1 p-1 bg-white border border-[#EFE0E7] rounded-xl overflow-x-auto no-scrollbar">
+        {[
+          { id: 'upcoming' as const, label: 'Upcoming', count: grouped.upcoming.length },
+          { id: 'pending' as const, label: 'Pending', count: grouped.pending.length },
+          { id: 'completed' as const, label: 'Completed', count: grouped.completed.length },
+          { id: 'cancelled' as const, label: 'Cancelled & declined', count: grouped.cancelled.length },
+        ].map((item) => {
+          const active = tab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setTab(item.id)}
+              className={`h-10 px-4 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 tabular-nums ${
+                active
+                  ? 'bg-[#25131F] text-white font-semibold'
+                  : 'text-[#6B5362] hover:text-[#25131F]'
+              }`}
+            >
+              {item.label} ({item.count})
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Bookings list */}
+      {activeList.length === 0 ? (
+        <div className="bg-white border border-[#EFE0E7] rounded-2xl p-12 text-center space-y-3">
+          <p className="font-display text-2xl font-semibold text-[#25131F]">
+            No {tab} bookings
+          </p>
+          <p className="text-sm text-[#6B5362] max-w-sm mx-auto">
+            {tab === 'pending'
+              ? 'Submitted booking requests awaiting provider confirmation appear here.'
+              : 'Explore verified Miami companions to schedule your next evening.'}
+          </p>
+          <button
+            type="button"
+            onClick={() => navigateClient('explore')}
+            className="h-10 px-5 rounded-xl bg-[#FCE7EF] text-[#D91F55] text-xs font-semibold"
+          >
+            Discover companions
+          </button>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {activeList.map((bk) => {
+            const meta = BOOKING_STATUS_META[bk.status];
+            const canCancel = ['pending', 'accepted', 'confirmed'].includes(bk.status);
+            const bothLocationConsented =
+              bk.locationSharing.clientConsent && bk.locationSharing.providerConsent;
+
+            return (
+              <article
+                key={bk.id}
+                className="bg-white border border-[#EFE0E7] rounded-2xl p-5 space-y-4"
+              >
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="flex items-start gap-4 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => viewProviderProfile(bk.providerId)}
+                      className="w-16 h-16 rounded-xl overflow-hidden shrink-0"
+                    >
+                      <SafeImage
+                        src={bk.providerPhoto}
+                        alt={bk.providerName}
+                        fallbackName={bk.providerName}
+                        className="w-full h-full"
+                      />
+                    </button>
+                    <div className="min-w-0">
+                      <p className="text-xs text-[#6B5362] tabular-nums">
+                        <span className={`font-semibold ${meta.textClass}`}>{meta.label}</span>
+                        {' · '}
+                        {bk.referenceCode}
+                      </p>
+                      <h3 className="font-display text-xl font-semibold text-[#25131F] mt-0.5 truncate">
+                        {bk.providerName}
+                      </h3>
+                      <p className="text-sm text-[#43303C] truncate">{bk.serviceTitle}</p>
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#6B5362] mt-1.5 tabular-nums">
+                        <span className="inline-flex items-center gap-1">
+                          <Calendar className="w-3.5 h-3.5" />
+                          {formatDate(bk.date)}
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          <Clock className="w-3.5 h-3.5" />
+                          {formatTime12h(bk.time)} ({bk.durationHours} hrs)
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          <MapPin className="w-3.5 h-3.5" />
+                          {bk.meetingArrangement} · {bk.providerNeighborhood}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="sm:text-right shrink-0">
+                    <p className="text-lg font-semibold text-[#25131F] tabular-nums">
+                      {formatCurrency(bk.totalAmount)}
+                    </p>
+                    <p className="text-[11px] text-[#6B5362]">Simulated total</p>
+                  </div>
+                </div>
+
+                {bk.rejectionReason && (
+                  <p className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3.5 py-2.5">
+                    <strong>Provider note:</strong> {bk.rejectionReason}
+                  </p>
+                )}
+
+                {bk.cancellationReason && (
+                  <p className="text-xs text-[#6B5362] bg-[#FFF8FB] border border-[#EFE0E7] rounded-xl px-3.5 py-2.5">
+                    <strong>Cancellation note ({bk.cancelledBy}):</strong> {bk.cancellationReason}
+                  </p>
+                )}
+
+                {/* Mutual consent live arrival sharing indicator for confirmed / active bookings */}
+                {['confirmed', 'in_progress'].includes(bk.status) && (
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#FFF8FB] border border-[#EFE0E7] rounded-xl px-4 py-3 text-xs">
+                    <div className="flex items-start gap-2.5">
+                      <Navigation className={`w-4 h-4 shrink-0 mt-0.5 ${bothLocationConsented ? 'text-emerald-600' : 'text-[#6B5362]'}`} />
+                      <div>
+                        <p className="font-semibold text-[#25131F]">
+                          {bothLocationConsented
+                            ? 'Live arrival sharing active (both consented)'
+                            : 'Consent-based arrival location sharing'}
+                        </p>
+                        <p className="text-[#6B5362] mt-0.5">
+                          You: {bk.locationSharing.clientConsent ? 'Opted in' : 'Off'} ·{' '}
+                          {bk.providerName.split(' ')[0]}:{' '}
+                          {bk.locationSharing.providerConsent ? 'Opted in' : 'Off'}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => toggleLocationConsent(bk.id, 'client')}
+                      className={`h-8 px-3 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap self-start sm:self-auto ${
+                        bk.locationSharing.clientConsent
+                          ? 'bg-[#25131F] text-white'
+                          : 'bg-white border border-[#EFE0E7] text-[#25131F] hover:border-[#F42E85]'
+                      }`}
+                    >
+                      {bk.locationSharing.clientConsent ? 'Revoke consent' : 'Enable my consent'}
+                    </button>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[#EFE0E7]">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedBookingId(bk.id)}
+                      className="h-9 px-3.5 rounded-xl border border-[#EFE0E7] text-xs font-semibold text-[#25131F] hover:bg-[#FFF8FB]"
+                    >
+                      View details
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => startOrOpenConversation(bk.providerId)}
+                      className="h-9 px-3.5 rounded-xl border border-[#EFE0E7] text-xs font-medium text-[#25131F] hover:bg-[#FFF8FB] inline-flex items-center gap-1.5"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5 text-[#D91F55]" />
+                      Message
+                    </button>
+                    {bk.status === 'pending' && (
+                      <button
+                        type="button"
+                        onClick={() => switchRole('provider', bk.providerId)}
+                        className="h-9 px-3.5 rounded-xl bg-[#FCE7EF] text-[#D91F55] text-xs font-semibold hover:bg-[#f9d4e3]"
+                      >
+                        Demo: Review as {bk.providerName.split(' ')[0]}
+                      </button>
+                    )}
+                    {bk.status === 'completed' && !bk.reviewSubmitted && (
+                      <button
+                        type="button"
+                        onClick={() => setReviewTarget(bk)}
+                        className="h-9 px-3.5 rounded-xl bg-[#F42E85] text-white text-xs font-semibold hover:bg-[#D91F55] inline-flex items-center gap-1.5"
+                      >
+                        <Star className="w-3.5 h-3.5" />
+                        Leave review
+                      </button>
+                    )}
+                    {bk.status === 'completed' && bk.reviewSubmitted && (
+                      <span className="text-xs text-emerald-700 font-medium px-2">
+                        Review submitted
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    {canCancel && (
+                      <button
+                        type="button"
+                        onClick={() => setCancelTargetId(bk.id)}
+                        className="h-9 px-3 rounded-xl text-xs font-medium text-[#D91F55] hover:bg-rose-50"
+                      >
+                        Cancel request
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        openReportModal({
+                          targetType: 'booking',
+                          targetId: bk.id,
+                          targetName: `Booking ${bk.referenceCode} (${bk.providerName})`,
+                        })
+                      }
+                      className="h-9 px-2.5 rounded-xl text-xs text-[#6B5362] hover:text-[#D91F55] inline-flex items-center gap-1"
+                    >
+                      <Flag className="w-3.5 h-3.5" />
+                      Dispute
+                    </button>
+                  </div>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Booking Details Modal */}
+      {detailBooking && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#25131F]/60 backdrop-blur-xs p-0 sm:p-4">
+          <div className="w-full sm:max-w-lg bg-white rounded-t-3xl sm:rounded-2xl border border-[#EFE0E7] shadow-2xl overflow-hidden">
+            <div className="px-6 py-4 border-b border-[#EFE0E7] flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-semibold text-[#25131F]">
+                  Booking {detailBooking.referenceCode}
+                </h3>
+                <p className={`text-xs font-medium ${BOOKING_STATUS_META[detailBooking.status].textClass}`}>
+                  {BOOKING_STATUS_META[detailBooking.status].label} — {BOOKING_STATUS_META[detailBooking.status].description}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedBookingId(null)}
+                className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-[#6B5362] hover:bg-[#FCE7EF]/60"
+                aria-label="Close"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-6 space-y-4 text-sm">
+              <div className="space-y-2.5">
+                <div className="flex justify-between gap-4">
+                  <span className="text-[#6B5362]">Companion</span>
+                  <span className="font-semibold text-[#25131F]">{detailBooking.providerName}</span>
+                </div>
+                <div className="flex justify-between gap-4">
+                  <span className="text-[#6B5362]">Service</span>
+                  <span className="font-medium text-[#25131F] text-right">{detailBooking.serviceTitle}</span>
+                </div>
+                <div className="flex justify-between gap-4">
+                  <span className="text-[#6B5362]">Date &amp; time</span>
+                  <span className="font-medium text-[#25131F] tabular-nums">
+                    {formatDate(detailBooking.date)} · {formatTime12h(detailBooking.time)}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-4">
+                  <span className="text-[#6B5362]">Duration</span>
+                  <span className="font-medium text-[#25131F] tabular-nums">{detailBooking.durationHours} hours</span>
+                </div>
+                <div className="flex justify-between gap-4">
+                  <span className="text-[#6B5362]">Setting</span>
+                  <span className="font-medium text-[#25131F]">{detailBooking.meetingArrangement}</span>
+                </div>
+                <div className="flex justify-between gap-4">
+                  <span className="text-[#6B5362]">Venue notes</span>
+                  <span className="font-medium text-[#25131F] text-right max-w-[60%]">{detailBooking.venueNotes}</span>
+                </div>
+                {detailBooking.clientNotes && (
+                  <div className="flex justify-between gap-4">
+                    <span className="text-[#6B5362]">Your note</span>
+                    <span className="text-[#43303C] text-right max-w-[60%]">{detailBooking.clientNotes}</span>
+                  </div>
+                )}
+              </div>
+
+              <div className="border-t border-[#EFE0E7] pt-3 space-y-1.5 text-sm">
+                <div className="flex justify-between text-[#6B5362]">
+                  <span>
+                    {formatCurrency(detailBooking.hourlyRate)} × {detailBooking.durationHours} hrs
+                  </span>
+                  <span className="tabular-nums">{formatCurrency(detailBooking.subtotal)}</span>
+                </div>
+                <div className="flex justify-between text-[#6B5362]">
+                  <span>Service fee (simulated)</span>
+                  <span className="tabular-nums">{formatCurrency(detailBooking.platformFee)}</span>
+                </div>
+                <div className="flex justify-between font-semibold text-[#25131F] text-base pt-1">
+                  <span>Total (simulated)</span>
+                  <span className="tabular-nums">{formatCurrency(detailBooking.totalAmount)}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Cancel Booking Modal */}
+      {cancelTargetId && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#25131F]/60 backdrop-blur-xs p-0 sm:p-4">
+          <form
+            onSubmit={handleConfirmCancel}
+            className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl border border-[#EFE0E7] p-6 space-y-4 shadow-2xl"
+          >
+            <h3 className="text-base font-semibold text-[#25131F]">Cancel booking request</h3>
+            <p className="text-xs text-[#6B5362] leading-relaxed">
+              The companion will be notified immediately. Cancellations made more than 24 hours ahead release the simulated hold in full.
+            </p>
+            <textarea
+              rows={3}
+              value={cancelReason}
+              onChange={(e) => setCancelReason(e.target.value)}
+              placeholder="Optional note (e.g. flight rescheduled)..."
+              className="w-full rounded-xl border border-[#EFE0E7] px-3.5 py-2.5 text-sm focus:border-[#F42E85] focus:outline-none resize-none"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setCancelTargetId(null)}
+                className="h-10 px-4 rounded-xl border border-[#EFE0E7] text-xs font-semibold text-[#25131F]"
+              >
+                Keep booking
+              </button>
+              <button
+                type="submit"
+                className="h-10 px-4 rounded-xl bg-[#D91F55] text-white text-xs font-semibold hover:bg-[#b81746]"
+              >
+                Confirm cancel
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Verified Review Modal */}
+      {reviewTarget && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#25131F]/60 backdrop-blur-xs p-0 sm:p-4">
+          <form
+            onSubmit={handleReviewSubmit}
+            className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl border border-[#EFE0E7] p-6 space-y-4 shadow-2xl"
+          >
+            <h3 className="font-display text-2xl font-semibold text-[#25131F]">
+              Review {reviewTarget.providerName}
+            </h3>
+            <p className="text-xs text-[#6B5362]">
+              {reviewTarget.serviceTitle} · {formatDate(reviewTarget.date)}
+            </p>
+            <div className="flex items-center gap-2">
+              {[1, 2, 3, 4, 5].map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  onClick={() => setReviewRating(n)}
+                  className="p-1.5"
+                  aria-label={`Rate ${n} stars`}
+                >
+                  <Star
+                    className={`w-7 h-7 ${
+                      n <= reviewRating
+                        ? 'fill-[#F42E85] text-[#F42E85]'
+                        : 'text-[#DFC9D4]'
+                    }`}
+                  />
+                </button>
+              ))}
+            </div>
+            <textarea
+              rows={4}
+              required
+              value={reviewComment}
+              onChange={(e) => setReviewComment(e.target.value)}
+              placeholder="Share polite, discreet feedback about your evening..."
+              className="w-full rounded-xl border border-[#EFE0E7] px-3.5 py-2.5 text-sm focus:border-[#F42E85] focus:outline-none resize-none"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setReviewTarget(null)}
+                className="h-10 px-4 rounded-xl border border-[#EFE0E7] text-xs font-semibold text-[#25131F]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="h-10 px-5 rounded-xl bg-[#F42E85] text-white text-xs font-semibold hover:bg-[#D91F55]"
+              >
+                Publish review
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}

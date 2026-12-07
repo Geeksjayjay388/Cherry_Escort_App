@@ -1,0 +1,418 @@
+import React, { useMemo, useState } from 'react';
+import {
+  LayoutGrid,
+  List,
+  Map as MapIcon,
+  RotateCcw,
+  Search,
+  SlidersHorizontal,
+} from 'lucide-react';
+import { useCherry } from '../../hooks/useCherry';
+import { MIAMI_NEIGHBORHOODS, SERVICE_CATEGORIES } from '../../services/seedData';
+import { ProviderCard } from '../../components/ProviderCard';
+import { MiamiMap } from '../../components/MiamiMap';
+import { formatCurrency } from '../../utils/format';
+
+export function ClientDiscover() {
+  const {
+    state,
+    activeClient,
+    exploreSearchQuery,
+    setExploreSearchQuery,
+    exploreCategoryFilter,
+    setExploreCategoryFilter,
+    setSelectedLocation,
+    toggleSaveProvider,
+    viewProviderProfile,
+    openBookingModal,
+  } = useCherry();
+
+  const [viewMode, setViewMode] = useState<'grid' | 'list' | 'map'>('grid');
+  const [showFilters, setShowFilters] = useState(false);
+  const [maxPrice, setMaxPrice] = useState<number>(750);
+  const [onlyAvailable, setOnlyAvailable] = useState(false);
+  const [onlyVerified, setOnlyVerified] = useState(false);
+  const [minRating, setMinRating] = useState<number>(0);
+  const [sortBy, setSortBy] = useState<'featured' | 'price-asc' | 'price-desc' | 'rating' | 'distance'>('featured');
+  const [mapSelectedId, setMapSelectedId] = useState<string | null>(null);
+
+  const filteredProviders = useMemo(() => {
+    const q = exploreSearchQuery.trim().toLowerCase();
+    const list = state.providers.filter((p) => {
+      if (p.accountStatus !== 'active') return false;
+      if (activeClient.blockedIds.includes(p.id)) return false;
+      if (state.selectedLocation !== 'All Miami') {
+        if (
+          p.neighborhood !== state.selectedLocation &&
+          !p.serviceAreas.includes(state.selectedLocation)
+        ) {
+          return false;
+        }
+      }
+      if (exploreCategoryFilter !== 'All' && !p.categories.includes(exploreCategoryFilter)) {
+        return false;
+      }
+      if (p.startingPrice > maxPrice) return false;
+      if (onlyAvailable && !p.isOnline) return false;
+      if (onlyVerified && p.verificationStatus !== 'verified') return false;
+      if (p.rating < minRating) return false;
+      if (q) {
+        const haystack = [
+          p.displayName,
+          p.neighborhood,
+          p.headline,
+          p.shortBio,
+          ...p.languages,
+          ...p.categories,
+          ...p.services.map((s) => s.title),
+        ]
+          .join(' ')
+          .toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+      return true;
+    });
+
+    return [...list].sort((a, b) => {
+      if (sortBy === 'price-asc') return a.startingPrice - b.startingPrice;
+      if (sortBy === 'price-desc') return b.startingPrice - a.startingPrice;
+      if (sortBy === 'rating') return b.rating - a.rating;
+      if (sortBy === 'distance') return a.distanceMiles - b.distanceMiles;
+      return Number(b.isFeatured) - Number(a.isFeatured) || b.rating - a.rating;
+    });
+  }, [
+    state.providers,
+    state.selectedLocation,
+    activeClient.blockedIds,
+    exploreSearchQuery,
+    exploreCategoryFilter,
+    maxPrice,
+    onlyAvailable,
+    onlyVerified,
+    minRating,
+    sortBy,
+  ]);
+
+  const activeFilterCount =
+    (state.selectedLocation !== 'All Miami' ? 1 : 0) +
+    (exploreCategoryFilter !== 'All' ? 1 : 0) +
+    (maxPrice < 750 ? 1 : 0) +
+    (onlyAvailable ? 1 : 0) +
+    (onlyVerified ? 1 : 0) +
+    (minRating > 0 ? 1 : 0);
+
+  const resetFilters = () => {
+    setExploreSearchQuery('');
+    setExploreCategoryFilter('All');
+    setSelectedLocation('All Miami');
+    setMaxPrice(750);
+    setOnlyAvailable(false);
+    setOnlyVerified(false);
+    setMinRating(0);
+    setSortBy('featured');
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Page heading & view mode switcher */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div>
+          <h1 className="font-display text-3xl sm:text-4xl font-semibold text-[#25131F]">
+            Discover companions
+          </h1>
+          <p className="text-sm text-[#6B5362] mt-1 tabular-nums">
+            Showing {filteredProviders.length} of {state.providers.filter((p) => p.accountStatus === 'active').length} adult profiles in{' '}
+            {state.selectedLocation}
+          </p>
+        </div>
+
+        <div className="flex items-center gap-1 p-1 bg-white border border-[#EFE0E7] rounded-xl self-start sm:self-auto">
+          {[
+            { id: 'grid' as const, label: 'Grid', icon: LayoutGrid },
+            { id: 'list' as const, label: 'List', icon: List },
+            { id: 'map' as const, label: 'Map', icon: MapIcon },
+          ].map((tab) => {
+            const Icon = tab.icon;
+            const active = viewMode === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setViewMode(tab.id)}
+                className={`h-9 px-3 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                  active
+                    ? 'bg-[#25131F] text-white'
+                    : 'text-[#6B5362] hover:text-[#25131F]'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Search & Primary Filter Toolbar */}
+      <div className="bg-white border border-[#EFE0E7] rounded-2xl p-4 space-y-4">
+        <div className="flex flex-col md:flex-row gap-3">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-[#6B5362] absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={exploreSearchQuery}
+              onChange={(e) => setExploreSearchQuery(e.target.value)}
+              placeholder="Search name, neighborhood, language, or service..."
+              className="w-full h-11 pl-10 pr-4 rounded-xl border border-[#EFE0E7] bg-[#FFF8FB]/60 text-sm text-[#25131F] focus:border-[#F42E85] focus:bg-white focus:outline-none"
+            />
+          </div>
+
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+            <select
+              value={state.selectedLocation}
+              onChange={(e) => setSelectedLocation(e.target.value)}
+              aria-label="Filter by neighborhood"
+              className="h-11 px-3.5 rounded-xl border border-[#EFE0E7] bg-white text-sm text-[#25131F] focus:border-[#F42E85] focus:outline-none flex-1 sm:flex-none"
+            >
+              {MIAMI_NEIGHBORHOODS.map((n) => (
+                <option key={n} value={n}>
+                  {n}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+              aria-label="Sort companions"
+              className="h-11 px-3.5 rounded-xl border border-[#EFE0E7] bg-white text-sm text-[#25131F] focus:border-[#F42E85] focus:outline-none flex-1 sm:flex-none"
+            >
+              <option value="featured">Sort: Featured</option>
+              <option value="rating">Highest rated</option>
+              <option value="distance">Nearest first</option>
+              <option value="price-asc">Price: Low to high</option>
+              <option value="price-desc">Price: High to low</option>
+            </select>
+
+            <button
+              type="button"
+              onClick={() => setShowFilters((v) => !v)}
+              className={`h-11 px-4 rounded-xl border text-sm font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 ${
+                showFilters || activeFilterCount > 0
+                  ? 'border-[#F42E85] bg-[#FCE7EF]/50 text-[#D91F55]'
+                  : 'border-[#EFE0E7] bg-white text-[#25131F] hover:border-[#FF8DB7]'
+              }`}
+            >
+              <SlidersHorizontal className="w-4 h-4" />
+              <span>Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Category horizontal tabs */}
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+          {['All', ...SERVICE_CATEGORIES].map((cat) => {
+            const active = exploreCategoryFilter === cat;
+            return (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setExploreCategoryFilter(cat)}
+                className={`h-9 px-3.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  active
+                    ? 'bg-[#FCE7EF] text-[#D91F55] font-semibold'
+                    : 'text-[#6B5362] hover:bg-[#FFF8FB] hover:text-[#25131F]'
+                }`}
+              >
+                {cat}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Expandable fine-grain filters */}
+        {showFilters && (
+          <div className="pt-4 border-t border-[#EFE0E7] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 items-end">
+            <div>
+              <div className="flex items-center justify-between text-xs mb-2">
+                <span className="font-medium text-[#25131F]">Max starting rate</span>
+                <span className="font-semibold text-[#D91F55] tabular-nums">
+                  {formatCurrency(maxPrice)}/hr
+                </span>
+              </div>
+              <input
+                type="range"
+                min={350}
+                max={750}
+                step={25}
+                value={maxPrice}
+                onChange={(e) => setMaxPrice(Number(e.target.value))}
+                className="w-full accent-[#F42E85]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[#25131F] mb-2">
+                Minimum rating
+              </label>
+              <div className="flex items-center gap-1.5">
+                {[0, 4.8, 4.9, 4.95].map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    onClick={() => setMinRating(r)}
+                    className={`flex-1 h-9 rounded-lg border text-xs font-medium tabular-nums transition-colors ${
+                      minRating === r
+                        ? 'border-[#F42E85] bg-[#FCE7EF]/60 text-[#D91F55]'
+                        : 'border-[#EFE0E7] text-[#6B5362] hover:text-[#25131F]'
+                    }`}
+                  >
+                    {r === 0 ? 'Any' : `${r}+`}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-2.5">
+              <label className="inline-flex items-center gap-2.5 text-sm text-[#25131F] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={onlyAvailable}
+                  onChange={(e) => setOnlyAvailable(e.target.checked)}
+                  className="h-4 w-4 accent-[#F42E85]"
+                />
+                <span>Available online today</span>
+              </label>
+              <label className="inline-flex items-center gap-2.5 text-sm text-[#25131F] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={onlyVerified}
+                  onChange={(e) => setOnlyVerified(e.target.checked)}
+                  className="h-4 w-4 accent-[#F42E85]"
+                />
+                <span>Verified identity only</span>
+              </label>
+            </div>
+
+            <div className="flex justify-start lg:justify-end">
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="h-10 px-4 rounded-xl border border-[#EFE0E7] text-xs font-semibold text-[#6B5362] hover:text-[#25131F] inline-flex items-center gap-1.5"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                Reset filters
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Results View */}
+      {filteredProviders.length === 0 ? (
+        <div className="bg-white border border-[#EFE0E7] rounded-2xl p-12 text-center space-y-3">
+          <p className="font-display text-2xl font-semibold text-[#25131F]">
+            No matching profiles
+          </p>
+          <p className="text-sm text-[#6B5362] max-w-md mx-auto">
+            Try widening your price range, switching neighborhoods, or clearing your search query.
+          </p>
+          <button
+            type="button"
+            onClick={resetFilters}
+            className="mt-2 h-11 px-5 rounded-xl bg-[#F42E85] text-white text-sm font-semibold hover:bg-[#D91F55]"
+          >
+            Clear all filters
+          </button>
+        </div>
+      ) : viewMode === 'map' ? (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+          <div className="lg:col-span-8">
+            <MiamiMap
+              providers={filteredProviders}
+              selectedProviderId={mapSelectedId ?? filteredProviders[0]?.id}
+              onSelectProvider={(id) => setMapSelectedId(id || null)}
+              onViewProfile={viewProviderProfile}
+              onBookNow={openBookingModal}
+              heightClass="h-[480px] lg:h-[600px]"
+            />
+          </div>
+          <div className="lg:col-span-4 space-y-3 lg:max-h-[600px] lg:overflow-y-auto pr-1">
+            {filteredProviders.map((p) => {
+              const selected = (mapSelectedId ?? filteredProviders[0]?.id) === p.id;
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => setMapSelectedId(p.id)}
+                  className={`w-full text-left p-4 rounded-2xl border transition-all ${
+                    selected
+                      ? 'bg-[#FFF8FB] border-[#F42E85]'
+                      : 'bg-white border-[#EFE0E7] hover:border-[#FF8DB7]'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <p className="font-display text-lg font-semibold text-[#25131F]">
+                        {p.displayName}, {p.age}
+                      </p>
+                      <p className="text-xs text-[#6B5362]">
+                        {p.neighborhood} · ~{p.distanceMiles} mi · {p.rating.toFixed(2)}★
+                      </p>
+                    </div>
+                    <span className="text-sm font-semibold text-[#25131F] tabular-nums">
+                      {formatCurrency(p.startingPrice)}/hr
+                    </span>
+                  </div>
+                  <p className="text-xs text-[#6B5362] mt-2 line-clamp-2">{p.shortBio}</p>
+                  <div className="mt-3 flex items-center justify-between text-xs">
+                    <span className={p.isOnline ? 'text-emerald-700 font-medium' : 'text-[#6B5362]'}>
+                      {p.availabilityLabel}
+                    </span>
+                    <span
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        viewProviderProfile(p.id);
+                      }}
+                      className="font-semibold text-[#D91F55] hover:underline"
+                    >
+                      Open profile →
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ) : viewMode === 'list' ? (
+        <div className="space-y-4">
+          {filteredProviders.map((provider) => (
+            <ProviderCard
+              key={provider.id}
+              provider={provider}
+              layout="list"
+              isSaved={activeClient.savedProviderIds.includes(provider.id)}
+              onToggleSave={toggleSaveProvider}
+              onViewProfile={viewProviderProfile}
+              onBookNow={openBookingModal}
+            />
+          ))}
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+          {filteredProviders.map((provider) => (
+            <ProviderCard
+              key={provider.id}
+              provider={provider}
+              layout="grid"
+              isSaved={activeClient.savedProviderIds.includes(provider.id)}
+              onToggleSave={toggleSaveProvider}
+              onViewProfile={viewProviderProfile}
+              onBookNow={openBookingModal}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
