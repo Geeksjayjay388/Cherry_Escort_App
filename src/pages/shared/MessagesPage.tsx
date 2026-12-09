@@ -73,7 +73,18 @@ export function MessagesPage() {
   const [draft, setDraft] = useState('');
   const [chatSearch, setChatSearch] = useState('');
   const [mobileShowChat, setMobileShowChat] = useState(Boolean(activeConversationId));
+  const [isDesktop, setIsDesktop] = useState(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(min-width: 768px)').matches : true
+  );
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mq = window.matchMedia('(min-width: 768px)');
+    const onChange = () => setIsDesktop(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
 
   // Companion Request Payment modal state
   const [payReqModalOpen, setPayReqModalOpen] = useState(false);
@@ -152,16 +163,24 @@ export function MessagesPage() {
     }
   }, [activeConversationId, scopedConversations, setActiveConversationId]);
 
+  const isChatVisible = isDesktop || mobileShowChat;
+
   useEffect(() => {
-    if (currentConv) {
-      const hasUnread = isProvider
-        ? currentConv.unreadByProvider > 0
-        : currentConv.unreadByClient > 0;
-      if (hasUnread) {
-        void markConversationRead(currentConv.id);
-      }
+    if (!currentConv || !isChatVisible) return;
+    const hasUnreadCount = isProvider
+      ? currentConv.unreadByProvider > 0
+      : currentConv.unreadByClient > 0;
+    const hasUnreadMessages = activeMessages.some(
+      (m) =>
+        m.conversationId === currentConv.id &&
+        m.senderId !== uid &&
+        m.senderRole !== 'system' &&
+        !m.read
+    );
+    if (hasUnreadCount || hasUnreadMessages) {
+      void markConversationRead(currentConv.id);
     }
-  }, [currentConv, isProvider, markConversationRead]);
+  }, [currentConv, activeMessages, isProvider, uid, isChatVisible, markConversationRead]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -362,7 +381,17 @@ export function MessagesPage() {
                           }`}
                         >
                           {lastSentByMe && !conv.isBlocked && (
-                            <CheckCheck className="w-3.5 h-3.5 text-[#F42E85] shrink-0" />
+                            (isProvider ? conv.unreadByClient === 0 : conv.unreadByProvider === 0) ? (
+                              <CheckCheck
+                                className="w-3.5 h-3.5 text-[#34B7F1] shrink-0"
+                                aria-label="Read"
+                              />
+                            ) : (
+                              <CheckCheck
+                                className="w-3.5 h-3.5 text-[#8A7280] shrink-0"
+                                aria-label="Delivered"
+                              />
+                            )
                           )}
                           <span className="truncate">
                             {conv.isBlocked ? 'Blocked chat' : conv.lastMessageText}
@@ -725,7 +754,23 @@ export function MessagesPage() {
                                   <span className="text-[10px] text-[#7D6976] tabular-nums">
                                     {formatMessageClock(msg.timestamp)}
                                   </span>
-                                  {isMine && <CheckCheck className="w-3.5 h-3.5 text-[#F42E85]" />}
+                                  {isMine &&
+                                    (msg.read ? (
+                                      <CheckCheck
+                                        className="w-3.5 h-3.5 text-[#34B7F1]"
+                                        aria-label="Read"
+                                      />
+                                    ) : msg.isPending ? (
+                                      <Check
+                                        className="w-3.5 h-3.5 text-[#8A7280]"
+                                        aria-label="Sent"
+                                      />
+                                    ) : (
+                                      <CheckCheck
+                                        className="w-3.5 h-3.5 text-[#8A7280]"
+                                        aria-label="Delivered"
+                                      />
+                                    ))}
                                 </div>
                               </div>
                             </div>
@@ -759,9 +804,20 @@ export function MessagesPage() {
                               </span>
                               {isMine &&
                                 (msg.read ? (
-                                  <CheckCheck className="w-3.5 h-3.5 text-[#F42E85]" />
+                                  <CheckCheck
+                                    className="w-3.5 h-3.5 text-[#34B7F1]"
+                                    aria-label="Read"
+                                  />
+                                ) : msg.isPending ? (
+                                  <Check
+                                    className="w-3.5 h-3.5 text-[#8A7280]"
+                                    aria-label="Sent"
+                                  />
                                 ) : (
-                                  <Check className="w-3.5 h-3.5 text-[#8A7280]" />
+                                  <CheckCheck
+                                    className="w-3.5 h-3.5 text-[#8A7280]"
+                                    aria-label="Delivered"
+                                  />
                                 ))}
                             </div>
                           </div>

@@ -237,6 +237,7 @@ export interface Message {
   text: string;
   timestamp: string;
   read: boolean;
+  isPending?: boolean;
   bookingRef?: string;
 }
 

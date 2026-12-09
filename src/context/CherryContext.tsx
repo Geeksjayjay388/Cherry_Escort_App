@@ -264,6 +264,7 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
   const initialNotifBootedRef = useRef(false);
   const seenNotifIdsRef = useRef<Record<string, boolean>>({});
   const seededOnceRef = useRef(false);
+  const markingReadRef = useRef<Record<string, boolean>>({});
 
   const pushToast = useCallback((toast: Omit<ToastItem, 'id'>) => {
     const id = generateId('toast');
@@ -716,6 +717,7 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
     const q = query(collection(db, path), orderBy('createdAt', 'asc'), limit(100));
     return onSnapshot(
       q,
+      { includeMetadataChanges: true },
       (snap) => {
         const list: Message[] = snap.docs.map((d) => {
           const data = d.data();
@@ -729,6 +731,7 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
             text: String(data.text || ''),
             timestamp: tsToIso(data.createdAt),
             read: Boolean(data.read),
+            isPending: d.metadata.hasPendingWrites,
             bookingRef: data.bookingRef,
           };
         });
@@ -2558,22 +2561,43 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
     async (conversationId: string) => {
       const uid = firebaseUser?.uid;
       const conv = conversations.find((c) => c.id === conversationId);
-      if (!uid || !conv) return;
-      const isProvSide = conv.providerOwnerUid === uid && activeRole === 'provider';
-      const needsUpdate = isProvSide ? conv.unreadByProvider > 0 : conv.unreadByClient > 0;
-      if (!needsUpdate) return;
+      if (!uid || !conv || markingReadRef.current[conversationId]) return;
 
+      const isProvSide = conv.providerOwnerUid === uid && activeRole === 'provider';
+      const needsConvReset = isProvSide ? conv.unreadByProvider > 0 : conv.unreadByClient > 0;
+      const unreadIncoming = activeMessages.filter(
+        (m) =>
+          m.conversationId === conversationId &&
+          m.senderId !== uid &&
+          m.senderRole !== 'system' &&
+          !m.read
+      );
+
+      if (!needsConvReset && unreadIncoming.length === 0) return;
+
+      markingReadRef.current[conversationId] = true;
       try {
-        await updateDoc(doc(db, 'conversations', conversationId), {
-          unreadByClient: isProvSide ? conv.unreadByClient : 0,
-          unreadByProvider: isProvSide ? 0 : conv.unreadByProvider,
-          updatedAt: serverTimestamp(),
-        });
+        const batch = writeBatch(db);
+        if (needsConvReset) {
+          batch.update(doc(db, 'conversations', conversationId), {
+            unreadByClient: isProvSide ? conv.unreadByClient : 0,
+            unreadByProvider: isProvSide ? 0 : conv.unreadByProvider,
+            updatedAt: serverTimestamp(),
+          });
+        }
+        for (const msg of unreadIncoming.slice(0, 100)) {
+          batch.update(doc(db, 'conversations', conversationId, 'messages', msg.id), {
+            read: true,
+          });
+        }
+        await batch.commit();
       } catch {
         // Non-blocking read receipt
+      } finally {
+        markingReadRef.current[conversationId] = false;
       }
     },
-    [firebaseUser?.uid, conversations, activeRole]
+    [firebaseUser?.uid, conversations, activeRole, activeMessages]
   );
 
   const toggleBlockConversation = useCallback(
