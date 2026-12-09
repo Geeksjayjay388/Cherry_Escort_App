@@ -117,6 +117,9 @@ export function AppShell({ children }: AppShellProps) {
     role === 'client' ? unreadClientNotifications : role === 'provider' ? unreadProviderNotifications : 0;
 
   const isAdmin = role === 'admin';
+  const isMessagesRoute =
+    (role === 'client' && clientRoute === 'messages') ||
+    (role === 'provider' && providerRoute === 'messages');
   const displayName =
     role === 'provider'
       ? activeProvider?.displayName || userAccount?.displayName || 'Companion'
@@ -507,7 +510,13 @@ export function AppShell({ children }: AppShellProps) {
         </header>
 
         {/* Scrollable main content with generous bottom padding on mobile for fixed nav */}
-        <main className="flex-1 w-full max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 py-4 sm:py-5 lg:py-8 pb-24 lg:pb-12">
+        <main
+          className={
+            isMessagesRoute
+              ? 'flex-1 w-full min-h-0 max-w-none mx-0 px-0 py-0 pb-0'
+              : 'flex-1 w-full max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 py-4 sm:py-5 lg:py-8 pb-24 lg:pb-12'
+          }
+        >
           {children}
         </main>
       </div>

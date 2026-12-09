@@ -269,7 +269,7 @@ export function MessagesPage() {
   const quickReplies = isProvider ? QUICK_REPLIES_PROVIDER : QUICK_REPLIES_CLIENT;
 
   return (
-    <div className="space-y-3">
+    <div className="h-[calc(100dvh-116px)] min-h-0 lg:h-[calc(100dvh-64px)]">
       {conversations.length === 0 ? (
         <div className="bg-white border border-[#EFE0E7] rounded-3xl p-10 sm:p-14 text-center space-y-3.5 max-w-lg mx-auto mt-4">
           <div className="w-14 h-14 rounded-full bg-[#FCE7EF] text-[#D91F55] flex items-center justify-center mx-auto">
@@ -294,7 +294,7 @@ export function MessagesPage() {
           )}
         </div>
       ) : (
-        <div className="bg-white border border-[#EFE0E7] rounded-2xl overflow-hidden grid grid-cols-1 md:grid-cols-12 h-[calc(100vh-148px)] lg:h-[calc(100vh-140px)] min-h-[540px] shadow-xs">
+        <div className="h-full min-h-0 bg-white md:border-x border-[#EFE0E7] overflow-hidden grid grid-cols-1 md:grid-cols-12 shadow-xs">
           {/* Left Pane: WhatsApp-style Chat List */}
           <aside
             className={`md:col-span-4 border-r border-[#EFE0E7] flex flex-col overflow-hidden bg-white ${
@@ -419,8 +419,8 @@ export function MessagesPage() {
             {currentConv ? (
               <>
                 {/* WhatsApp-style Top Bar */}
-                <div className="px-3 sm:px-4 h-16 bg-white border-b border-[#EFE0E7] flex items-center justify-between gap-2 shrink-0">
-                  <div className="flex items-center gap-2.5 min-w-0">
+                <div className="px-2.5 sm:px-4 min-h-16 bg-white/95 backdrop-blur-md border-b border-[#EFE0E7] flex items-center justify-between gap-1.5 shrink-0">
+                  <div className="flex items-center gap-2 min-w-0 flex-1">
                     <button
                       type="button"
                       onClick={() => setMobileShowChat(false)}
@@ -456,39 +456,31 @@ export function MessagesPage() {
                       }}
                       className="min-w-0 text-left"
                     >
-                      <p className="text-sm font-semibold text-[#25131F] truncate">
+                      <p className="text-[15px] font-semibold text-[#25131F] truncate">
                         {isProvider ? currentConv.clientName : currentConv.providerName}
                       </p>
-                      <p className="text-[11px] text-emerald-700 font-medium truncate inline-flex items-center gap-1.5">
+                      <p className="text-[11px] text-[#6B5362] font-medium truncate">
                         <span className="truncate">
                           {currentConv.isBlocked
                             ? 'Blocked'
                             : isProvider
-                            ? 'online · Nairobi member'
-                            : `online · ${currentConv.providerNeighborhood}`}
+                            ? 'Cherry member'
+                            : currentConv.providerNeighborhood}
                         </span>
-                        {!currentConv.isBlocked && currentConv.lastMessageSenderId === uid && (
-                          <span className="inline-flex items-center gap-0.5 text-[10px] shrink-0">
-                            {(isProvider ? currentConv.unreadByClient === 0 : currentConv.unreadByProvider === 0) ? (
-                              <CheckCheck className="w-3.5 h-3.5 stroke-[2.4] text-[#0EA5E9]" aria-label="Read" />
-                            ) : (
-                              <CheckCheck className="w-3.5 h-3.5 stroke-[2.4] text-[#64748B]" aria-label="Delivered" />
-                            )}
-                          </span>
-                        )}
                       </p>
                     </button>
                   </div>
 
-                  <div className="flex items-center gap-1.5 shrink-0">
+                  <div className="flex items-center gap-1 shrink-0">
                     {isProvider && !currentConv.isBlocked ? (
                       <button
                         type="button"
                         onClick={openRequestPaymentModal}
-                        className="h-9 px-3 rounded-full bg-[#F42E85] hover:bg-[#D91F55] text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-2xs transition-colors"
+                        className="w-9 h-9 rounded-full bg-[#F42E85] hover:bg-[#D91F55] text-white inline-flex items-center justify-center shadow-2xs transition-colors"
+                        title="Request payment"
+                        aria-label="Request payment"
                       >
-                        <Wallet className="w-3.5 h-3.5" />
-                        <span>Request payment</span>
+                        <Wallet className="w-4 h-4" />
                       </button>
                     ) : (
                       !currentConv.isBlocked && (
@@ -594,7 +586,7 @@ export function MessagesPage() {
                 )}
 
                 {/* WhatsApp-style Wallpaper Message Stream */}
-                <div className="flex-1 overflow-y-auto px-3.5 sm:px-6 py-4 space-y-2.5 bg-[#F7EEF3] bg-[radial-gradient(#E6CFD9_1px,transparent_1px)] [background-size:18px_18px]">
+                <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-3 sm:px-6 py-4 space-y-2.5 bg-[#F7EEF3] bg-[radial-gradient(#E6CFD9_1px,transparent_1px)] [background-size:18px_18px]">
                   <div className="flex justify-center mb-2">
                     <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-white/90 border border-[#EFE0E7] text-[11px] text-[#6B5362] shadow-2xs">
                       <Lock className="w-3 h-3 text-[#F42E85]" />
@@ -858,7 +850,7 @@ export function MessagesPage() {
                     </button>
                   </div>
                 ) : (
-                  <div className="px-3 sm:px-4 py-2.5 bg-[#F7EEF3] border-t border-[#EFE0E7] space-y-2 shrink-0">
+                  <div className="px-3 sm:px-4 pt-2.5 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] lg:pb-2.5 bg-[#F7EEF3]/95 backdrop-blur-md border-t border-[#EFE0E7] space-y-2 shrink-0">
                     <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
                       {quickReplies.map((qr) => (
                         <button
@@ -884,12 +876,19 @@ export function MessagesPage() {
                           <Wallet className="w-4.5 h-4.5" />
                         </button>
                       )}
-                      <input
-                        type="text"
+                      <textarea
+                        rows={1}
                         value={draft}
                         onChange={(e) => setDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                            e.preventDefault();
+                            e.currentTarget.form?.requestSubmit();
+                          }
+                        }}
                         placeholder="Type a message"
-                        className="flex-1 h-11 px-5 rounded-full bg-white border border-[#EFE0E7] text-sm text-[#25131F] placeholder:text-[#8A7280] focus:border-[#F42E85] focus:outline-none shadow-2xs"
+                        className="flex-1 min-h-11 max-h-28 py-3 px-4 rounded-2xl bg-white border border-[#EFE0E7] text-sm leading-5 text-[#25131F] placeholder:text-[#8A7280] focus:border-[#F42E85] focus:outline-none shadow-2xs resize-none overflow-y-auto"
+                        aria-label="Type a message"
                       />
                       <button
                         type="submit"
@@ -914,18 +913,21 @@ export function MessagesPage() {
 
       {/* Companion Modal: Request Payment in Chat */}
       {payReqModalOpen && currentConv && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#25131F]/65 backdrop-blur-xs p-0 sm:p-4">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#25131F]/55 backdrop-blur-sm p-2 sm:p-4 pb-[env(safe-area-inset-bottom)]">
           <form
             onSubmit={handleSubmitPaymentRequest}
-            className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl border border-[#EFE0E7] shadow-2xl overflow-hidden"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="payment-request-title"
+            className="w-full sm:max-w-md max-h-[min(92dvh,720px)] overflow-y-auto bg-white rounded-[28px] sm:rounded-3xl border border-white/70 shadow-2xl"
           >
-            <div className="px-6 py-4 border-b border-[#EFE0E7] flex items-center justify-between">
+            <div className="sticky top-0 z-10 px-4 sm:px-6 py-4 border-b border-[#EFE0E7] bg-white/95 backdrop-blur-md flex items-center justify-between">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-xl bg-[#FCE7EF] text-[#D91F55] flex items-center justify-center">
                   <Wallet className="w-4.5 h-4.5" />
                 </div>
                 <div>
-                  <h3 className="text-base font-semibold text-[#25131F]">
+                  <h3 id="payment-request-title" className="text-base font-semibold text-[#25131F]">
                     Request Escrow Payment
                   </h3>
                   <p className="text-xs text-[#6B5362]">
@@ -943,7 +945,7 @@ export function MessagesPage() {
               </button>
             </div>
 
-            <div className="p-6 space-y-4">
+            <div className="p-4 sm:p-6 space-y-4">
               <div>
                 <label className="block text-xs font-semibold text-[#25131F] mb-1.5">
                   Agreed amount ({currency})
@@ -1031,16 +1033,19 @@ export function MessagesPage() {
 
       {/* Client Modal: Fund Payment into Cherry Escrow */}
       {checkoutTarget && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#25131F]/65 backdrop-blur-xs p-0 sm:p-4">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#25131F]/55 backdrop-blur-sm p-2 sm:p-4 pb-[env(safe-area-inset-bottom)]">
           <form
             onSubmit={handleConfirmEscrowPayment}
-            className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl border border-[#EFE0E7] shadow-2xl overflow-hidden"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="escrow-checkout-title"
+            className="w-full sm:max-w-md max-h-[min(92dvh,720px)] overflow-y-auto bg-white rounded-[28px] sm:rounded-3xl border border-white/70 shadow-2xl"
           >
-            <div className="bg-[#25131F] px-6 py-4 text-white flex items-center justify-between">
+            <div className="sticky top-0 z-10 bg-[#25131F]/95 backdrop-blur-md px-4 sm:px-6 py-4 text-white flex items-center justify-between">
               <div className="flex items-center gap-2.5">
                 <ShieldCheck className="w-5 h-5 text-[#FF8DB7]" />
                 <div>
-                  <h3 className="text-base font-semibold">Cherry Escrow Checkout</h3>
+                  <h3 id="escrow-checkout-title" className="text-base font-semibold">Cherry Escrow Checkout</h3>
                   <p className="text-[11px] text-white/75">
                     Protected hold for {checkoutTarget.providerName}
                   </p>
@@ -1056,7 +1061,7 @@ export function MessagesPage() {
               </button>
             </div>
 
-            <div className="p-6 space-y-4">
+            <div className="p-4 sm:p-6 space-y-4">
               <div className="rounded-2xl bg-[#FFF8FB] border border-[#EFE0E7] p-4 space-y-1.5">
                 <p className="text-xs text-[#6B5362]">{checkoutTarget.description}</p>
                 <p className="font-mono text-2xl font-bold text-[#25131F] tabular-nums">

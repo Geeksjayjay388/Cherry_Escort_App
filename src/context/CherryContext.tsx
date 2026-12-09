@@ -1036,9 +1036,15 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
       () => {
         const hub = NAIROBI_HUB_COORDS[selectedLocation] ?? NAIROBI_CENTER;
         setUserCoords(hub);
-        setLocationLabel(selectedLocation === 'All Nairobi' ? 'Nairobi CBD' : selectedLocation);
+        setLocationLabel(
+          selectedLocation === 'All Kenya'
+            ? 'Kenya'
+            : selectedLocation === 'All Nairobi'
+              ? 'Nairobi CBD'
+              : selectedLocation
+        );
         pushToast({
-          title: 'Using Nairobi neighborhood center',
+          title: 'Using selected location center',
           description: 'Enable browser location permission anytime for live GPS proximity.',
           variant: 'info',
         });

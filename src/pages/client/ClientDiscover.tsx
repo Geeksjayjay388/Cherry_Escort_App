@@ -9,7 +9,7 @@ import {
   SlidersHorizontal,
 } from 'lucide-react';
 import { useCherry } from '../../hooks/useCherry';
-import { NAIROBI_NEIGHBORHOODS, SERVICE_CATEGORIES } from '../../services/seedData';
+import { KENYA_CITIES, NAIROBI_NEIGHBORHOODS, SERVICE_CATEGORIES } from '../../services/seedData';
 import { ProviderCard } from '../../components/ProviderCard';
 import { NairobiMap } from '../../components/NairobiMap';
 import { NearbySwipeDeck } from '../../components/NearbySwipeDeck';
@@ -50,10 +50,12 @@ export function ClientDiscover() {
     const list = providers.filter((p) => {
       if (p.accountStatus !== 'active') return false;
       if (blockedIds.includes(p.id)) return false;
-      if (selectedLocation !== 'All Nairobi') {
+      if (selectedLocation !== 'All Nairobi' && selectedLocation !== 'All Kenya') {
+        const selected = selectedLocation.toLowerCase();
         if (
-          p.neighborhood !== selectedLocation &&
-          !p.serviceAreas.includes(selectedLocation)
+          !p.neighborhood.toLowerCase().includes(selected) &&
+          !p.city.toLowerCase().includes(selected) &&
+          !p.serviceAreas.some((area) => area.toLowerCase().includes(selected))
         ) {
           return false;
         }
@@ -104,7 +106,7 @@ export function ClientDiscover() {
   ]);
 
   const activeFilterCount =
-    (selectedLocation !== 'All Nairobi' ? 1 : 0) +
+    (selectedLocation !== 'All Nairobi' && selectedLocation !== 'All Kenya' ? 1 : 0) +
     (exploreCategoryFilter !== 'All' ? 1 : 0) +
     (maxPriceKes < 35000 ? 1 : 0) +
     (onlyAvailable ? 1 : 0) +
@@ -182,14 +184,24 @@ export function ClientDiscover() {
             <select
               value={selectedLocation}
               onChange={(e) => setSelectedLocation(e.target.value)}
-              aria-label="Filter by Nairobi neighborhood"
+              aria-label="Filter by location in Kenya"
               className="h-11 px-3.5 rounded-xl border border-[#EFE0E7] bg-white text-sm text-[#25131F] focus:border-[#F42E85] focus:outline-none flex-1 sm:flex-none"
             >
+              <option value="All Kenya">All Kenya</option>
+              <optgroup label="Nairobi">
               {NAIROBI_NEIGHBORHOODS.map((n) => (
                 <option key={n} value={n}>
                   {n}
                 </option>
               ))}
+              </optgroup>
+              <optgroup label="Across Kenya">
+                {KENYA_CITIES.map((city) => (
+                  <option key={city} value={city}>
+                    {city}
+                  </option>
+                ))}
+              </optgroup>
             </select>
 
             <select
@@ -326,7 +338,7 @@ export function ClientDiscover() {
             No matching profiles
           </p>
           <p className="text-sm text-[#6B5362] max-w-md mx-auto">
-            Try widening your rate range, switching neighborhoods, or clearing your search query.
+            Try another city, widening your rate range, or clearing your search query.
           </p>
           <button
             type="button"

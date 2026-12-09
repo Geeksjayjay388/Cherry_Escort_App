@@ -26,7 +26,20 @@ interface NairobiMapProps {
   singleAreaMode?: boolean;
 }
 
-const HUB_KEYS = ['All Nairobi', 'Westlands', 'Kilimani', 'Riverside', 'Lavington', 'Karen', 'Gigiri'] as const;
+const HUB_KEYS = [
+  'All Kenya',
+  'All Nairobi',
+  'Westlands',
+  'Kilimani',
+  'Karen',
+  'Mombasa',
+  'Kisumu',
+  'Nakuru',
+  'Eldoret',
+  'Nyeri',
+  'Meru',
+  'Garissa',
+] as const;
 
 function MapViewportController({
   focusCenter,
@@ -201,7 +214,7 @@ export function NairobiMap({
     const coords = NAIROBI_HUB_COORDS[hub] ?? NAIROBI_CENTER;
     setFocusState({
       center: coords,
-      zoom: hub === 'All Nairobi' ? 12.1 : 13.8,
+      zoom: hub === 'All Kenya' ? 6.2 : hub === 'All Nairobi' ? 11.6 : 13.2,
     });
   };
 
@@ -234,7 +247,7 @@ export function NairobiMap({
       >
         <div className="flex items-center gap-2 text-xs text-[#6B5362]">
           <MapPin className="w-4 h-4 text-[#D91F55]" />
-          <span>Nairobi, Kenya · Approximate zones</span>
+          <span>Kenya · Approximate zones</span>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 my-auto">
           {providers.slice(0, 6).map((p) => (
@@ -263,7 +276,7 @@ export function NairobiMap({
           ))}
         </div>
         <p className="text-[11px] text-[#6B5362]">
-          Configure <code className="font-mono">VITE_GOOGLE_MAPS_API_KEY</code> to display the live interactive Nairobi Google Map.
+          Configure <code className="font-mono">VITE_GOOGLE_MAPS_API_KEY</code> to display the live interactive map across Kenya.
         </p>
       </div>
     );
@@ -327,8 +340,8 @@ export function NairobiMap({
           <Lock className="w-3.5 h-3.5 text-[#D91F55] shrink-0" />
           <span className="truncate">
             {singleAreaMode
-              ? 'Nairobi approximate area · Exact venue shared on confirmation'
-              : 'Nairobi · Approximate zones only'}
+              ? `${providers[0]?.city || providers[0]?.neighborhood || 'Kenya'} approximate area · Exact venue shared on confirmation`
+                : 'Kenya · Approximate zones only'}
           </span>
         </div>
 
