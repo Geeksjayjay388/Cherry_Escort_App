@@ -566,12 +566,12 @@ service cloud.firestore {
             incoming().status in ['confirmed', 'rejected'] &&
             incoming().diff(existing()).affectedKeys().hasOnly(['status', 'rejectionReason', 'updatedAt'])
           ) ||
-          // Action: Provider progresses confirmed/in_progress booking (and releases escrow on completion)
+          // Action: Provider progresses confirmed/in_progress booking (cannot release escrow)
           (
             existing().providerOwnerUid == request.auth.uid &&
             existing().status in ['confirmed', 'in_progress'] &&
             incoming().status in ['in_progress', 'completed'] &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'escrowStatus', 'updatedAt'])
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
           ) ||
           // Action: Client or Provider updates live shared location coordinates while active (cannot turn off)
           (
@@ -582,9 +582,9 @@ service cloud.firestore {
             incoming().locationSharing.providerConsent == true &&
             incoming().diff(existing()).affectedKeys().hasOnly(['locationSharing', 'updatedAt'])
           ) ||
-          // Action: Client or Provider syncs escrowStatus on active/completed booking
+          // Action: Client syncs escrowStatus (hold or release) on active/completed booking
           (
-            (existing().clientId == request.auth.uid || existing().providerOwnerUid == request.auth.uid) &&
+            existing().clientId == request.auth.uid &&
             existing().status in ['pending', 'accepted', 'confirmed', 'in_progress', 'completed'] &&
             incoming().status == existing().status &&
             incoming().diff(existing()).affectedKeys().hasOnly(['escrowStatus', 'updatedAt'])
@@ -762,9 +762,9 @@ service cloud.firestore {
                 incoming().status == 'declined' &&
                 incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
               ) ||
-              // Action: Service done -> release held escrow money to companion
+              // Action: Only the Client confirms service done -> release held escrow money to companion
               (
-                (existing().clientId == request.auth.uid || existing().providerOwnerUid == request.auth.uid) &&
+                existing().clientId == request.auth.uid &&
                 existing().status == 'held_in_escrow' &&
                 incoming().status == 'released' &&
                 incoming().releasedAt == request.time &&

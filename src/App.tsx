@@ -20,6 +20,7 @@ import { EmergencyModal, ReportModal } from './components/SafetyModals';
 import { ToastContainer } from './components/ToastContainer';
 import { CherryLogo } from './components/CherryLogo';
 import { AgeGateModal, AgeGateStatus } from './components/AgeGateModal';
+import { FloatingCherryInstall } from './components/FloatingCherryInstall';
 import { auth } from './lib/firebase';
 import { ASSET_IMAGES } from './services/seedData';
 
@@ -152,6 +153,7 @@ function CherryRouter() {
       <>
         {quotaBanner}
         <AuthExperience />
+        <FloatingCherryInstall />
         <ToastContainer />
       </>
     );
@@ -210,6 +212,7 @@ function CherryRouter() {
       <BookingWizardModal />
       <ReportModal />
       <EmergencyModal />
+      <FloatingCherryInstall />
       <ToastContainer />
     </>
   );

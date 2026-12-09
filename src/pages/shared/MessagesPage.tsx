@@ -383,12 +383,12 @@ export function MessagesPage() {
                           {lastSentByMe && !conv.isBlocked && (
                             (isProvider ? conv.unreadByClient === 0 : conv.unreadByProvider === 0) ? (
                               <CheckCheck
-                                className="w-3.5 h-3.5 text-[#34B7F1] shrink-0"
+                                className="w-4 h-4 stroke-[2.4] text-[#0EA5E9] shrink-0"
                                 aria-label="Read"
                               />
                             ) : (
                               <CheckCheck
-                                className="w-3.5 h-3.5 text-[#8A7280] shrink-0"
+                                className="w-4 h-4 stroke-[2.4] text-[#64748B] shrink-0"
                                 aria-label="Delivered"
                               />
                             )
@@ -459,12 +459,23 @@ export function MessagesPage() {
                       <p className="text-sm font-semibold text-[#25131F] truncate">
                         {isProvider ? currentConv.clientName : currentConv.providerName}
                       </p>
-                      <p className="text-[11px] text-emerald-700 font-medium truncate">
-                        {currentConv.isBlocked
-                          ? 'Blocked'
-                          : isProvider
-                          ? 'online · Nairobi member'
-                          : `online · ${currentConv.providerNeighborhood}`}
+                      <p className="text-[11px] text-emerald-700 font-medium truncate inline-flex items-center gap-1.5">
+                        <span className="truncate">
+                          {currentConv.isBlocked
+                            ? 'Blocked'
+                            : isProvider
+                            ? 'online · Nairobi member'
+                            : `online · ${currentConv.providerNeighborhood}`}
+                        </span>
+                        {!currentConv.isBlocked && currentConv.lastMessageSenderId === uid && (
+                          <span className="inline-flex items-center gap-0.5 text-[10px] shrink-0">
+                            {(isProvider ? currentConv.unreadByClient === 0 : currentConv.unreadByProvider === 0) ? (
+                              <CheckCheck className="w-3.5 h-3.5 stroke-[2.4] text-[#0EA5E9]" aria-label="Read" />
+                            ) : (
+                              <CheckCheck className="w-3.5 h-3.5 stroke-[2.4] text-[#64748B]" aria-label="Delivered" />
+                            )}
+                          </span>
+                        )}
                       </p>
                     </button>
                   </div>
@@ -709,23 +720,27 @@ export function MessagesPage() {
                                             Funds safely held by Cherry
                                           </p>
                                           <p className="leading-relaxed">
-                                            Companion net payout ({formatCurrency(pr.providerPayoutKes, currency)}) will release once the service is marked done.
+                                            Companion net payout ({formatCurrency(pr.providerPayoutKes, currency)}) is held in escrow until {pr.clientName} confirms the service is done.
                                           </p>
                                         </div>
 
-                                        <button
-                                          type="button"
-                                          disabled={releasingId === pr.id}
-                                          onClick={() => void handleReleaseEscrow(pr.id)}
-                                          className="w-full h-10 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-semibold transition-colors inline-flex items-center justify-center gap-1.5"
-                                        >
-                                          <CheckCheck className="w-4 h-4" />
-                                          {releasingId === pr.id
-                                            ? 'Releasing...'
-                                            : pr.clientId === uid
-                                            ? 'Service Done — Release Funds'
-                                            : 'Mark Service Done & Release'}
-                                        </button>
+                                        {pr.clientId === uid ? (
+                                          <button
+                                            type="button"
+                                            disabled={releasingId === pr.id}
+                                            onClick={() => void handleReleaseEscrow(pr.id)}
+                                            className="w-full h-10 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-semibold transition-colors inline-flex items-center justify-center gap-1.5"
+                                          >
+                                            <CheckCheck className="w-4 h-4" />
+                                            {releasingId === pr.id
+                                              ? 'Releasing...'
+                                              : 'Service Done — Release Funds'}
+                                          </button>
+                                        ) : (
+                                          <p className="text-[11px] font-medium text-amber-800 bg-amber-50/70 border border-amber-200 rounded-lg px-2.5 py-2">
+                                            Only {pr.clientName} can release these escrow funds after the service is completed.
+                                          </p>
+                                        )}
                                       </div>
                                     )}
 
@@ -750,24 +765,24 @@ export function MessagesPage() {
                                   <p className="text-xs text-[#43303C]">{msg.text}</p>
                                 )}
 
-                                <div className="flex items-center justify-end gap-1 pt-0.5 select-none">
+                                <div className="flex items-center justify-end gap-1.5 pt-0.5 select-none">
                                   <span className="text-[10px] text-[#7D6976] tabular-nums">
                                     {formatMessageClock(msg.timestamp)}
                                   </span>
                                   {isMine &&
                                     (msg.read ? (
                                       <CheckCheck
-                                        className="w-3.5 h-3.5 text-[#34B7F1]"
+                                        className="w-4 h-4 stroke-[2.4] text-[#0EA5E9] shrink-0"
                                         aria-label="Read"
                                       />
                                     ) : msg.isPending ? (
                                       <Check
-                                        className="w-3.5 h-3.5 text-[#8A7280]"
+                                        className="w-4 h-4 stroke-[2.4] text-[#64748B] shrink-0"
                                         aria-label="Sent"
                                       />
                                     ) : (
                                       <CheckCheck
-                                        className="w-3.5 h-3.5 text-[#8A7280]"
+                                        className="w-4 h-4 stroke-[2.4] text-[#64748B] shrink-0"
                                         aria-label="Delivered"
                                       />
                                     ))}
@@ -798,24 +813,24 @@ export function MessagesPage() {
                               </p>
                             )}
                             <p className="whitespace-pre-wrap break-words">{msg.text}</p>
-                            <div className="flex items-center justify-end gap-1 mt-1 -mb-0.5 select-none">
+                            <div className="flex items-center justify-end gap-1.5 mt-1 select-none">
                               <span className="text-[10px] text-[#7D6976] tabular-nums">
                                 {formatMessageClock(msg.timestamp)}
                               </span>
                               {isMine &&
                                 (msg.read ? (
                                   <CheckCheck
-                                    className="w-3.5 h-3.5 text-[#34B7F1]"
+                                    className="w-4 h-4 stroke-[2.4] text-[#0EA5E9] shrink-0"
                                     aria-label="Read"
                                   />
                                 ) : msg.isPending ? (
                                   <Check
-                                    className="w-3.5 h-3.5 text-[#8A7280]"
+                                    className="w-4 h-4 stroke-[2.4] text-[#64748B] shrink-0"
                                     aria-label="Sent"
                                   />
                                 ) : (
                                   <CheckCheck
-                                    className="w-3.5 h-3.5 text-[#8A7280]"
+                                    className="w-4 h-4 stroke-[2.4] text-[#64748B] shrink-0"
                                     aria-label="Delivered"
                                   />
                                 ))}

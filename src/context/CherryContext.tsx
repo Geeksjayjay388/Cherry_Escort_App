@@ -1688,58 +1688,19 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
       if (!uid || !target) return;
       const batch = writeBatch(db);
 
-      const heldEscrows =
-        nextStatus === 'completed'
-          ? paymentRequests.filter(
-              (pr) =>
-                pr.status === 'held_in_escrow' &&
-                (pr.bookingId === bookingId ||
-                  (pr.clientId === target.clientId && pr.providerId === target.providerId))
-            )
-          : [];
+      const hasHeldEscrow =
+        nextStatus === 'completed' &&
+        paymentRequests.some(
+          (pr) =>
+            pr.status === 'held_in_escrow' &&
+            (pr.bookingId === bookingId ||
+              (pr.clientId === target.clientId && pr.providerId === target.providerId))
+        );
 
       batch.update(doc(db, 'bookings', bookingId), {
         status: nextStatus,
-        ...(heldEscrows.length > 0 ? { escrowStatus: 'released' } : {}),
         updatedAt: serverTimestamp(),
       });
-
-      for (const pr of heldEscrows) {
-        batch.update(doc(db, 'paymentRequests', pr.id), {
-          status: 'released',
-          releasedAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-        const releaseMsg = `Service completed (${target.referenceCode}) — Cherry released KSh ${pr.providerPayoutKes.toLocaleString()} from escrow to ${pr.providerName}.`;
-        batch.set(doc(db, 'conversations', pr.conversationId, 'messages', generateId('msg')), {
-          senderId: uid,
-          senderRole: 'system',
-          messageType: 'system',
-          paymentRequestId: pr.id,
-          text: releaseMsg,
-          read: false,
-          createdAt: serverTimestamp(),
-        });
-        batch.update(doc(db, 'conversations', pr.conversationId), {
-          lastMessageText: releaseMsg.slice(0, 600),
-          lastMessageSenderId: uid,
-          unreadByClient: 1,
-          updatedAt: serverTimestamp(),
-        });
-        batch.set(doc(db, 'notifications', generateId('ntf')), {
-          senderId: uid,
-          recipientId: pr.providerOwnerUid,
-          recipientRole: 'provider',
-          type: 'payment',
-          title: 'Escrow payout released',
-          body: `KSh ${pr.providerPayoutKes.toLocaleString()} released after service completion.`,
-          read: false,
-          relatedBookingId: bookingId,
-          relatedConversationId: pr.conversationId,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-      }
 
       batch.set(doc(db, 'notifications', generateId('ntf')), {
         senderId: uid,
@@ -1747,10 +1708,9 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
         recipientRole: 'client',
         type: nextStatus === 'completed' ? 'booking_completed' : 'booking_confirmed',
         title: `Booking ${target.referenceCode} updated`,
-        body:
-          heldEscrows.length > 0
-            ? `Marked completed by ${target.providerName}. Held escrow funds have been released.`
-            : `Status changed to ${nextStatus.replace('_', ' ')} by ${target.providerName}.`,
+        body: hasHeldEscrow
+          ? `Marked completed by ${target.providerName}. Open chat to release held Cherry escrow funds.`
+          : `Status changed to ${nextStatus.replace('_', ' ')} by ${target.providerName}.`,
         read: false,
         relatedBookingId: target.id,
         createdAt: serverTimestamp(),
@@ -1759,8 +1719,10 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
       try {
         await batch.commit();
         pushToast({
-          title: heldEscrows.length > 0 ? 'Booking completed & escrow released' : 'Booking status updated',
-          description: `${target.referenceCode} is now ${nextStatus.replace('_', ' ')}.`,
+          title: 'Booking status updated',
+          description: hasHeldEscrow
+            ? `${target.referenceCode} completed — awaiting client to release held escrow funds.`
+            : `${target.referenceCode} is now ${nextStatus.replace('_', ' ')}.`,
           variant: 'success',
         });
       } catch (err) {
@@ -2470,17 +2432,23 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
     [firebaseUser?.uid, paymentRequests, conversations, pushToast]
   );
 
-  // Service done -> Cherry releases held escrow funds to companion
+  // Only the Client can release held escrow funds once service is done
   const releaseEscrowPayment = useCallback(
     async (paymentRequestId: string) => {
       const uid = firebaseUser?.uid;
       const pr = paymentRequests.find((p) => p.id === paymentRequestId);
       const conv = conversations.find((c) => c.id === pr?.conversationId);
       if (!uid || !pr || pr.status !== 'held_in_escrow') return;
-      if (pr.clientId !== uid && pr.providerOwnerUid !== uid) return;
+      if (pr.clientId !== uid) {
+        pushToast({
+          title: 'Client confirmation required',
+          description: 'Only the client can release funds held in Cherry escrow.',
+          variant: 'warning',
+        });
+        return;
+      }
 
-      const isClientReleasing = pr.clientId === uid;
-      const text = `Service completed — Cherry released KSh ${pr.providerPayoutKes.toLocaleString()} from escrow to ${pr.providerName}.`;
+      const text = `${pr.clientName} confirmed service completion — Cherry released KSh ${pr.providerPayoutKes.toLocaleString()} from escrow to ${pr.providerName}.`;
       const batch = writeBatch(db);
       batch.update(doc(db, 'paymentRequests', pr.id), {
         status: 'released',
@@ -2508,8 +2476,7 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
         batch.update(doc(db, 'conversations', conv.id), {
           lastMessageText: text.slice(0, 600),
           lastMessageSenderId: uid,
-          unreadByClient: isClientReleasing ? conv.unreadByClient : conv.unreadByClient + 1,
-          unreadByProvider: isClientReleasing ? conv.unreadByProvider + 1 : conv.unreadByProvider,
+          unreadByProvider: conv.unreadByProvider + 1,
           updatedAt: serverTimestamp(),
         });
       }
@@ -2520,28 +2487,13 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
         recipientRole: 'provider',
         type: 'payment',
         title: 'Escrow funds released',
-        body: `KSh ${pr.providerPayoutKes.toLocaleString()} net payout has been released for "${pr.description}".`,
+        body: `${pr.clientName} released KSh ${pr.providerPayoutKes.toLocaleString()} net payout for "${pr.description}".`,
         read: false,
         relatedConversationId: pr.conversationId,
         ...(pr.bookingId ? { relatedBookingId: pr.bookingId } : {}),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-
-      if (!isClientReleasing) {
-        batch.set(doc(db, 'notifications', generateId('ntf')), {
-          senderId: uid,
-          recipientId: pr.clientId,
-          recipientRole: 'client',
-          type: 'payment',
-          title: 'Service marked completed · Escrow released',
-          body: `Escrow payment of KSh ${pr.amountKes.toLocaleString()} was released to ${pr.providerName}.`,
-          read: false,
-          relatedConversationId: pr.conversationId,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-      }
 
       try {
         await batch.commit();
