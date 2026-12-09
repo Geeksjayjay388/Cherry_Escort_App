@@ -19,17 +19,75 @@ import { BookingWizardModal } from './components/BookingWizardModal';
 import { EmergencyModal, ReportModal } from './components/SafetyModals';
 import { ToastContainer } from './components/ToastContainer';
 import { CherryLogo } from './components/CherryLogo';
+import { AgeGateModal, AgeGateStatus } from './components/AgeGateModal';
+import { auth } from './lib/firebase';
+import { ASSET_IMAGES } from './services/seedData';
+
+const AGE_VERIFIED_SESSION_KEY = 'cherry_age_verified_v1';
+
+function readInitialAgeStatus(): AgeGateStatus {
+  try {
+    return sessionStorage.getItem(AGE_VERIFIED_SESSION_KEY) === 'true' ? 'verified' : 'pending';
+  } catch {
+    return 'pending';
+  }
+}
 
 function CherryRouter() {
-  const { authReady, firebaseUser, needsOnboarding, activeRole, clientRoute, providerRoute } =
-    useCherry();
+  const {
+    authReady,
+    firebaseUser,
+    needsOnboarding,
+    activeRole,
+    clientRoute,
+    providerRoute,
+    logout,
+  } = useCherry();
   const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState(false);
+  const [ageStatus, setAgeStatus] = useState<AgeGateStatus>(readInitialAgeStatus);
 
   useEffect(() => {
     const onQuotaExceeded = () => setMapsQuotaExceeded(true);
     window.addEventListener('gmp-quota-exceeded', onQuotaExceeded);
     return () => window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
   }, []);
+
+  const handleConfirmAdult = () => {
+    try {
+      sessionStorage.setItem(AGE_VERIFIED_SESSION_KEY, 'true');
+    } catch {
+      // Ignore storage errors in private contexts
+    }
+    setAgeStatus('verified');
+  };
+
+  const handleDenyUnder18 = async () => {
+    try {
+      sessionStorage.removeItem(AGE_VERIFIED_SESSION_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+    if (firebaseUser || auth.currentUser) {
+      await logout();
+    }
+    setAgeStatus('denied');
+    try {
+      if (window.top === window.self) {
+        window.location.replace('https://www.google.com');
+      }
+    } catch {
+      // Embedded iframe view: locked Access Restricted screen remains active
+    }
+  };
+
+  const handleResetAgeGate = () => {
+    try {
+      sessionStorage.removeItem(AGE_VERIFIED_SESSION_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+    setAgeStatus('pending');
+  };
 
   const quotaBanner = mapsQuotaExceeded ? (
     <div className="sticky top-0 z-[100] bg-amber-50 border-b border-amber-200 px-4 py-2 text-xs text-amber-950 flex flex-wrap items-center justify-between gap-2">
@@ -55,6 +113,29 @@ function CherryRouter() {
       </div>
     </div>
   ) : null;
+
+  if (ageStatus !== 'verified') {
+    return (
+      <div className="min-h-screen bg-[#25131F] relative overflow-hidden">
+        {ageStatus === 'pending' && (
+          <img
+            src={ASSET_IMAGES.heroSunset}
+            alt=""
+            aria-hidden="true"
+            className="absolute inset-0 w-full h-full object-cover opacity-35 scale-105 blur-xs pointer-events-none select-none"
+          />
+        )}
+        <AgeGateModal
+          status={ageStatus}
+          hasSignedInUser={Boolean(firebaseUser || auth.currentUser)}
+          onConfirmAdult={handleConfirmAdult}
+          onDenyUnder18={handleDenyUnder18}
+          onResetGate={handleResetAgeGate}
+        />
+        <ToastContainer />
+      </div>
+    );
+  }
 
   if (!authReady) {
     return (
