@@ -24,7 +24,7 @@ const BASELINE_MONTHLY_KES = [
 ];
 
 export function ProviderEarnings() {
-  const { firebaseUser, activeProvider, bookings, currency } = useCherry();
+  const { firebaseUser, activeProvider, bookings, paymentRequests, currency } = useCherry();
   const [chartRange, setChartRange] = useState<'monthly' | 'weekly'>('monthly');
   const [txFilter, setTxFilter] = useState<'all' | 'completed' | 'pending' | 'cancelled'>('all');
 
@@ -41,29 +41,53 @@ export function ProviderEarnings() {
     [bookings, uid, activeProvider]
   );
 
-  const ledgerRows = useMemo(
+  const myPaymentRequests = useMemo(
     () =>
-      myBookings.map((b) => {
-        const ledgerStatus: 'completed' | 'pending' | 'cancelled' =
-          b.status === 'completed'
-            ? 'completed'
-            : b.status === 'cancelled'
-            ? 'cancelled'
-            : 'pending';
-        return {
-          id: b.id,
-          referenceCode: b.referenceCode,
-          clientName: b.clientName,
-          serviceTitle: b.serviceTitle,
-          date: b.date,
-          grossKes: b.subtotalKes,
-          feeKes: b.subtotalKes - b.providerPayoutKes,
-          netPayoutKes: b.providerPayoutKes,
-          status: ledgerStatus,
-        };
-      }),
-    [myBookings]
+      paymentRequests.filter(
+        (pr) =>
+          (pr.providerOwnerUid === uid || (activeProvider ? pr.providerId === activeProvider.id : false)) &&
+          (pr.status === 'held_in_escrow' || pr.status === 'released')
+      ),
+    [paymentRequests, uid, activeProvider]
   );
+
+  const ledgerRows = useMemo(() => {
+    const bookingRows = myBookings.map((b) => {
+      const ledgerStatus: 'completed' | 'pending' | 'cancelled' =
+        b.status === 'completed'
+          ? 'completed'
+          : b.status === 'cancelled'
+          ? 'cancelled'
+          : 'pending';
+      return {
+        id: b.id,
+        referenceCode: b.referenceCode,
+        clientName: b.clientName,
+        serviceTitle: b.serviceTitle,
+        date: b.date,
+        grossKes: b.subtotalKes,
+        feeKes: b.subtotalKes - b.providerPayoutKes,
+        netPayoutKes: b.providerPayoutKes,
+        status: ledgerStatus,
+      };
+    });
+
+    const escrowRows = myPaymentRequests
+      .filter((pr) => !pr.bookingId)
+      .map((pr) => ({
+        id: pr.id,
+        referenceCode: `ESC-${pr.id.slice(-5).toUpperCase()}`,
+        clientName: pr.clientName,
+        serviceTitle: `Chat escrow: ${pr.description}`,
+        date: pr.createdAt.slice(0, 10),
+        grossKes: pr.amountKes,
+        feeKes: pr.platformFeeKes,
+        netPayoutKes: pr.providerPayoutKes,
+        status: (pr.status === 'released' ? 'completed' : 'pending') as 'completed' | 'pending' | 'cancelled',
+      }));
+
+    return [...escrowRows, ...bookingRows].sort((a, b) => b.date.localeCompare(a.date));
+  }, [myBookings, myPaymentRequests]);
 
   const filteredTx = useMemo(
     () =>
@@ -74,6 +98,9 @@ export function ProviderEarnings() {
   const metrics = useMemo(() => {
     const completed = ledgerRows.filter((t) => t.status === 'completed');
     const pending = ledgerRows.filter((t) => t.status === 'pending');
+    const heldEscrowKes = myPaymentRequests
+      .filter((p) => p.status === 'held_in_escrow')
+      .reduce((acc, p) => acc + p.providerPayoutKes, 0);
     const completedKes = completed.reduce((acc, t) => acc + t.netPayoutKes, 0);
     const pendingKes = pending.reduce((acc, t) => acc + t.netPayoutKes, 0);
     const weeklyKes = completed.slice(0, 3).reduce((acc, t) => acc + t.netPayoutKes, 0);
@@ -84,9 +111,10 @@ export function ProviderEarnings() {
       weeklyKes,
       monthlyKes: completedKes,
       pendingKes,
+      heldEscrowKes,
       completedCount: completed.length,
     };
-  }, [ledgerRows]);
+  }, [ledgerRows, myPaymentRequests]);
 
   const toChartVal = (kes: number) =>
     currency === 'USD' ? Math.round(kes / KES_PER_USD) : Math.round(kes);
@@ -156,17 +184,17 @@ export function ProviderEarnings() {
       <div className="bg-[#FCE7EF]/55 border border-[#EFE0E7] rounded-2xl px-4 py-3 flex items-start gap-3 text-xs text-[#43303C]">
         <Info className="w-4 h-4 text-[#D91F55] shrink-0 mt-0.5" />
         <p className="leading-relaxed">
-          <strong className="text-[#25131F]">Automatic KES &amp; USD conversion:</strong> Amounts reflect your confirmed and completed bookings minus a 10% platform commission. Switch between KES and USD anytime from the top bar.
+          <strong className="text-[#25131F]">Cherry Escrow &amp; KES / USD payouts:</strong> Client chat payments are held safely by Cherry and automatically released here once the service is completed.
         </p>
       </div>
 
       {/* KPI grid */}
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
         {[
-          { label: 'Total settled', value: formatCurrency(metrics.lifetimeKes, currency), sub: `${metrics.completedCount} completed` },
-          { label: 'Latest settled', value: formatCurrency(metrics.dailyKes, currency), sub: 'Most recent booking' },
-          { label: 'Recent period', value: formatCurrency(metrics.weeklyKes, currency), sub: 'Last 3 bookings' },
-          { label: 'Active pipeline', value: formatCurrency(metrics.pendingKes, currency), sub: 'Confirmed / active', accent: true },
+          { label: 'Released & settled', value: formatCurrency(metrics.lifetimeKes, currency), sub: `${metrics.completedCount} completed` },
+          { label: 'Held in Cherry Escrow', value: formatCurrency(metrics.heldEscrowKes, currency), sub: 'Releases after service', accent: true },
+          { label: 'Latest settled', value: formatCurrency(metrics.dailyKes, currency), sub: 'Most recent payout' },
+          { label: 'Active pipeline', value: formatCurrency(metrics.pendingKes, currency), sub: 'Confirmed / active' },
           { label: 'Display currency', value: currency, sub: currency === 'KES' ? 'Kenyan Shillings' : 'US Dollars' },
         ].map((kpi) => (
           <div key={kpi.label} className="bg-white border border-[#EFE0E7] rounded-2xl p-5">

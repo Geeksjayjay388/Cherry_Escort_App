@@ -453,24 +453,24 @@ export function ProviderDetailPage() {
             <div className="space-y-2.5">
               <button
                 type="button"
+                onClick={() => void startOrOpenConversation(provider.id)}
+                className="w-full h-12 rounded-xl bg-[#25131F] hover:bg-[#3a1f31] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors"
+              >
+                <MessageCircle className="w-4 h-4 text-[#FF8DB7]" />
+                Text {provider.displayName.split(' ')[0]} directly
+              </button>
+              <button
+                type="button"
                 onClick={() => openBookingModal(provider.id)}
                 className="w-full h-12 rounded-xl bg-[#F42E85] hover:bg-[#D91F55] text-white text-sm font-semibold transition-colors"
               >
                 Book now
               </button>
-              <button
-                type="button"
-                onClick={() => void startOrOpenConversation(provider.id)}
-                className="w-full h-11 rounded-xl border border-[#EFE0E7] hover:border-[#F42E85] text-sm font-semibold text-[#25131F] inline-flex items-center justify-center gap-2 transition-colors"
-              >
-                <MessageCircle className="w-4 h-4 text-[#D91F55]" />
-                Send message
-              </button>
             </div>
 
             <p className="text-[11px] text-[#6B5362] leading-relaxed text-center">
               <Clock className="w-3 h-3 inline mr-1 -mt-0.5" />
-              Requests remain pending until accepted in real time.
+              Chat directly anytime. Live location sharing enables automatically once a booking is made.
             </p>
           </div>
         </aside>

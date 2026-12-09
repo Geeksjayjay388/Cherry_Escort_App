@@ -186,9 +186,43 @@ export interface Booking {
   locationSharing: {
     clientConsent: boolean;
     providerConsent: boolean;
+    forcedOnBooking?: boolean;
+    clientLat?: number;
+    clientLng?: number;
     lastUpdated?: string;
   };
+  escrowStatus?: 'unpaid' | 'held_in_escrow' | 'released' | 'refunded';
   reviewSubmitted?: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type PaymentRequestStatus =
+  | 'requested'
+  | 'held_in_escrow'
+  | 'released'
+  | 'declined'
+  | 'refunded';
+
+export type EscrowPaymentMethod = 'mpesa' | 'card' | 'wallet';
+
+export interface PaymentRequest {
+  id: string;
+  conversationId: string;
+  bookingId?: string;
+  clientId: string;
+  clientName: string;
+  providerId: string;
+  providerOwnerUid: string;
+  providerName: string;
+  amountKes: number;
+  platformFeeKes: number;
+  providerPayoutKes: number;
+  description: string;
+  status: PaymentRequestStatus;
+  paymentMethod?: EscrowPaymentMethod;
+  paidAt?: string;
+  releasedAt?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -198,6 +232,8 @@ export interface Message {
   conversationId: string;
   senderId: string;
   senderRole: 'client' | 'provider' | 'system';
+  messageType?: 'text' | 'payment_request' | 'system';
+  paymentRequestId?: string;
   text: string;
   timestamp: string;
   read: boolean;

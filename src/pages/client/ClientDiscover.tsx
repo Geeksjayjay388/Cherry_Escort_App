@@ -414,6 +414,7 @@ export function ClientDiscover() {
               isSaved={savedIds.includes(provider.id)}
               onToggleSave={(id) => void toggleSaveProvider(id)}
               onViewProfile={viewProviderProfile}
+              onMessage={(id) => void startOrOpenConversation(id)}
               onBookNow={openBookingModal}
             />
           ))}
@@ -428,6 +429,7 @@ export function ClientDiscover() {
               isSaved={savedIds.includes(provider.id)}
               onToggleSave={(id) => void toggleSaveProvider(id)}
               onViewProfile={viewProviderProfile}
+              onMessage={(id) => void startOrOpenConversation(id)}
               onBookNow={openBookingModal}
             />
           ))}

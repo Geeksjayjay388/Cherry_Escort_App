@@ -4,6 +4,7 @@ import {
   CalendarCheck,
   LocateFixed,
   MapPin,
+  MessageCircle,
   Search,
 } from 'lucide-react';
 import { useCherry } from '../../hooks/useCherry';
@@ -293,13 +294,15 @@ export function ClientHome() {
             {nearbySorted.slice(0, 6).map((p) => {
               const distKm = getProviderDistanceKm(p);
               return (
-                <button
+                <div
                   key={p.id}
-                  type="button"
-                  onClick={() => viewProviderProfile(p.id)}
-                  className="snap-start shrink-0 w-56 sm:w-64 bg-white border border-[#EFE0E7] hover:border-[#F42E85] rounded-2xl overflow-hidden text-left transition-all"
+                  className="snap-start shrink-0 w-56 sm:w-64 bg-white border border-[#EFE0E7] hover:border-[#F42E85] rounded-2xl overflow-hidden text-left transition-all flex flex-col"
                 >
-                  <div className="relative aspect-[4/4.3]">
+                  <button
+                    type="button"
+                    onClick={() => viewProviderProfile(p.id)}
+                    className="relative aspect-[4/4.3] w-full text-left"
+                  >
                     <SafeImage
                       src={getPrimaryPhoto(p)}
                       alt={p.displayName}
@@ -316,14 +319,21 @@ export function ClientHome() {
                       </p>
                       <p className="text-[11px] text-white/85 truncate">{p.neighborhood}</p>
                     </div>
-                  </div>
-                  <div className="p-3.5 flex items-center justify-between text-xs">
-                    <span className="text-[#6B5362] truncate max-w-[115px]">{p.availabilityLabel}</span>
+                  </button>
+                  <div className="p-3.5 flex items-center justify-between gap-2 text-xs">
                     <span className="font-semibold text-[#25131F] tabular-nums">
                       {formatCurrency(p.startingPriceKes, currency)}/hr
                     </span>
+                    <button
+                      type="button"
+                      onClick={() => void startOrOpenConversation(p.id)}
+                      className="h-8 px-2.5 rounded-lg bg-[#FCE7EF] hover:bg-[#F42E85] text-[#D91F55] hover:text-white font-semibold inline-flex items-center gap-1 transition-colors whitespace-nowrap"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" />
+                      Text
+                    </button>
                   </div>
-                </button>
+                </div>
               );
             })}
           </div>
@@ -386,6 +396,7 @@ export function ClientHome() {
                 isSaved={savedIds.includes(provider.id)}
                 onToggleSave={(id) => void toggleSaveProvider(id)}
                 onViewProfile={viewProviderProfile}
+                onMessage={(id) => void startOrOpenConversation(id)}
                 onBookNow={openBookingModal}
               />
             ))}
@@ -446,13 +457,23 @@ export function ClientHome() {
                     </p>
                   </div>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => openBookingModal(p.id)}
-                  className="h-9 px-3.5 rounded-xl bg-[#FCE7EF] hover:bg-[#F42E85] text-[#D91F55] hover:text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
-                >
-                  Book
-                </button>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => void startOrOpenConversation(p.id)}
+                    className="h-9 px-3 rounded-xl border border-[#EFE0E7] hover:border-[#F42E85] text-[#25131F] text-xs font-semibold inline-flex items-center gap-1 transition-colors whitespace-nowrap"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5 text-[#F42E85]" />
+                    Text
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openBookingModal(p.id)}
+                    className="h-9 px-3.5 rounded-xl bg-[#FCE7EF] hover:bg-[#F42E85] text-[#D91F55] hover:text-white text-xs font-semibold transition-colors whitespace-nowrap"
+                  >
+                    Book
+                  </button>
+                </div>
               </div>
             ))}
           </div>

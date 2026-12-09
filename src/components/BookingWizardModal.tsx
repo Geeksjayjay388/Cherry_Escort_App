@@ -453,11 +453,11 @@ export function BookingWizardModal() {
               <div className="rounded-xl border border-[#EFE0E7] p-4 space-y-2 text-xs text-[#6B5362]">
                 <p className="font-semibold text-[#25131F] inline-flex items-center gap-1.5">
                   <ShieldCheck className="w-4 h-4 text-[#F42E85]" />
-                  Cancellation &amp; safety policy
+                  Cancellation, location &amp; escrow safety
                 </p>
                 <p className="leading-relaxed">{provider.cancellationPolicy}</p>
-                <p className="leading-relaxed">
-                  Exact live arrival location sharing stays disabled unless both parties explicitly opt in after confirmation.
+                <p className="leading-relaxed text-[#25131F] font-medium">
+                  Live location sharing is automatically force-enabled as soon as your booking is submitted, and any agreed payment is held safely by Cherry until the service is completed.
                 </p>
               </div>
 
@@ -469,7 +469,7 @@ export function BookingWizardModal() {
                   className="mt-0.5 h-4.5 w-4.5 accent-[#F42E85]"
                 />
                 <span className="text-xs text-[#6B5362] leading-relaxed">
-                  I agree to respect {provider.displayName}’s stated service boundaries, cancellation terms, and Cherry’s adult 18+ consent standards.
+                  I agree to respect {provider.displayName}’s stated service boundaries, automatic post-booking location sharing, and Cherry’s adult 18+ consent standards.
                 </span>
               </label>
             </div>
@@ -481,14 +481,14 @@ export function BookingWizardModal() {
                 <CheckCircle2 className="w-8 h-8" />
               </div>
               <div>
-                <p className="text-xs font-semibold text-amber-700 mb-1">
-                  Status: Pending companion review · {createdBooking.referenceCode}
+                <p className="text-xs font-semibold text-emerald-700 mb-1">
+                  Status: Pending review · Live location active · {createdBooking.referenceCode}
                 </p>
                 <h4 className="font-display text-3xl font-semibold text-[#25131F]">
-                  Request submitted
+                  Booking &amp; location active
                 </h4>
                 <p className="text-sm text-[#6B5362] mt-2 leading-relaxed">
-                  Your booking request for <strong className="text-[#25131F]">{createdBooking.serviceTitle}</strong> has been sent to {provider.displayName}. You will receive an in-app notification as soon as she responds.
+                  Your booking request for <strong className="text-[#25131F]">{createdBooking.serviceTitle}</strong> has been sent to {provider.displayName}. Live location sharing is now enabled. Text directly in chat to agree on details and handle protected escrow payment.
                 </p>
               </div>
 

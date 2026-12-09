@@ -8,6 +8,8 @@ import {
   MessageCircle,
   Navigation,
   Play,
+  RefreshCw,
+  ShieldCheck,
 } from 'lucide-react';
 import { useCherry } from '../../hooks/useCherry';
 import {
@@ -116,8 +118,6 @@ export function ProviderBookings() {
         <div className="space-y-4">
           {activeList.map((bk) => {
             const meta = BOOKING_STATUS_META[bk.status];
-            const bothLocation =
-              bk.locationSharing.clientConsent && bk.locationSharing.providerConsent;
 
             return (
               <article
@@ -160,41 +160,48 @@ export function ProviderBookings() {
                       {formatCurrency(bk.providerPayoutKes, currency)}
                     </p>
                     <p className="text-[11px] text-[#6B5362]">Net payout ({currency})</p>
+                    {bk.escrowStatus && bk.escrowStatus !== 'unpaid' && (
+                      <span
+                        className={`mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold ${
+                          bk.escrowStatus === 'released'
+                            ? 'bg-emerald-50 text-emerald-700'
+                            : 'bg-amber-50 text-amber-800'
+                        }`}
+                      >
+                        <ShieldCheck className="w-3 h-3" />
+                        {bk.escrowStatus === 'held_in_escrow'
+                          ? 'Held in Escrow'
+                          : bk.escrowStatus === 'released'
+                          ? 'Escrow Released'
+                          : 'Refunded'}
+                      </span>
+                    )}
                   </div>
                 </div>
 
-                {/* Mutual consent arrival sharing */}
-                {['confirmed', 'in_progress'].includes(bk.status) && (
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#FFF8FB] border border-[#EFE0E7] rounded-xl px-4 py-3 text-xs">
+                {/* Forced post-booking live location sharing */}
+                {['pending', 'accepted', 'confirmed', 'in_progress'].includes(bk.status) && (
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-emerald-50/60 border border-emerald-200 rounded-xl px-4 py-3 text-xs">
                     <div className="flex items-start gap-2.5">
-                      <Navigation
-                        className={`w-4 h-4 mt-0.5 shrink-0 ${
-                          bothLocation ? 'text-emerald-600' : 'text-[#6B5362]'
-                        }`}
-                      />
+                      <Navigation className="w-4 h-4 mt-0.5 shrink-0 text-emerald-700" />
                       <div>
                         <p className="font-semibold text-[#25131F]">
-                          {bothLocation
-                            ? 'Live arrival sharing active (mutual consent)'
-                            : 'Consent-based arrival location sharing'}
+                          Live location active (Force-enabled on booking)
                         </p>
-                        <p className="text-[#6B5362]">
-                          You: {bk.locationSharing.providerConsent ? 'Opted in' : 'Off'} ·{' '}
-                          {bk.clientName.split(' ')[0]}:{' '}
-                          {bk.locationSharing.clientConsent ? 'Opted in' : 'Off'}
+                        <p className="text-[#43303C] tabular-nums">
+                          {bk.locationSharing.clientLat && bk.locationSharing.clientLng
+                            ? `Client GPS: ${bk.locationSharing.clientLat.toFixed(4)}, ${bk.locationSharing.clientLng.toFixed(4)} · ${bk.providerNeighborhood}`
+                            : `Active for ${bk.providerNeighborhood} · Required until booking completes`}
                         </p>
                       </div>
                     </div>
                     <button
                       type="button"
                       onClick={() => void toggleLocationConsent(bk.id, 'provider')}
-                      className={`h-8 px-3 rounded-lg text-xs font-semibold whitespace-nowrap self-start sm:self-auto ${
-                        bk.locationSharing.providerConsent
-                          ? 'bg-[#25131F] text-white'
-                          : 'bg-white border border-[#EFE0E7] text-[#25131F] hover:border-[#F42E85]'
-                      }`}
+                      className="h-8 px-3 rounded-lg bg-white border border-emerald-200 hover:border-emerald-400 text-emerald-800 text-xs font-semibold whitespace-nowrap self-start sm:self-auto inline-flex items-center gap-1.5"
                     >
-                      {bk.locationSharing.providerConsent ? 'Revoke consent' : 'Enable my consent'}
+                      <RefreshCw className="w-3 h-3" />
+                      Refresh GPS
                     </button>
                   </div>
                 )}

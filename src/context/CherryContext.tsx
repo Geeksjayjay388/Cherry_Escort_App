@@ -32,7 +32,9 @@ import {
   ClientRoute,
   Conversation,
   CurrencyCode,
+  EscrowPaymentMethod,
   Message,
+  PaymentRequest,
   ProviderPhoto,
   ProviderProfile,
   ProviderReview,
@@ -92,6 +94,7 @@ interface CherryContextValue {
   bookings: Booking[];
   conversations: Conversation[];
   activeMessages: Message[];
+  paymentRequests: PaymentRequest[];
   notifications: AppNotification[];
   swipes: SwipeRecord[];
   reports: SafetyReport[];
@@ -176,9 +179,21 @@ interface CherryContextValue {
   acceptBookingRequest: (bookingId: string) => Promise<void>;
   rejectBookingRequest: (bookingId: string, reason?: string) => Promise<void>;
   updateBookingStatus: (bookingId: string, nextStatus: BookingStatus) => Promise<void>;
-  // Messaging
+  // Messaging & Chat Escrow Payments
   startOrOpenConversation: (providerId: string, initialPrompt?: string) => Promise<string | null>;
   sendMessage: (conversationId: string, text: string) => Promise<void>;
+  requestChatPayment: (input: {
+    conversationId: string;
+    amountKes: number;
+    description: string;
+    bookingId?: string;
+  }) => Promise<PaymentRequest | null>;
+  payEscrowPaymentRequest: (
+    paymentRequestId: string,
+    paymentMethod: EscrowPaymentMethod
+  ) => Promise<void>;
+  declinePaymentRequest: (paymentRequestId: string) => Promise<void>;
+  releaseEscrowPayment: (paymentRequestId: string) => Promise<void>;
   markConversationRead: (conversationId: string) => Promise<void>;
   toggleBlockConversation: (conversationId: string) => Promise<void>;
   unblockAccount: (targetId: string) => Promise<void>;
@@ -227,6 +242,7 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeMessages, setActiveMessages] = useState<Message[]>([]);
+  const [paymentRequests, setPaymentRequests] = useState<PaymentRequest[]>([]);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [swipes, setSwipes] = useState<SwipeRecord[]>([]);
   const [reports, setReports] = useState<SafetyReport[]>([]);
@@ -576,6 +592,7 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
         cancellationReason: data.cancellationReason,
         cancelledBy: data.cancelledBy,
         locationSharing: data.locationSharing ?? { clientConsent: false, providerConsent: false },
+        escrowStatus: data.escrowStatus ?? 'unpaid',
         reviewSubmitted: Boolean(data.reviewSubmitted),
         createdAt: tsToIso(data.createdAt),
         updatedAt: tsToIso(data.updatedAt),
@@ -707,6 +724,8 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
             conversationId: activeConversationId,
             senderId: String(data.senderId || ''),
             senderRole: data.senderRole || 'client',
+            messageType: data.messageType || 'text',
+            paymentRequestId: typeof data.paymentRequestId === 'string' ? data.paymentRequestId : undefined,
             text: String(data.text || ''),
             timestamp: tsToIso(data.createdAt),
             read: Boolean(data.read),
@@ -718,6 +737,81 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
       (err) => handleFirestoreError(err, OperationType.LIST, path)
     );
   }, [authReady, firebaseUser?.uid, needsOnboarding, activeConversationId]);
+
+  // Live subscription: Chat Payment Requests (Cherry Escrow)
+  useEffect(() => {
+    if (!authReady || !firebaseUser?.uid || needsOnboarding) return;
+    const uid = firebaseUser.uid;
+    const mapReq = (d: { id: string; data: () => Record<string, any> }): PaymentRequest => {
+      const data = d.data();
+      return {
+        id: d.id,
+        conversationId: String(data.conversationId || ''),
+        bookingId: typeof data.bookingId === 'string' ? data.bookingId : undefined,
+        clientId: String(data.clientId || ''),
+        clientName: String(data.clientName || ''),
+        providerId: String(data.providerId || ''),
+        providerOwnerUid: String(data.providerOwnerUid || ''),
+        providerName: String(data.providerName || ''),
+        amountKes: Number(data.amountKes || 0),
+        platformFeeKes: Number(data.platformFeeKes || 0),
+        providerPayoutKes: Number(data.providerPayoutKes || 0),
+        description: String(data.description || ''),
+        status: data.status || 'requested',
+        paymentMethod: data.paymentMethod,
+        paidAt: data.paidAt ? tsToIso(data.paidAt) : undefined,
+        releasedAt: data.releasedAt ? tsToIso(data.releasedAt) : undefined,
+        createdAt: tsToIso(data.createdAt),
+        updatedAt: tsToIso(data.updatedAt),
+      };
+    };
+
+    if (isSystemAdmin && adminViewActive) {
+      return onSnapshot(
+        query(collection(db, 'paymentRequests'), limit(60)),
+        (snap) => {
+          setPaymentRequests(
+            snap.docs.map(mapReq).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+          );
+        },
+        (err) => handleFirestoreError(err, OperationType.LIST, 'paymentRequests')
+      );
+    }
+
+    let clientItems: PaymentRequest[] = [];
+    let providerItems: PaymentRequest[] = [];
+    const mergeAndSet = () => {
+      const byId: Record<string, PaymentRequest> = {};
+      for (const p of clientItems) byId[p.id] = p;
+      for (const p of providerItems) byId[p.id] = p;
+      setPaymentRequests(
+        Object.values(byId).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      );
+    };
+
+    const unsubC = onSnapshot(
+      query(collection(db, 'paymentRequests'), where('clientId', '==', uid), limit(50)),
+      (snap) => {
+        clientItems = snap.docs.map(mapReq);
+        mergeAndSet();
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'paymentRequests')
+    );
+
+    const unsubP = onSnapshot(
+      query(collection(db, 'paymentRequests'), where('providerOwnerUid', '==', uid), limit(50)),
+      (snap) => {
+        providerItems = snap.docs.map(mapReq);
+        mergeAndSet();
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'paymentRequests')
+    );
+
+    return () => {
+      unsubC();
+      unsubP();
+    };
+  }, [authReady, firebaseUser?.uid, needsOnboarding, isSystemAdmin, adminViewActive]);
 
   // Live subscription: Notifications + In-app live alert banner
   useEffect(() => {
@@ -1388,6 +1482,24 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
       const providerPayoutKes = Math.round(subtotalKes * 0.9);
       const bookingId = generateId('bk');
       const referenceCode = generateRefCode();
+      const coords =
+        userCoords ??
+        NAIROBI_HUB_COORDS[userAccount.neighborhood] ??
+        NAIROBI_HUB_COORDS[provider.neighborhood] ??
+        NAIROBI_CENTER;
+
+      if (!userCoords) {
+        requestUserLocation();
+      }
+
+      const forcedLocationSharing = {
+        clientConsent: true,
+        providerConsent: true,
+        forcedOnBooking: true,
+        clientLat: Number(coords.lat.toFixed(5)),
+        clientLng: Number(coords.lng.toFixed(5)),
+        lastUpdated: new Date().toISOString(),
+      };
 
       const batch = writeBatch(db);
       const bookingRef = doc(db, 'bookings', bookingId);
@@ -1415,7 +1527,8 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
         venueNotes: (input.venueNotes.trim() || `${provider.neighborhood} — Public hospitality venue`).slice(0, 300),
         clientNotes: input.clientNotes.trim().slice(0, 500),
         status: 'pending',
-        locationSharing: { clientConsent: false, providerConsent: false },
+        locationSharing: forcedLocationSharing,
+        escrowStatus: 'unpaid',
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
@@ -1428,7 +1541,7 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
         recipientRole: 'provider',
         type: 'booking_request',
         title: `New booking request from ${userAccount.displayName}`,
-        body: `${service.title} · ${input.durationHours} hrs · KSh ${providerPayoutKes.toLocaleString()} est. payout.`,
+        body: `${service.title} · Live location automatically enabled for ${provider.neighborhood}.`,
         read: false,
         relatedBookingId: bookingId,
         createdAt: serverTimestamp(),
@@ -1442,8 +1555,8 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
         recipientId: uid,
         recipientRole: 'client',
         type: 'booking_request',
-        title: `Request sent to ${provider.displayName}`,
-        body: `Reference ${referenceCode} is awaiting ${provider.displayName}'s review.`,
+        title: `Request sent & location enabled`,
+        body: `Reference ${referenceCode} sent to ${provider.displayName}. Live location sharing is now active.`,
         read: false,
         relatedBookingId: bookingId,
         createdAt: serverTimestamp(),
@@ -1453,8 +1566,8 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
       try {
         await batch.commit();
         pushToast({
-          title: 'Booking request submitted',
-          description: `${referenceCode} sent to ${provider.displayName}.`,
+          title: 'Booking submitted · Location active',
+          description: `${referenceCode} sent to ${provider.displayName} with live location enabled.`,
           variant: 'success',
         });
         return {
@@ -1482,15 +1595,17 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
           venueNotes: input.venueNotes,
           clientNotes: input.clientNotes,
           status: 'pending',
-          locationSharing: { clientConsent: false, providerConsent: false },
+          locationSharing: forcedLocationSharing,
+          escrowStatus: 'unpaid',
           createdAt: new Date().toISOString(),
           updatedAt: new Date().toISOString(),
         };
       } catch (err) {
         handleFirestoreError(err, OperationType.WRITE, `bookings/${bookingId}`);
+        return null;
       }
     },
-    [firebaseUser?.uid, userAccount, providers, pushToast]
+    [firebaseUser?.uid, userAccount, providers, userCoords, requestUserLocation, pushToast]
   );
 
   const acceptBookingRequest = useCallback(
@@ -1569,17 +1684,70 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
       const target = bookings.find((b) => b.id === bookingId);
       if (!uid || !target) return;
       const batch = writeBatch(db);
+
+      const heldEscrows =
+        nextStatus === 'completed'
+          ? paymentRequests.filter(
+              (pr) =>
+                pr.status === 'held_in_escrow' &&
+                (pr.bookingId === bookingId ||
+                  (pr.clientId === target.clientId && pr.providerId === target.providerId))
+            )
+          : [];
+
       batch.update(doc(db, 'bookings', bookingId), {
         status: nextStatus,
+        ...(heldEscrows.length > 0 ? { escrowStatus: 'released' } : {}),
         updatedAt: serverTimestamp(),
       });
+
+      for (const pr of heldEscrows) {
+        batch.update(doc(db, 'paymentRequests', pr.id), {
+          status: 'released',
+          releasedAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        const releaseMsg = `Service completed (${target.referenceCode}) — Cherry released KSh ${pr.providerPayoutKes.toLocaleString()} from escrow to ${pr.providerName}.`;
+        batch.set(doc(db, 'conversations', pr.conversationId, 'messages', generateId('msg')), {
+          senderId: uid,
+          senderRole: 'system',
+          messageType: 'system',
+          paymentRequestId: pr.id,
+          text: releaseMsg,
+          read: false,
+          createdAt: serverTimestamp(),
+        });
+        batch.update(doc(db, 'conversations', pr.conversationId), {
+          lastMessageText: releaseMsg.slice(0, 600),
+          lastMessageSenderId: uid,
+          unreadByClient: 1,
+          updatedAt: serverTimestamp(),
+        });
+        batch.set(doc(db, 'notifications', generateId('ntf')), {
+          senderId: uid,
+          recipientId: pr.providerOwnerUid,
+          recipientRole: 'provider',
+          type: 'payment',
+          title: 'Escrow payout released',
+          body: `KSh ${pr.providerPayoutKes.toLocaleString()} released after service completion.`,
+          read: false,
+          relatedBookingId: bookingId,
+          relatedConversationId: pr.conversationId,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+
       batch.set(doc(db, 'notifications', generateId('ntf')), {
         senderId: uid,
         recipientId: target.clientId,
         recipientRole: 'client',
         type: nextStatus === 'completed' ? 'booking_completed' : 'booking_confirmed',
         title: `Booking ${target.referenceCode} updated`,
-        body: `Status changed to ${nextStatus.replace('_', ' ')} by ${target.providerName}.`,
+        body:
+          heldEscrows.length > 0
+            ? `Marked completed by ${target.providerName}. Held escrow funds have been released.`
+            : `Status changed to ${nextStatus.replace('_', ' ')} by ${target.providerName}.`,
         read: false,
         relatedBookingId: target.id,
         createdAt: serverTimestamp(),
@@ -1588,7 +1756,7 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
       try {
         await batch.commit();
         pushToast({
-          title: 'Booking status updated',
+          title: heldEscrows.length > 0 ? 'Booking completed & escrow released' : 'Booking status updated',
           description: `${target.referenceCode} is now ${nextStatus.replace('_', ' ')}.`,
           variant: 'success',
         });
@@ -1596,7 +1764,7 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
         handleFirestoreError(err, OperationType.UPDATE, `bookings/${bookingId}`);
       }
     },
-    [firebaseUser?.uid, bookings, pushToast]
+    [firebaseUser?.uid, bookings, paymentRequests, pushToast]
   );
 
   const cancelBooking = useCallback(
@@ -1656,16 +1824,21 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
   );
 
   const toggleLocationConsent = useCallback(
-    async (bookingId: string, party: 'client' | 'provider') => {
+    async (bookingId: string, _party: 'client' | 'provider') => {
       const target = bookings.find((b) => b.id === bookingId);
       if (!target) return;
+      requestUserLocation();
+      const coords =
+        userCoords ??
+        (target.locationSharing.clientLat && target.locationSharing.clientLng
+          ? { lat: target.locationSharing.clientLat, lng: target.locationSharing.clientLng }
+          : NAIROBI_HUB_COORDS[target.providerNeighborhood] ?? NAIROBI_CENTER);
       const nextSharing = {
-        clientConsent:
-          party === 'client' ? !target.locationSharing.clientConsent : target.locationSharing.clientConsent,
-        providerConsent:
-          party === 'provider'
-            ? !target.locationSharing.providerConsent
-            : target.locationSharing.providerConsent,
+        clientConsent: true,
+        providerConsent: true,
+        forcedOnBooking: true,
+        clientLat: Number(coords.lat.toFixed(5)),
+        clientLng: Number(coords.lng.toFixed(5)),
         lastUpdated: new Date().toISOString(),
       };
       try {
@@ -1674,15 +1847,15 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
           updatedAt: serverTimestamp(),
         });
         pushToast({
-          title: 'Location consent updated',
-          description: 'Arrival sharing activates only when both parties consent.',
+          title: 'Live location refreshed',
+          description: 'Location sharing remains forced ON while this booking is active.',
           variant: 'info',
         });
       } catch (err) {
         handleFirestoreError(err, OperationType.UPDATE, `bookings/${bookingId}`);
       }
     },
-    [bookings, pushToast]
+    [bookings, userCoords, requestUserLocation, pushToast]
   );
 
   const submitReview = useCallback(
@@ -2007,6 +2180,322 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
     [firebaseUser?.uid, conversations, activeRole]
   );
 
+  // Companion initiates a custom payment request inside chat (held in Cherry escrow upon payment)
+  const requestChatPayment = useCallback(
+    async (input: {
+      conversationId: string;
+      amountKes: number;
+      description: string;
+      bookingId?: string;
+    }): Promise<PaymentRequest | null> => {
+      const uid = firebaseUser?.uid;
+      const conv = conversations.find((c) => c.id === input.conversationId);
+      const amountKes = Math.round(Number(input.amountKes));
+      const description = input.description.trim().slice(0, 300);
+      if (!uid || !conv || conv.isBlocked || conv.providerOwnerUid !== uid) return null;
+      if (Number.isNaN(amountKes) || amountKes < 100 || !description) return null;
+
+      const reqId = generateId('pay');
+      const platformFeeKes = Math.round(amountKes * 0.1);
+      const providerPayoutKes = amountKes - platformFeeKes;
+      const previewText = `Payment request: KSh ${amountKes.toLocaleString()} — ${description}`;
+
+      const batch = writeBatch(db);
+      batch.set(doc(db, 'paymentRequests', reqId), {
+        conversationId: conv.id,
+        ...(input.bookingId ? { bookingId: input.bookingId } : {}),
+        clientId: conv.clientId,
+        clientName: conv.clientName,
+        providerId: conv.providerId,
+        providerOwnerUid: conv.providerOwnerUid,
+        providerName: conv.providerName,
+        amountKes,
+        platformFeeKes,
+        providerPayoutKes,
+        description,
+        status: 'requested',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      batch.set(doc(db, 'conversations', conv.id, 'messages', generateId('msg')), {
+        senderId: uid,
+        senderRole: 'provider',
+        messageType: 'payment_request',
+        paymentRequestId: reqId,
+        text: previewText.slice(0, 1200),
+        read: false,
+        createdAt: serverTimestamp(),
+      });
+
+      batch.update(doc(db, 'conversations', conv.id), {
+        lastMessageText: previewText.slice(0, 600),
+        lastMessageSenderId: uid,
+        unreadByClient: conv.unreadByClient + 1,
+        updatedAt: serverTimestamp(),
+      });
+
+      batch.set(doc(db, 'notifications', generateId('ntf')), {
+        senderId: uid,
+        recipientId: conv.clientId,
+        recipientRole: 'client',
+        type: 'payment',
+        title: `${conv.providerName} requested payment`,
+        body: `KSh ${amountKes.toLocaleString()} — ${description}. Held safely in Cherry escrow until service completion.`,
+        read: false,
+        relatedConversationId: conv.id,
+        ...(input.bookingId ? { relatedBookingId: input.bookingId } : {}),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      try {
+        await batch.commit();
+        pushToast({
+          title: 'Payment request sent',
+          description: `KSh ${amountKes.toLocaleString()} request posted in chat.`,
+          variant: 'success',
+        });
+        return {
+          id: reqId,
+          conversationId: conv.id,
+          bookingId: input.bookingId,
+          clientId: conv.clientId,
+          clientName: conv.clientName,
+          providerId: conv.providerId,
+          providerOwnerUid: conv.providerOwnerUid,
+          providerName: conv.providerName,
+          amountKes,
+          platformFeeKes,
+          providerPayoutKes,
+          description,
+          status: 'requested',
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        };
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `paymentRequests/${reqId}`);
+        return null;
+      }
+    },
+    [firebaseUser?.uid, conversations, pushToast]
+  );
+
+  // Client funds the payment request — money is held safely by Cherry in escrow until service is done
+  const payEscrowPaymentRequest = useCallback(
+    async (paymentRequestId: string, paymentMethod: EscrowPaymentMethod) => {
+      const uid = firebaseUser?.uid;
+      const pr = paymentRequests.find((p) => p.id === paymentRequestId);
+      const conv = conversations.find((c) => c.id === pr?.conversationId);
+      if (!uid || !pr || pr.clientId !== uid || pr.status !== 'requested') return;
+
+      const methodLabel =
+        paymentMethod === 'mpesa' ? 'M-Pesa' : paymentMethod === 'card' ? 'Card' : 'Cherry Wallet';
+      const systemText = `Payment of KSh ${pr.amountKes.toLocaleString()} via ${methodLabel} received. Cherry is holding these funds safely in escrow and will release payout after the service is completed.`;
+
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'paymentRequests', pr.id), {
+        status: 'held_in_escrow',
+        paymentMethod,
+        paidAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      if (pr.bookingId && bookings.some((b) => b.id === pr.bookingId)) {
+        batch.update(doc(db, 'bookings', pr.bookingId), {
+          escrowStatus: 'held_in_escrow',
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      if (conv) {
+        batch.set(doc(db, 'conversations', conv.id, 'messages', generateId('msg')), {
+          senderId: uid,
+          senderRole: 'system',
+          messageType: 'system',
+          paymentRequestId: pr.id,
+          text: systemText,
+          read: false,
+          createdAt: serverTimestamp(),
+        });
+        batch.update(doc(db, 'conversations', conv.id), {
+          lastMessageText: systemText.slice(0, 600),
+          lastMessageSenderId: uid,
+          unreadByProvider: conv.unreadByProvider + 1,
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      batch.set(doc(db, 'notifications', generateId('ntf')), {
+        senderId: uid,
+        recipientId: pr.providerOwnerUid,
+        recipientRole: 'provider',
+        type: 'payment',
+        title: 'Payment held in Cherry escrow',
+        body: `${pr.clientName} paid KSh ${pr.amountKes.toLocaleString()} (${methodLabel}). Funds release after service completion.`,
+        read: false,
+        relatedConversationId: pr.conversationId,
+        ...(pr.bookingId ? { relatedBookingId: pr.bookingId } : {}),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      try {
+        await batch.commit();
+        pushToast({
+          title: 'Payment held in Cherry escrow',
+          description: 'Funds are protected and will release after the service is completed.',
+          variant: 'success',
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `paymentRequests/${pr.id}`);
+      }
+    },
+    [firebaseUser?.uid, paymentRequests, conversations, bookings, pushToast]
+  );
+
+  const declinePaymentRequest = useCallback(
+    async (paymentRequestId: string) => {
+      const uid = firebaseUser?.uid;
+      const pr = paymentRequests.find((p) => p.id === paymentRequestId);
+      const conv = conversations.find((c) => c.id === pr?.conversationId);
+      if (!uid || !pr || pr.clientId !== uid || pr.status !== 'requested') return;
+
+      const text = `${pr.clientName} declined the KSh ${pr.amountKes.toLocaleString()} payment request.`;
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'paymentRequests', pr.id), {
+        status: 'declined',
+        updatedAt: serverTimestamp(),
+      });
+
+      if (conv) {
+        batch.set(doc(db, 'conversations', conv.id, 'messages', generateId('msg')), {
+          senderId: uid,
+          senderRole: 'system',
+          messageType: 'system',
+          paymentRequestId: pr.id,
+          text,
+          read: false,
+          createdAt: serverTimestamp(),
+        });
+        batch.update(doc(db, 'conversations', conv.id), {
+          lastMessageText: text.slice(0, 600),
+          lastMessageSenderId: uid,
+          unreadByProvider: conv.unreadByProvider + 1,
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      batch.set(doc(db, 'notifications', generateId('ntf')), {
+        senderId: uid,
+        recipientId: pr.providerOwnerUid,
+        recipientRole: 'provider',
+        type: 'payment',
+        title: 'Payment request declined',
+        body: `${pr.clientName} declined the KSh ${pr.amountKes.toLocaleString()} request.`,
+        read: false,
+        relatedConversationId: pr.conversationId,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      try {
+        await batch.commit();
+        pushToast({ title: 'Payment request declined', variant: 'info' });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `paymentRequests/${pr.id}`);
+      }
+    },
+    [firebaseUser?.uid, paymentRequests, conversations, pushToast]
+  );
+
+  // Service done -> Cherry releases held escrow funds to companion
+  const releaseEscrowPayment = useCallback(
+    async (paymentRequestId: string) => {
+      const uid = firebaseUser?.uid;
+      const pr = paymentRequests.find((p) => p.id === paymentRequestId);
+      const conv = conversations.find((c) => c.id === pr?.conversationId);
+      if (!uid || !pr || pr.status !== 'held_in_escrow') return;
+      if (pr.clientId !== uid && pr.providerOwnerUid !== uid) return;
+
+      const isClientReleasing = pr.clientId === uid;
+      const text = `Service completed — Cherry released KSh ${pr.providerPayoutKes.toLocaleString()} from escrow to ${pr.providerName}.`;
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'paymentRequests', pr.id), {
+        status: 'released',
+        releasedAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      if (pr.bookingId && bookings.some((b) => b.id === pr.bookingId)) {
+        batch.update(doc(db, 'bookings', pr.bookingId), {
+          escrowStatus: 'released',
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      if (conv) {
+        batch.set(doc(db, 'conversations', conv.id, 'messages', generateId('msg')), {
+          senderId: uid,
+          senderRole: 'system',
+          messageType: 'system',
+          paymentRequestId: pr.id,
+          text,
+          read: false,
+          createdAt: serverTimestamp(),
+        });
+        batch.update(doc(db, 'conversations', conv.id), {
+          lastMessageText: text.slice(0, 600),
+          lastMessageSenderId: uid,
+          unreadByClient: isClientReleasing ? conv.unreadByClient : conv.unreadByClient + 1,
+          unreadByProvider: isClientReleasing ? conv.unreadByProvider + 1 : conv.unreadByProvider,
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      batch.set(doc(db, 'notifications', generateId('ntf')), {
+        senderId: uid,
+        recipientId: pr.providerOwnerUid,
+        recipientRole: 'provider',
+        type: 'payment',
+        title: 'Escrow funds released',
+        body: `KSh ${pr.providerPayoutKes.toLocaleString()} net payout has been released for "${pr.description}".`,
+        read: false,
+        relatedConversationId: pr.conversationId,
+        ...(pr.bookingId ? { relatedBookingId: pr.bookingId } : {}),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      if (!isClientReleasing) {
+        batch.set(doc(db, 'notifications', generateId('ntf')), {
+          senderId: uid,
+          recipientId: pr.clientId,
+          recipientRole: 'client',
+          type: 'payment',
+          title: 'Service marked completed · Escrow released',
+          body: `Escrow payment of KSh ${pr.amountKes.toLocaleString()} was released to ${pr.providerName}.`,
+          read: false,
+          relatedConversationId: pr.conversationId,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      try {
+        await batch.commit();
+        pushToast({
+          title: 'Escrow released',
+          description: `KSh ${pr.providerPayoutKes.toLocaleString()} released to ${pr.providerName}.`,
+          variant: 'success',
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `paymentRequests/${pr.id}`);
+      }
+    },
+    [firebaseUser?.uid, paymentRequests, conversations, bookings, pushToast]
+  );
+
   const markConversationRead = useCallback(
     async (conversationId: string) => {
       const uid = firebaseUser?.uid;
@@ -2233,6 +2722,7 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
     bookings,
     conversations,
     activeMessages,
+    paymentRequests,
     notifications,
     swipes,
     reports,
@@ -2302,6 +2792,10 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
     updateBookingStatus,
     startOrOpenConversation,
     sendMessage,
+    requestChatPayment,
+    payEscrowPaymentRequest,
+    declinePaymentRequest,
+    releaseEscrowPayment,
     markConversationRead,
     toggleBlockConversation,
     unblockAccount,

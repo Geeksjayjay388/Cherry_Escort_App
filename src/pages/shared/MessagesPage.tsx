@@ -2,28 +2,43 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Ban,
+  CalendarPlus,
   Check,
   CheckCheck,
+  CreditCard,
   Flag,
   Lock,
   MessageCircle,
+  Navigation,
+  RefreshCw,
   Search,
   Send,
+  ShieldCheck,
+  Smartphone,
+  Wallet,
+  X,
 } from 'lucide-react';
 import { useCherry } from '../../hooks/useCherry';
 import { SafeImage } from '../../components/SafeImage';
-import { formatMessageClock, formatRelativeTime } from '../../utils/format';
+import { EscrowPaymentMethod, PaymentRequest } from '../../types';
+import {
+  KES_PER_USD,
+  formatCurrency,
+  formatCurrencyDual,
+  formatMessageClock,
+  formatRelativeTime,
+} from '../../utils/format';
 
 const QUICK_REPLIES_CLIENT = [
   'Hi! Are you free this evening in Westlands?',
   'Looking forward to meeting you at the lounge.',
-  'Please let me know what dress code you prefer.',
+  'Please send your payment request here once we agree.',
 ];
 
 const QUICK_REPLIES_PROVIDER = [
   'Hello! Thanks for reaching out on Cherry.',
   'I am available — let us confirm the venue and time.',
-  'Please share the restaurant or hotel lobby details.',
+  'Once we agree, I can send an escrow payment request right here.',
 ];
 
 export function MessagesPage() {
@@ -31,16 +46,26 @@ export function MessagesPage() {
     firebaseUser,
     activeRole,
     activeProvider,
+    currency,
+    bookings,
     conversations,
     activeMessages,
+    paymentRequests,
     activeConversationId,
     setActiveConversationId,
     sendMessage,
+    requestChatPayment,
+    payEscrowPaymentRequest,
+    declinePaymentRequest,
+    releaseEscrowPayment,
+    toggleLocationConsent,
+    openBookingModal,
     markConversationRead,
     toggleBlockConversation,
     openReportModal,
     viewProviderProfile,
     navigateClient,
+    navigateProvider,
   } = useCherry();
 
   const uid = firebaseUser?.uid ?? '';
@@ -49,6 +74,20 @@ export function MessagesPage() {
   const [chatSearch, setChatSearch] = useState('');
   const [mobileShowChat, setMobileShowChat] = useState(Boolean(activeConversationId));
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
+
+  // Companion Request Payment modal state
+  const [payReqModalOpen, setPayReqModalOpen] = useState(false);
+  const [reqAmountInput, setReqAmountInput] = useState('');
+  const [reqDescription, setReqDescription] = useState('');
+  const [reqBookingId, setReqBookingId] = useState('');
+  const [sendingPayReq, setSendingPayReq] = useState(false);
+
+  // Client Escrow Checkout modal state
+  const [checkoutTarget, setCheckoutTarget] = useState<PaymentRequest | null>(null);
+  const [checkoutMethod, setCheckoutMethod] = useState<EscrowPaymentMethod>('mpesa');
+  const [mpesaPhone, setMpesaPhone] = useState('+254 712 345 678');
+  const [processingPayment, setProcessingPayment] = useState(false);
+  const [releasingId, setReleasingId] = useState<string | null>(null);
 
   const scopedConversations = useMemo(() => {
     const q = chatSearch.trim().toLowerCase();
@@ -75,6 +114,34 @@ export function MessagesPage() {
     scopedConversations.find((c) => c.id === activeConversationId) ??
     scopedConversations[0] ??
     null;
+
+  // Bookings shared between the current chat participants
+  const conversationBookings = useMemo(() => {
+    if (!currentConv) return [];
+    return bookings.filter(
+      (b) => b.clientId === currentConv.clientId && b.providerId === currentConv.providerId
+    );
+  }, [bookings, currentConv]);
+
+  const activeConvBooking = useMemo(
+    () =>
+      conversationBookings.find((b) =>
+        ['pending', 'accepted', 'confirmed', 'in_progress'].includes(b.status)
+      ) ?? null,
+    [conversationBookings]
+  );
+
+  const heldEscrowInConv = useMemo(() => {
+    if (!currentConv) return [];
+    return paymentRequests.filter(
+      (pr) => pr.conversationId === currentConv.id && pr.status === 'held_in_escrow'
+    );
+  }, [paymentRequests, currentConv]);
+
+  const totalHeldEscrowKes = useMemo(
+    () => heldEscrowInConv.reduce((sum, pr) => sum + pr.amountKes, 0),
+    [heldEscrowInConv]
+  );
 
   // Ensure activeConversationId is synced so CherryContext subscribes to messages
   useEffect(() => {
@@ -112,6 +179,72 @@ export function MessagesPage() {
     await sendMessage(currentConv.id, textToSend);
   };
 
+  const openRequestPaymentModal = () => {
+    if (!currentConv) return;
+    const defaultKes =
+      activeConvBooking?.totalAmountKes ??
+      activeProvider?.startingPriceKes ??
+      15000;
+    const initialVal =
+      currency === 'USD'
+        ? String(Math.max(10, Math.round(defaultKes / KES_PER_USD)))
+        : String(defaultKes);
+    setReqAmountInput(initialVal);
+    setReqDescription(
+      activeConvBooking
+        ? `${activeConvBooking.serviceTitle} (${activeConvBooking.referenceCode})`
+        : `Companionship arrangement — ${currentConv.providerNeighborhood}`
+    );
+    setReqBookingId(activeConvBooking?.id ?? '');
+    setPayReqModalOpen(true);
+  };
+
+  const parsedReqAmountKes = useMemo(() => {
+    const raw = Number(reqAmountInput);
+    if (Number.isNaN(raw) || raw <= 0) return 0;
+    return currency === 'USD' ? Math.round(raw * KES_PER_USD) : Math.round(raw);
+  }, [reqAmountInput, currency]);
+
+  const handleSubmitPaymentRequest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!currentConv || parsedReqAmountKes < 100 || !reqDescription.trim() || sendingPayReq) return;
+    setSendingPayReq(true);
+    try {
+      const created = await requestChatPayment({
+        conversationId: currentConv.id,
+        amountKes: parsedReqAmountKes,
+        description: reqDescription,
+        ...(reqBookingId ? { bookingId: reqBookingId } : {}),
+      });
+      if (created) {
+        setPayReqModalOpen(false);
+      }
+    } finally {
+      setSendingPayReq(false);
+    }
+  };
+
+  const handleConfirmEscrowPayment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!checkoutTarget || processingPayment) return;
+    setProcessingPayment(true);
+    try {
+      await payEscrowPaymentRequest(checkoutTarget.id, checkoutMethod);
+      setCheckoutTarget(null);
+    } finally {
+      setProcessingPayment(false);
+    }
+  };
+
+  const handleReleaseEscrow = async (id: string) => {
+    setReleasingId(id);
+    try {
+      await releaseEscrowPayment(id);
+    } finally {
+      setReleasingId(null);
+    }
+  };
+
   const quickReplies = isProvider ? QUICK_REPLIES_PROVIDER : QUICK_REPLIES_CLIENT;
 
   return (
@@ -127,7 +260,7 @@ export function MessagesPage() {
           <p className="text-sm text-[#6B5362]">
             {isProvider
               ? 'Client messages and booking inquiries will appear here in real time.'
-              : 'Swipe right or open any Nairobi companion profile to start messaging.'}
+              : 'Tap Text or Swipe right on any Nairobi companion profile to message directly.'}
           </p>
           {!isProvider && (
             <button
@@ -140,7 +273,7 @@ export function MessagesPage() {
           )}
         </div>
       ) : (
-        <div className="bg-white border border-[#EFE0E7] rounded-2xl overflow-hidden grid grid-cols-1 md:grid-cols-12 h-[calc(100vh-148px)] lg:h-[calc(100vh-140px)] min-h-[500px] shadow-xs">
+        <div className="bg-white border border-[#EFE0E7] rounded-2xl overflow-hidden grid grid-cols-1 md:grid-cols-12 h-[calc(100vh-148px)] lg:h-[calc(100vh-140px)] min-h-[540px] shadow-xs">
           {/* Left Pane: WhatsApp-style Chat List */}
           <aside
             className={`md:col-span-4 border-r border-[#EFE0E7] flex flex-col overflow-hidden bg-white ${
@@ -255,7 +388,7 @@ export function MessagesPage() {
             {currentConv ? (
               <>
                 {/* WhatsApp-style Top Bar */}
-                <div className="px-3 sm:px-4 h-15 bg-white border-b border-[#EFE0E7] flex items-center justify-between gap-2 shrink-0">
+                <div className="px-3 sm:px-4 h-16 bg-white border-b border-[#EFE0E7] flex items-center justify-between gap-2 shrink-0">
                   <div className="flex items-center gap-2.5 min-w-0">
                     <button
                       type="button"
@@ -305,7 +438,28 @@ export function MessagesPage() {
                     </button>
                   </div>
 
-                  <div className="flex items-center gap-1 shrink-0">
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {isProvider && !currentConv.isBlocked ? (
+                      <button
+                        type="button"
+                        onClick={openRequestPaymentModal}
+                        className="h-9 px-3 rounded-full bg-[#F42E85] hover:bg-[#D91F55] text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-2xs transition-colors"
+                      >
+                        <Wallet className="w-3.5 h-3.5" />
+                        <span>Request payment</span>
+                      </button>
+                    ) : (
+                      !currentConv.isBlocked && (
+                        <button
+                          type="button"
+                          onClick={() => openBookingModal(currentConv.providerId)}
+                          className="h-9 px-3 rounded-full bg-[#FCE7EF] hover:bg-[#F42E85] text-[#D91F55] hover:text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
+                        >
+                          <CalendarPlus className="w-3.5 h-3.5" />
+                          <span>Book</span>
+                        </button>
+                      )
+                    )}
                     <button
                       type="button"
                       onClick={() =>
@@ -321,7 +475,7 @@ export function MessagesPage() {
                       title="Report chat"
                     >
                       <Flag className="w-3.5 h-3.5" />
-                      <span className="hidden sm:inline">Report</span>
+                      <span className="hidden lg:inline">Report</span>
                     </button>
                     <button
                       type="button"
@@ -331,21 +485,78 @@ export function MessagesPage() {
                           ? 'bg-rose-50 text-[#D91F55] font-semibold'
                           : 'text-[#6B5362] hover:text-[#D91F55] hover:bg-rose-50'
                       }`}
+                      title={currentConv.isBlocked ? 'Unblock' : 'Block'}
                     >
                       <Ban className="w-3.5 h-3.5" />
-                      <span className="hidden sm:inline">
+                      <span className="hidden lg:inline">
                         {currentConv.isBlocked ? 'Unblock' : 'Block'}
                       </span>
                     </button>
                   </div>
                 </div>
 
+                {/* Active Booking Forced Location + Live Escrow Hold Banner */}
+                {(activeConvBooking || totalHeldEscrowKes > 0) && (
+                  <div className="px-3.5 sm:px-4 py-2 bg-[#FFF8FB] border-b border-[#EFE0E7] flex flex-wrap items-center justify-between gap-2 text-[11px] shrink-0">
+                    {activeConvBooking ? (
+                      <div className="flex items-center gap-2 text-emerald-800 font-medium min-w-0">
+                        <Navigation className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <span className="truncate tabular-nums">
+                          Booking {activeConvBooking.referenceCode} · Live location forced ON (
+                          {activeConvBooking.locationSharing.clientLat &&
+                          activeConvBooking.locationSharing.clientLng
+                            ? `${activeConvBooking.locationSharing.clientLat.toFixed(3)}, ${activeConvBooking.locationSharing.clientLng.toFixed(3)}`
+                            : activeConvBooking.providerNeighborhood}
+                          )
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void toggleLocationConsent(
+                              activeConvBooking.id,
+                              isProvider ? 'provider' : 'client'
+                            )
+                          }
+                          className="text-emerald-700 hover:underline inline-flex items-center gap-1 shrink-0 font-semibold"
+                        >
+                          <RefreshCw className="w-3 h-3" />
+                          Refresh
+                        </button>
+                      </div>
+                    ) : (
+                      <span className="text-[#6B5362]">Direct chat · Nairobi</span>
+                    )}
+
+                    <div className="flex items-center gap-3 shrink-0">
+                      {totalHeldEscrowKes > 0 && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-900 font-semibold tabular-nums">
+                          <ShieldCheck className="w-3 h-3 text-amber-700" />
+                          Escrow holding {formatCurrency(totalHeldEscrowKes, currency)}
+                        </span>
+                      )}
+                      {activeConvBooking && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            isProvider
+                              ? navigateProvider('bookings')
+                              : navigateClient('bookings')
+                          }
+                          className="font-semibold text-[#D91F55] hover:underline"
+                        >
+                          Manage booking
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
                 {/* WhatsApp-style Wallpaper Message Stream */}
-                <div className="flex-1 overflow-y-auto px-3.5 sm:px-6 py-4 space-y-2 bg-[#F7EEF3] bg-[radial-gradient(#E6CFD9_1px,transparent_1px)] [background-size:18px_18px]">
-                  <div className="flex justify-center mb-3">
+                <div className="flex-1 overflow-y-auto px-3.5 sm:px-6 py-4 space-y-2.5 bg-[#F7EEF3] bg-[radial-gradient(#E6CFD9_1px,transparent_1px)] [background-size:18px_18px]">
+                  <div className="flex justify-center mb-2">
                     <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-white/90 border border-[#EFE0E7] text-[11px] text-[#6B5362] shadow-2xs">
                       <Lock className="w-3 h-3 text-[#F42E85]" />
-                      Messages stay private on Cherry for your safety
+                      Private Cherry chat · Escrow payments release only after service completion
                     </span>
                   </div>
 
@@ -355,6 +566,172 @@ export function MessagesPage() {
                     </p>
                   ) : (
                     activeMessages.map((msg) => {
+                      // System escrow confirmation pills
+                      if (msg.messageType === 'system') {
+                        return (
+                          <div key={msg.id} className="flex justify-center my-1.5">
+                            <div className="max-w-[90%] sm:max-w-[78%] px-3.5 py-2 rounded-xl bg-white/95 border border-[#EFE0E7] text-[11.5px] text-[#43303C] text-center shadow-2xs inline-flex items-center gap-2">
+                              <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                              <span>{msg.text}</span>
+                            </div>
+                          </div>
+                        );
+                      }
+
+                      // Interactive Escrow Payment Request card inside chat
+                      if (msg.messageType === 'payment_request' && msg.paymentRequestId) {
+                        const pr = paymentRequests.find((p) => p.id === msg.paymentRequestId);
+                        const isMine = msg.senderId === uid;
+                        return (
+                          <div
+                            key={msg.id}
+                            className={`flex ${isMine ? 'justify-end' : 'justify-start'}`}
+                          >
+                            <div className="w-full max-w-[320px] sm:max-w-[350px] rounded-2xl bg-white border border-[#EFE0E7] shadow-sm overflow-hidden">
+                              <div className="bg-[#25131F] px-4 py-2.5 flex items-center justify-between text-white">
+                                <span className="inline-flex items-center gap-1.5 text-xs font-semibold">
+                                  <Wallet className="w-3.5 h-3.5 text-[#FF8DB7]" />
+                                  Cherry Escrow Request
+                                </span>
+                                <span
+                                  className={`px-2 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wide ${
+                                    !pr
+                                      ? 'bg-white/15 text-white/80'
+                                      : pr.status === 'held_in_escrow'
+                                      ? 'bg-amber-400/20 text-amber-200'
+                                      : pr.status === 'released'
+                                      ? 'bg-emerald-400/20 text-emerald-200'
+                                      : pr.status === 'declined'
+                                      ? 'bg-rose-400/20 text-rose-200'
+                                      : 'bg-[#F42E85]/30 text-[#FF8DB7]'
+                                  }`}
+                                >
+                                  {!pr
+                                    ? 'Loading'
+                                    : pr.status === 'held_in_escrow'
+                                    ? 'Held in Escrow'
+                                    : pr.status === 'released'
+                                    ? 'Released'
+                                    : pr.status === 'declined'
+                                    ? 'Declined'
+                                    : 'Awaiting payment'}
+                                </span>
+                              </div>
+
+                              <div className="p-4 space-y-3">
+                                {pr ? (
+                                  <>
+                                    <div>
+                                      <p className="font-mono text-2xl font-bold text-[#25131F] tabular-nums">
+                                        {formatCurrency(pr.amountKes, currency)}
+                                      </p>
+                                      <p className="text-[11px] text-[#6B5362] tabular-nums">
+                                        {formatCurrencyDual(pr.amountKes, currency)}
+                                      </p>
+                                    </div>
+
+                                    <p className="text-xs text-[#25131F] leading-relaxed bg-[#FFF8FB] border border-[#EFE0E7] rounded-xl p-2.5">
+                                      {pr.description}
+                                    </p>
+
+                                    {pr.status === 'requested' && (
+                                      <>
+                                        <p className="text-[11px] text-[#6B5362] flex items-start gap-1.5 leading-relaxed">
+                                          <ShieldCheck className="w-3.5 h-3.5 text-[#F42E85] shrink-0 mt-0.5" />
+                                          <span>
+                                            Money paid is held safely by Cherry and released only after the service is completed.
+                                          </span>
+                                        </p>
+                                        {pr.clientId === uid ? (
+                                          <div className="flex items-center gap-2 pt-0.5">
+                                            <button
+                                              type="button"
+                                              onClick={() => {
+                                                setCheckoutMethod('mpesa');
+                                                setCheckoutTarget(pr);
+                                              }}
+                                              className="flex-1 h-10 px-3 rounded-xl bg-[#F42E85] hover:bg-[#D91F55] text-white text-xs font-semibold transition-colors"
+                                            >
+                                              Pay &amp; Hold in Escrow
+                                            </button>
+                                            <button
+                                              type="button"
+                                              onClick={() => void declinePaymentRequest(pr.id)}
+                                              className="h-10 px-3 rounded-xl border border-[#EFE0E7] text-xs font-medium text-[#6B5362] hover:text-[#D91F55]"
+                                            >
+                                              Decline
+                                            </button>
+                                          </div>
+                                        ) : (
+                                          <p className="text-[11px] font-medium text-[#D91F55]">
+                                            Waiting for {pr.clientName} to pay into Cherry escrow...
+                                          </p>
+                                        )}
+                                      </>
+                                    )}
+
+                                    {pr.status === 'held_in_escrow' && (
+                                      <div className="space-y-2.5">
+                                        <div className="rounded-xl bg-amber-50 border border-amber-200 p-2.5 text-[11px] text-amber-950 space-y-1">
+                                          <p className="font-semibold inline-flex items-center gap-1">
+                                            <Lock className="w-3 h-3 text-amber-700" />
+                                            Funds safely held by Cherry
+                                          </p>
+                                          <p className="leading-relaxed">
+                                            Companion net payout ({formatCurrency(pr.providerPayoutKes, currency)}) will release once the service is marked done.
+                                          </p>
+                                        </div>
+
+                                        <button
+                                          type="button"
+                                          disabled={releasingId === pr.id}
+                                          onClick={() => void handleReleaseEscrow(pr.id)}
+                                          className="w-full h-10 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-semibold transition-colors inline-flex items-center justify-center gap-1.5"
+                                        >
+                                          <CheckCheck className="w-4 h-4" />
+                                          {releasingId === pr.id
+                                            ? 'Releasing...'
+                                            : pr.clientId === uid
+                                            ? 'Service Done — Release Funds'
+                                            : 'Mark Service Done & Release'}
+                                        </button>
+                                      </div>
+                                    )}
+
+                                    {pr.status === 'released' && (
+                                      <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-2.5 text-[11px] text-emerald-900">
+                                        <p className="font-semibold">
+                                          Service completed · Escrow released
+                                        </p>
+                                        <p className="mt-0.5">
+                                          {formatCurrency(pr.providerPayoutKes, currency)} settled to {pr.providerName}.
+                                        </p>
+                                      </div>
+                                    )}
+
+                                    {pr.status === 'declined' && (
+                                      <p className="text-[11px] text-[#6B5362]">
+                                        This payment request was declined.
+                                      </p>
+                                    )}
+                                  </>
+                                ) : (
+                                  <p className="text-xs text-[#43303C]">{msg.text}</p>
+                                )}
+
+                                <div className="flex items-center justify-end gap-1 pt-0.5 select-none">
+                                  <span className="text-[10px] text-[#7D6976] tabular-nums">
+                                    {formatMessageClock(msg.timestamp)}
+                                  </span>
+                                  {isMine && <CheckCheck className="w-3.5 h-3.5 text-[#F42E85]" />}
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      }
+
+                      // Standard WhatsApp message bubble
                       const isMine = msg.senderId === uid;
                       return (
                         <div
@@ -423,6 +800,17 @@ export function MessagesPage() {
                     </div>
 
                     <form onSubmit={handleSend} className="flex items-center gap-2">
+                      {isProvider && (
+                        <button
+                          type="button"
+                          onClick={openRequestPaymentModal}
+                          title="Request payment in chat"
+                          aria-label="Request payment"
+                          className="w-11 h-11 rounded-full bg-white border border-[#EFE0E7] hover:border-[#F42E85] text-[#D91F55] flex items-center justify-center transition-colors shrink-0 shadow-2xs"
+                        >
+                          <Wallet className="w-4.5 h-4.5" />
+                        </button>
+                      )}
                       <input
                         type="text"
                         value={draft}
@@ -448,6 +836,236 @@ export function MessagesPage() {
               </div>
             )}
           </section>
+        </div>
+      )}
+
+      {/* Companion Modal: Request Payment in Chat */}
+      {payReqModalOpen && currentConv && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#25131F]/65 backdrop-blur-xs p-0 sm:p-4">
+          <form
+            onSubmit={handleSubmitPaymentRequest}
+            className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl border border-[#EFE0E7] shadow-2xl overflow-hidden"
+          >
+            <div className="px-6 py-4 border-b border-[#EFE0E7] flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-[#FCE7EF] text-[#D91F55] flex items-center justify-center">
+                  <Wallet className="w-4.5 h-4.5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-semibold text-[#25131F]">
+                    Request Escrow Payment
+                  </h3>
+                  <p className="text-xs text-[#6B5362]">
+                    To {currentConv.clientName}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPayReqModalOpen(false)}
+                className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-[#6B5362] hover:bg-[#FCE7EF]/60"
+                aria-label="Close"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-[#25131F] mb-1.5">
+                  Agreed amount ({currency})
+                </label>
+                <input
+                  type="number"
+                  min={currency === 'USD' ? 2 : 100}
+                  step="any"
+                  required
+                  value={reqAmountInput}
+                  onChange={(e) => setReqAmountInput(e.target.value)}
+                  className="w-full h-11 px-4 rounded-xl border border-[#EFE0E7] text-base font-semibold tabular-nums focus:border-[#F42E85] focus:outline-none"
+                />
+                {parsedReqAmountKes > 0 && (
+                  <p className="text-[11px] text-[#6B5362] mt-1 tabular-nums">
+                    Equivalent: {formatCurrencyDual(parsedReqAmountKes, currency)} · Your net payout after 10% escrow fee:{' '}
+                    <strong className="text-[#25131F]">
+                      {formatCurrency(parsedReqAmountKes - Math.round(parsedReqAmountKes * 0.1), currency)}
+                    </strong>
+                  </p>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#25131F] mb-1.5">
+                  Agreed service / arrangement note
+                </label>
+                <textarea
+                  rows={2}
+                  required
+                  value={reqDescription}
+                  onChange={(e) => setReqDescription(e.target.value)}
+                  placeholder="e.g. 2-hour dinner companionship at Westlands..."
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#EFE0E7] text-sm focus:border-[#F42E85] focus:outline-none resize-none"
+                />
+              </div>
+
+              {conversationBookings.length > 0 && (
+                <div>
+                  <label className="block text-xs font-semibold text-[#25131F] mb-1.5">
+                    Link to booking (optional)
+                  </label>
+                  <select
+                    value={reqBookingId}
+                    onChange={(e) => setReqBookingId(e.target.value)}
+                    className="w-full h-10 px-3 rounded-xl border border-[#EFE0E7] text-xs text-[#25131F] bg-white focus:border-[#F42E85] focus:outline-none"
+                  >
+                    <option value="">Standalone chat agreement</option>
+                    {conversationBookings.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.referenceCode} — {b.serviceTitle} ({b.status})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div className="rounded-xl bg-[#FFF8FB] border border-[#EFE0E7] p-3.5 text-xs text-[#6B5362] flex items-start gap-2.5">
+                <ShieldCheck className="w-4 h-4 text-[#F42E85] shrink-0 mt-0.5" />
+                <p className="leading-relaxed">
+                  When {currentConv.clientName} pays, Cherry holds 100% of the money safely in escrow and releases your payout automatically once the service is completed.
+                </p>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setPayReqModalOpen(false)}
+                  className="h-11 px-4 rounded-xl border border-[#EFE0E7] text-xs font-semibold text-[#25131F]"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={sendingPayReq || parsedReqAmountKes < 100 || !reqDescription.trim()}
+                  className="h-11 px-5 rounded-xl bg-[#F42E85] hover:bg-[#D91F55] disabled:opacity-50 text-white text-xs font-semibold transition-colors"
+                >
+                  {sendingPayReq ? 'Sending...' : 'Send payment request'}
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Client Modal: Fund Payment into Cherry Escrow */}
+      {checkoutTarget && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#25131F]/65 backdrop-blur-xs p-0 sm:p-4">
+          <form
+            onSubmit={handleConfirmEscrowPayment}
+            className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl border border-[#EFE0E7] shadow-2xl overflow-hidden"
+          >
+            <div className="bg-[#25131F] px-6 py-4 text-white flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <ShieldCheck className="w-5 h-5 text-[#FF8DB7]" />
+                <div>
+                  <h3 className="text-base font-semibold">Cherry Escrow Checkout</h3>
+                  <p className="text-[11px] text-white/75">
+                    Protected hold for {checkoutTarget.providerName}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCheckoutTarget(null)}
+                className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-white/80 hover:bg-white/10"
+                aria-label="Close"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-4">
+              <div className="rounded-2xl bg-[#FFF8FB] border border-[#EFE0E7] p-4 space-y-1.5">
+                <p className="text-xs text-[#6B5362]">{checkoutTarget.description}</p>
+                <p className="font-mono text-2xl font-bold text-[#25131F] tabular-nums">
+                  {formatCurrency(checkoutTarget.amountKes, currency)}
+                </p>
+                <p className="text-[11px] text-[#6B5362] tabular-nums">
+                  {formatCurrencyDual(checkoutTarget.amountKes, currency)}
+                </p>
+              </div>
+
+              <div className="space-y-2">
+                <p className="text-xs font-semibold text-[#25131F]">Select payment method</p>
+                <div className="grid grid-cols-3 gap-2">
+                  {[
+                    { id: 'mpesa' as const, label: 'M-Pesa', icon: Smartphone },
+                    { id: 'card' as const, label: 'Card', icon: CreditCard },
+                    { id: 'wallet' as const, label: 'Wallet', icon: Wallet },
+                  ].map((opt) => {
+                    const Icon = opt.icon;
+                    const active = checkoutMethod === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setCheckoutMethod(opt.id)}
+                        className={`p-3 rounded-xl border text-center transition-all flex flex-col items-center gap-1.5 ${
+                          active
+                            ? 'border-[#F42E85] bg-[#FCE7EF]/55 text-[#D91F55] font-semibold'
+                            : 'border-[#EFE0E7] bg-white text-[#25131F] hover:border-[#FF8DB7]'
+                        }`}
+                      >
+                        <Icon className="w-4 h-4" />
+                        <span className="text-xs">{opt.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {checkoutMethod === 'mpesa' && (
+                <div>
+                  <label className="block text-xs font-medium text-[#25131F] mb-1">
+                    M-Pesa mobile number (Kenya)
+                  </label>
+                  <input
+                    type="tel"
+                    required
+                    value={mpesaPhone}
+                    onChange={(e) => setMpesaPhone(e.target.value)}
+                    placeholder="+254 7XX XXX XXX"
+                    className="w-full h-10 px-3.5 rounded-xl border border-[#EFE0E7] text-sm focus:border-[#F42E85] focus:outline-none"
+                  />
+                </div>
+              )}
+
+              <div className="rounded-xl bg-emerald-50/70 border border-emerald-200 p-3.5 text-xs text-emerald-950 flex items-start gap-2">
+                <Lock className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+                <p className="leading-relaxed">
+                  <strong>Escrow Hold Guarantee:</strong> Cherry holds your payment securely and does not release payout to {checkoutTarget.providerName} until the service is completed.
+                </p>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setCheckoutTarget(null)}
+                  className="h-11 px-4 rounded-xl border border-[#EFE0E7] text-xs font-semibold text-[#25131F]"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={processingPayment}
+                  className="h-11 px-5 rounded-xl bg-[#F42E85] hover:bg-[#D91F55] disabled:opacity-55 text-white text-xs font-semibold transition-colors"
+                >
+                  {processingPayment
+                    ? 'Securing in Escrow...'
+                    : `Pay & Hold ${formatCurrency(checkoutTarget.amountKes, currency)}`}
+                </button>
+              </div>
+            </div>
+          </form>
         </div>
       )}
     </div>

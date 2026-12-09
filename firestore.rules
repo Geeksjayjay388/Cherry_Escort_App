@@ -193,7 +193,8 @@ service cloud.firestore {
           'durationHours', 'hourlyRateKes', 'subtotalKes', 'platformFeeKes',
           'totalAmountKes', 'providerPayoutKes', 'meetingArrangement', 'venueNotes',
           'clientNotes', 'status', 'rejectionReason', 'cancellationReason',
-          'cancelledBy', 'locationSharing', 'reviewSubmitted', 'createdAt', 'updatedAt'
+          'cancelledBy', 'locationSharing', 'escrowStatus', 'reviewSubmitted',
+          'createdAt', 'updatedAt'
         ]) &&
         isValidString(data.referenceCode, 4, 20) &&
         isValidId(data.clientId) &&
@@ -223,9 +224,17 @@ service cloud.firestore {
         (!('cancelledBy' in data) || data.cancelledBy in ['client', 'provider', 'admin']) &&
         data.locationSharing is map &&
         data.locationSharing.keys().hasAll(['clientConsent', 'providerConsent']) &&
-        data.locationSharing.keys().hasOnly(['clientConsent', 'providerConsent', 'lastUpdated']) &&
+        data.locationSharing.keys().hasOnly([
+          'clientConsent', 'providerConsent', 'forcedOnBooking',
+          'clientLat', 'clientLng', 'lastUpdated'
+        ]) &&
         data.locationSharing.clientConsent is bool &&
         data.locationSharing.providerConsent is bool &&
+        (!('forcedOnBooking' in data.locationSharing) || data.locationSharing.forcedOnBooking is bool) &&
+        (!('clientLat' in data.locationSharing) || (data.locationSharing.clientLat is number && data.locationSharing.clientLat >= -90 && data.locationSharing.clientLat <= 90)) &&
+        (!('clientLng' in data.locationSharing) || (data.locationSharing.clientLng is number && data.locationSharing.clientLng >= -180 && data.locationSharing.clientLng <= 180)) &&
+        (!('lastUpdated' in data.locationSharing) || isValidOptionalString(data.locationSharing.lastUpdated, 40)) &&
+        (!('escrowStatus' in data) || data.escrowStatus in ['unpaid', 'held_in_escrow', 'released', 'refunded']) &&
         (!('reviewSubmitted' in data) || data.reviewSubmitted is bool) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -265,13 +274,49 @@ service cloud.firestore {
 
     function isValidChatMessage(data) {
       return data.keys().hasAll(['senderId', 'senderRole', 'text', 'read', 'createdAt']) &&
-        data.keys().hasOnly(['senderId', 'senderRole', 'text', 'read', 'bookingRef', 'createdAt']) &&
+        data.keys().hasOnly([
+          'senderId', 'senderRole', 'messageType', 'paymentRequestId',
+          'text', 'read', 'bookingRef', 'createdAt'
+        ]) &&
         isValidId(data.senderId) &&
         data.senderRole in ['client', 'provider', 'system'] &&
+        (!('messageType' in data) || data.messageType in ['text', 'payment_request', 'system']) &&
+        (!('paymentRequestId' in data) || isValidId(data.paymentRequestId)) &&
         isValidString(data.text, 1, 1200) &&
         data.read is bool &&
         (!('bookingRef' in data) || isValidOptionalString(data.bookingRef, 30)) &&
         data.createdAt is timestamp;
+    }
+
+    function isValidPaymentRequest(data) {
+      return data.keys().hasAll([
+          'conversationId', 'clientId', 'clientName', 'providerId',
+          'providerOwnerUid', 'providerName', 'amountKes', 'platformFeeKes',
+          'providerPayoutKes', 'description', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'conversationId', 'bookingId', 'clientId', 'clientName', 'providerId',
+          'providerOwnerUid', 'providerName', 'amountKes', 'platformFeeKes',
+          'providerPayoutKes', 'description', 'status', 'paymentMethod',
+          'paidAt', 'releasedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.conversationId) &&
+        (!('bookingId' in data) || isValidId(data.bookingId)) &&
+        isValidId(data.clientId) &&
+        isValidString(data.clientName, 1, 80) &&
+        isValidId(data.providerId) &&
+        isValidId(data.providerOwnerUid) &&
+        isValidString(data.providerName, 1, 80) &&
+        data.amountKes is number && data.amountKes >= 100 && data.amountKes <= 5000000 &&
+        data.platformFeeKes is number && data.platformFeeKes >= 0 && data.platformFeeKes <= data.amountKes &&
+        data.providerPayoutKes is number && data.providerPayoutKes >= 0 && data.providerPayoutKes <= data.amountKes &&
+        isValidString(data.description, 1, 300) &&
+        data.status in ['requested', 'held_in_escrow', 'released', 'declined', 'refunded'] &&
+        (!('paymentMethod' in data) || data.paymentMethod in ['mpesa', 'card', 'wallet']) &&
+        (!('paidAt' in data) || data.paidAt is timestamp) &&
+        (!('releasedAt' in data) || data.releasedAt is timestamp) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
     }
 
     function isValidNotification(data) {
@@ -480,7 +525,7 @@ service cloud.firestore {
       }
     }
 
-    // 5. Bookings collection (Action-based transitions + Terminal State Locking)
+    // 5. Bookings collection (Forced location upon booking + escrow sync)
     match /bookings/{bookingId} {
       allow get: if isSignedIn() && isValidId(bookingId) && (
         existing().clientId == request.auth.uid ||
@@ -498,8 +543,8 @@ service cloud.firestore {
         isValidBooking(incoming()) &&
         incoming().clientId == request.auth.uid &&
         incoming().status == 'pending' &&
-        incoming().locationSharing.clientConsent == false &&
-        incoming().locationSharing.providerConsent == false &&
+        incoming().locationSharing.clientConsent == true &&
+        incoming().locationSharing.providerConsent == true &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
         exists(/databases/$(database)/documents/providers/$(incoming().providerId)) &&
@@ -521,12 +566,28 @@ service cloud.firestore {
             incoming().status in ['confirmed', 'rejected'] &&
             incoming().diff(existing()).affectedKeys().hasOnly(['status', 'rejectionReason', 'updatedAt'])
           ) ||
-          // Action: Provider progresses confirmed/in_progress booking
+          // Action: Provider progresses confirmed/in_progress booking (and releases escrow on completion)
           (
             existing().providerOwnerUid == request.auth.uid &&
             existing().status in ['confirmed', 'in_progress'] &&
             incoming().status in ['in_progress', 'completed'] &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'escrowStatus', 'updatedAt'])
+          ) ||
+          // Action: Client or Provider updates live shared location coordinates while active (cannot turn off)
+          (
+            (existing().clientId == request.auth.uid || existing().providerOwnerUid == request.auth.uid) &&
+            existing().status in ['pending', 'accepted', 'confirmed', 'in_progress'] &&
+            incoming().status == existing().status &&
+            incoming().locationSharing.clientConsent == true &&
+            incoming().locationSharing.providerConsent == true &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['locationSharing', 'updatedAt'])
+          ) ||
+          // Action: Client or Provider syncs escrowStatus on active/completed booking
+          (
+            (existing().clientId == request.auth.uid || existing().providerOwnerUid == request.auth.uid) &&
+            existing().status in ['pending', 'accepted', 'confirmed', 'in_progress', 'completed'] &&
+            incoming().status == existing().status &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['escrowStatus', 'updatedAt'])
           ) ||
           // Action: Client or Provider cancels an active non-terminal booking
           (
@@ -534,13 +595,6 @@ service cloud.firestore {
             existing().status in ['pending', 'accepted', 'confirmed'] &&
             incoming().status == 'cancelled' &&
             incoming().diff(existing()).affectedKeys().hasOnly(['status', 'cancellationReason', 'cancelledBy', 'locationSharing', 'updatedAt'])
-          ) ||
-          // Action: Mutual location sharing toggle during confirmed/in_progress booking
-          (
-            (existing().clientId == request.auth.uid || existing().providerOwnerUid == request.auth.uid) &&
-            existing().status in ['confirmed', 'in_progress'] &&
-            incoming().status == existing().status &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['locationSharing', 'updatedAt'])
           ) ||
           // Action: Client marks review submitted on completed booking
           (
@@ -586,7 +640,7 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time && (
           isAdmin() ||
-          // Action: Send message updates preview & unread counter
+          // Action: Send message or payment request updates preview & unread counter
           (
             (existing().clientId == request.auth.uid || existing().providerOwnerUid == request.auth.uid) &&
             existing().isBlocked == false &&
@@ -650,7 +704,80 @@ service cloud.firestore {
       }
     }
 
-    // 7. Notifications collection
+    // 7. Payment Requests & Cherry Escrow Hold/Release
+    match /paymentRequests/{requestId} {
+      allow get: if isSignedIn() && isValidId(requestId) && (
+        existing().clientId == request.auth.uid ||
+        existing().providerOwnerUid == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().clientId == request.auth.uid ||
+        existing().providerOwnerUid == request.auth.uid ||
+        isAdmin()
+      );
+
+      allow create: if isVerifiedUser() &&
+        isValidId(requestId) &&
+        isValidPaymentRequest(incoming()) &&
+        incoming().providerOwnerUid == request.auth.uid &&
+        incoming().status == 'requested' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/conversations/$(incoming().conversationId)) &&
+        get(/databases/$(database)/documents/conversations/$(incoming().conversationId)).data.providerOwnerUid == request.auth.uid &&
+        get(/databases/$(database)/documents/conversations/$(incoming().conversationId)).data.clientId == incoming().clientId &&
+        get(/databases/$(database)/documents/conversations/$(incoming().conversationId)).data.isBlocked == false;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(requestId) &&
+        isValidPaymentRequest(incoming()) &&
+        incoming().conversationId == existing().conversationId &&
+        incoming().clientId == existing().clientId &&
+        incoming().providerId == existing().providerId &&
+        incoming().providerOwnerUid == existing().providerOwnerUid &&
+        incoming().amountKes == existing().amountKes &&
+        incoming().platformFeeKes == existing().platformFeeKes &&
+        incoming().providerPayoutKes == existing().providerPayoutKes &&
+        incoming().description == existing().description &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          // Terminal state lock: only requested or held_in_escrow can transition
+          (
+            existing().status in ['requested', 'held_in_escrow'] && (
+              // Action: Client pays into Cherry Escrow hold
+              (
+                existing().clientId == request.auth.uid &&
+                existing().status == 'requested' &&
+                incoming().status == 'held_in_escrow' &&
+                ('paymentMethod' in incoming()) &&
+                incoming().paidAt == request.time &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'paymentMethod', 'paidAt', 'updatedAt'])
+              ) ||
+              // Action: Client declines requested payment
+              (
+                existing().clientId == request.auth.uid &&
+                existing().status == 'requested' &&
+                incoming().status == 'declined' &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+              ) ||
+              // Action: Service done -> release held escrow money to companion
+              (
+                (existing().clientId == request.auth.uid || existing().providerOwnerUid == request.auth.uid) &&
+                existing().status == 'held_in_escrow' &&
+                incoming().status == 'released' &&
+                incoming().releasedAt == request.time &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'releasedAt', 'updatedAt'])
+              )
+            )
+          )
+        );
+
+      allow delete: if isAdmin();
+    }
+
+    // 8. Notifications collection
     match /notifications/{notificationId} {
       allow get: if isSignedIn() && isValidId(notificationId) && (
         existing().recipientId == request.auth.uid || isAdmin()
@@ -682,7 +809,7 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // 8. Swipes interaction collection (Tinder-style discovery)
+    // 9. Swipes interaction collection (Tinder-style discovery)
     match /swipes/{swipeId} {
       allow get: if isSignedIn() && isValidId(swipeId) && (
         existing().clientId == request.auth.uid || isAdmin()
@@ -710,7 +837,7 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // 9. Trust & Safety Reports
+    // 10. Trust & Safety Reports
     match /reports/{reportId} {
       allow get: if isSignedIn() && isValidId(reportId) && (
         existing().reporterId == request.auth.uid || isAdmin()

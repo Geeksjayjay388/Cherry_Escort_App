@@ -1,5 +1,5 @@
 import React from 'react';
-import { BadgeCheck, Bookmark, MapPin, Star } from 'lucide-react';
+import { BadgeCheck, Bookmark, MapPin, MessageCircle, Star } from 'lucide-react';
 import { ProviderProfile } from '../types';
 import { useCherry } from '../hooks/useCherry';
 import { formatCurrency, getPrimaryPhoto } from '../utils/format';
@@ -10,6 +10,7 @@ interface ProviderCardProps {
   isSaved: boolean;
   onToggleSave: (id: string) => void;
   onViewProfile: (id: string) => void;
+  onMessage?: (id: string) => void;
   onBookNow?: (id: string) => void;
   layout?: 'grid' | 'list';
 }
@@ -19,6 +20,7 @@ export function ProviderCard({
   isSaved,
   onToggleSave,
   onViewProfile,
+  onMessage,
   onBookNow,
   layout = 'grid',
 }: ProviderCardProps) {
@@ -105,6 +107,16 @@ export function ProviderCard({
               <span className="text-[#6B5362] text-xs"> / hr starting</span>
             </p>
             <div className="flex items-center gap-2">
+              {onMessage && (
+                <button
+                  type="button"
+                  onClick={() => onMessage(provider.id)}
+                  className="h-10 px-3.5 rounded-xl border border-[#EFE0E7] hover:border-[#F42E85] text-xs font-semibold text-[#25131F] hover:bg-[#FFF8FB] transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  <MessageCircle className="w-3.5 h-3.5 text-[#F42E85]" />
+                  Message
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => onViewProfile(provider.id)}
@@ -201,13 +213,25 @@ export function ProviderCard({
             {provider.verificationStatus === 'verified' ? 'Verified' : 'Pending verification'} ·{' '}
             {provider.categories[0] ?? 'Companionship'}
           </span>
-          <button
-            type="button"
-            onClick={() => onViewProfile(provider.id)}
-            className="font-semibold text-[#D91F55] hover:text-[#F42E85] whitespace-nowrap shrink-0"
-          >
-            View
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {onMessage && (
+              <button
+                type="button"
+                onClick={() => onMessage(provider.id)}
+                className="h-8 px-2.5 rounded-lg bg-[#FCE7EF] hover:bg-[#F42E85] text-[#D91F55] hover:text-white font-semibold inline-flex items-center gap-1 transition-colors whitespace-nowrap"
+              >
+                <MessageCircle className="w-3.5 h-3.5" />
+                Text
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => onViewProfile(provider.id)}
+              className="font-semibold text-[#D91F55] hover:text-[#F42E85] whitespace-nowrap"
+            >
+              View
+            </button>
+          </div>
         </div>
       </div>
     </article>

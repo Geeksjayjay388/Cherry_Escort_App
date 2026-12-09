@@ -161,6 +161,7 @@
         "cancellationReason": { "type": "string", "maxLength": 300 },
         "cancelledBy": { "type": "string", "enum": ["client", "provider", "admin"] },
         "locationSharing": { "type": "object" },
+        "escrowStatus": { "type": "string", "enum": ["unpaid", "held_in_escrow", "released", "refunded"] },
         "reviewSubmitted": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -231,17 +232,61 @@
     },
     "ChatMessage": {
       "title": "ChatMessage",
-      "description": "Individual message inside a conversation subcollection.",
+      "description": "Individual message or payment request card inside a conversation subcollection.",
       "type": "object",
       "properties": {
         "senderId": { "type": "string", "minLength": 1, "maxLength": 128 },
         "senderRole": { "type": "string", "enum": ["client", "provider", "system"] },
+        "messageType": { "type": "string", "enum": ["text", "payment_request", "system"] },
+        "paymentRequestId": { "type": "string", "maxLength": 128 },
         "text": { "type": "string", "minLength": 1, "maxLength": 1200 },
         "read": { "type": "boolean" },
         "bookingRef": { "type": "string", "maxLength": 30 },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["senderId", "senderRole", "text", "read", "createdAt"]
+    },
+    "PaymentRequest": {
+      "title": "PaymentRequest",
+      "description": "Companion-initiated chat payment request held in Cherry escrow until the service is completed.",
+      "type": "object",
+      "properties": {
+        "conversationId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "bookingId": { "type": "string", "maxLength": 128 },
+        "clientId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "clientName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "providerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "providerOwnerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "providerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "amountKes": { "type": "number" },
+        "platformFeeKes": { "type": "number" },
+        "providerPayoutKes": { "type": "number" },
+        "description": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "status": {
+          "type": "string",
+          "enum": ["requested", "held_in_escrow", "released", "declined", "refunded"]
+        },
+        "paymentMethod": { "type": "string", "enum": ["mpesa", "card", "wallet"] },
+        "paidAt": { "type": "string", "format": "date-time" },
+        "releasedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "conversationId",
+        "clientId",
+        "clientName",
+        "providerId",
+        "providerOwnerUid",
+        "providerName",
+        "amountKes",
+        "platformFeeKes",
+        "providerPayoutKes",
+        "description",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
     },
     "AppNotification": {
       "title": "AppNotification",
@@ -364,6 +409,10 @@
     "/reports/{reportId}": {
       "schema": { "$ref": "#/entities/SafetyReport" },
       "description": "Trust & safety reports readable by reporter and admins."
+    },
+    "/paymentRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/PaymentRequest" },
+      "description": "Companion-requested chat escrow payments held by Cherry and released upon service completion."
     }
   }
 }
