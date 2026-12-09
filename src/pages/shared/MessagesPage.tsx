@@ -143,9 +143,11 @@ export function MessagesPage() {
     [heldEscrowInConv]
   );
 
-  // Ensure activeConversationId is synced so CherryContext subscribes to messages
+  // Ensure activeConversationId is synced so CherryContext subscribes to messages & opens chat on mobile
   useEffect(() => {
-    if (!activeConversationId && scopedConversations[0]?.id) {
+    if (activeConversationId) {
+      setMobileShowChat(true);
+    } else if (scopedConversations[0]?.id) {
       setActiveConversationId(scopedConversations[0].id);
     }
   }, [activeConversationId, scopedConversations, setActiveConversationId]);

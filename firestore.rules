@@ -680,10 +680,10 @@ service cloud.firestore {
           isValidChatMessage(incoming()) &&
           incoming().senderId == request.auth.uid &&
           incoming().createdAt == request.time &&
-          get(/databases/$(database)/documents/conversations/$(conversationId)).data.isBlocked == false &&
+          getAfter(/databases/$(database)/documents/conversations/$(conversationId)).data.isBlocked == false &&
           (
-            get(/databases/$(database)/documents/conversations/$(conversationId)).data.clientId == request.auth.uid ||
-            get(/databases/$(database)/documents/conversations/$(conversationId)).data.providerOwnerUid == request.auth.uid
+            getAfter(/databases/$(database)/documents/conversations/$(conversationId)).data.clientId == request.auth.uid ||
+            getAfter(/databases/$(database)/documents/conversations/$(conversationId)).data.providerOwnerUid == request.auth.uid
           );
 
         allow update: if isVerifiedUser() &&

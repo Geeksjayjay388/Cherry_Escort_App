@@ -137,7 +137,10 @@ function SwipeableCard({
           <span className="text-[11px] text-white/75 truncate">
             {provider.availabilityLabel} · {provider.languages.slice(0, 2).join(', ')}
           </span>
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div
+            className="flex items-center gap-1.5 shrink-0"
+            onPointerDown={(e) => e.stopPropagation()}
+          >
             <button
               type="button"
               onClick={(e) => {
@@ -147,7 +150,7 @@ function SwipeableCard({
               className="h-8 px-3 rounded-xl bg-white/18 hover:bg-white/28 backdrop-blur-md text-white text-xs font-semibold inline-flex items-center gap-1.5 border border-white/20 transition-colors"
             >
               <MessageCircle className="w-3.5 h-3.5 text-[#FF8DB7]" />
-              Message
+              Text now
             </button>
             <button
               type="button"

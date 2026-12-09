@@ -2029,30 +2029,76 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
   const startOrOpenConversation = useCallback(
     async (providerId: string, initialPrompt?: string): Promise<string | null> => {
       const uid = firebaseUser?.uid;
-      if (!uid || !userAccount) return null;
+      if (!uid || !userAccount) {
+        pushToast({
+          title: 'Sign in required',
+          description: 'Please sign in to message companions directly.',
+          variant: 'warning',
+        });
+        return null;
+      }
       const provider = providers.find((p) => p.id === providerId);
-      if (!provider) return null;
+      if (!provider) {
+        pushToast({
+          title: 'Companion unavailable',
+          description: 'This companion profile could not be found.',
+          variant: 'warning',
+        });
+        return null;
+      }
 
-      const existing = conversations.find(
-        (c) => c.clientId === uid && c.providerId === providerId
+      const convId = `${uid}_${providerId}`;
+      let existingConv = conversations.find(
+        (c) => c.id === convId || (c.clientId === uid && c.providerId === providerId)
       );
-      if (existing) {
-        setActiveConversationId(existing.id);
+
+      // Verify in Firestore in case conversation exists beyond local listener limit(30)
+      if (!existingConv) {
+        try {
+          const snap = await getDoc(doc(db, 'conversations', convId));
+          if (snap.exists()) {
+            const data = snap.data();
+            existingConv = {
+              id: snap.id,
+              clientId: String(data.clientId || uid),
+              clientName: String(data.clientName || userAccount.displayName),
+              clientInitials: String(data.clientInitials || userAccount.initials || 'CH'),
+              providerId: String(data.providerId || providerId),
+              providerOwnerUid: String(data.providerOwnerUid || provider.ownerUid),
+              providerName: String(data.providerName || provider.displayName),
+              providerPhoto: typeof data.providerPhoto === 'string' ? data.providerPhoto : undefined,
+              providerNeighborhood: String(data.providerNeighborhood || provider.neighborhood),
+              lastMessageText: String(data.lastMessageText || ''),
+              lastMessageSenderId: data.lastMessageSenderId,
+              lastMessageAt: tsToIso(data.updatedAt),
+              unreadByClient: Number(data.unreadByClient || 0),
+              unreadByProvider: Number(data.unreadByProvider || 0),
+              isBlocked: Boolean(data.isBlocked),
+              blockedBy: data.blockedBy,
+            };
+          }
+        } catch {
+          // Non-existent doc or offline check: proceed cleanly to batch creation
+        }
+      }
+
+      if (existingConv) {
+        setActiveConversationId(existingConv.id);
         setClientRoute('messages');
-        if (initialPrompt?.trim()) {
+        if (initialPrompt?.trim() && !existingConv.isBlocked) {
           const text = initialPrompt.trim().slice(0, 1200);
           const batch = writeBatch(db);
-          batch.set(doc(db, 'conversations', existing.id, 'messages', generateId('msg')), {
+          batch.set(doc(db, 'conversations', existingConv.id, 'messages', generateId('msg')), {
             senderId: uid,
             senderRole: 'client',
             text,
             read: false,
             createdAt: serverTimestamp(),
           });
-          batch.update(doc(db, 'conversations', existing.id), {
+          batch.update(doc(db, 'conversations', existingConv.id), {
             lastMessageText: text.slice(0, 600),
             lastMessageSenderId: uid,
-            unreadByProvider: existing.unreadByProvider + 1,
+            unreadByProvider: existingConv.unreadByProvider + 1,
             updatedAt: serverTimestamp(),
           });
           batch.set(doc(db, 'notifications', generateId('ntf')), {
@@ -2060,37 +2106,43 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
             recipientId: provider.ownerUid,
             recipientRole: 'provider',
             type: 'message',
-            title: `Message from ${userAccount.displayName}`,
+            title: `Message from ${userAccount.displayName}`.slice(0, 140),
             body: text.slice(0, 140),
             read: false,
-            relatedConversationId: existing.id,
+            relatedConversationId: existingConv.id,
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           });
           try {
             await batch.commit();
           } catch (err) {
-            handleFirestoreError(err, OperationType.WRITE, `conversations/${existing.id}`);
+            pushToast({
+              title: 'Could not send message',
+              description: 'Please try again in a moment.',
+              variant: 'warning',
+            });
+            handleFirestoreError(err, OperationType.WRITE, `conversations/${existingConv.id}`);
           }
         }
-        return existing.id;
+        return existingConv.id;
       }
 
-      const convId = `${uid}_${providerId}`;
       const firstText = (
-        initialPrompt?.trim() || `Hello ${provider.displayName.split(' ')[0]}, I'd love to connect on cherry.`
+        initialPrompt?.trim() ||
+        `Hello ${provider.displayName.split(' ')[0]}, I'd love to connect on cherry.`
       ).slice(0, 1200);
+      const primaryPhoto = getPrimaryPhoto(provider);
 
       const batch = writeBatch(db);
       batch.set(doc(db, 'conversations', convId), {
         clientId: uid,
-        clientName: userAccount.displayName,
-        clientInitials: userAccount.initials,
+        clientName: (userAccount.displayName || 'Cherry Member').slice(0, 80),
+        clientInitials: (userAccount.initials || 'CH').slice(0, 4),
         providerId: provider.id,
         providerOwnerUid: provider.ownerUid,
-        providerName: provider.displayName,
-        ...(getPrimaryPhoto(provider) ? { providerPhoto: getPrimaryPhoto(provider) } : {}),
-        providerNeighborhood: provider.neighborhood,
+        providerName: (provider.displayName || 'Companion').slice(0, 80),
+        ...(primaryPhoto ? { providerPhoto: primaryPhoto.slice(0, 200000) } : {}),
+        providerNeighborhood: (provider.neighborhood || 'Nairobi').slice(0, 80),
         lastMessageText: firstText.slice(0, 600),
         lastMessageSenderId: uid,
         unreadByClient: 0,
@@ -2102,6 +2154,7 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
       batch.set(doc(db, 'conversations', convId, 'messages', generateId('msg')), {
         senderId: uid,
         senderRole: 'client',
+        messageType: 'text',
         text: firstText,
         read: false,
         createdAt: serverTimestamp(),
@@ -2111,7 +2164,7 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
         recipientId: provider.ownerUid,
         recipientRole: 'provider',
         type: 'message',
-        title: `New chat from ${userAccount.displayName}`,
+        title: `New chat from ${userAccount.displayName}`.slice(0, 140),
         body: firstText.slice(0, 140),
         read: false,
         relatedConversationId: convId,
@@ -2125,10 +2178,15 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
         setClientRoute('messages');
         return convId;
       } catch (err) {
+        pushToast({
+          title: 'Could not open chat',
+          description: 'Please try again in a moment.',
+          variant: 'warning',
+        });
         handleFirestoreError(err, OperationType.WRITE, `conversations/${convId}`);
       }
     },
-    [firebaseUser?.uid, userAccount, providers, conversations]
+    [firebaseUser?.uid, userAccount, providers, conversations, pushToast]
   );
 
   const sendMessage = useCallback(
