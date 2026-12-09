@@ -1,8 +1,6 @@
 {
-  "name": "cherry — Premium Companionship Marketplace",
-  "description": "A discreet, modern Miami-inspired adult companionship marketplace prototype with synchronized client, service provider, and administrative experiences.",
-  "requestFramePermissions": [],
-  "majorCapabilities": [
-    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
-  ]
+  "name": "cherry",
+  "description": "Discreet 18+ companionship marketplace in Nairobi with verified profiles, nearby discovery, swipe matching, and live messaging.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

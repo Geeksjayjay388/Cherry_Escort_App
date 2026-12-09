@@ -1,4 +1,26 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  User,
+  onAuthStateChanged,
+  signInWithPopup,
+  signOut,
+} from 'firebase/auth';
+import {
+  Timestamp,
+  collection,
+  doc,
+  getDoc,
+  increment,
+  limit,
+  onSnapshot,
+  orderBy,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+  writeBatch,
+} from 'firebase/firestore';
 import {
   AccountStatus,
   AdminRoute,
@@ -9,22 +31,31 @@ import {
   ClientProfile,
   ClientRoute,
   Conversation,
+  CurrencyCode,
   Message,
-  PaymentMethod,
-  PersistedState,
   ProviderPhoto,
   ProviderProfile,
+  ProviderReview,
   ProviderRoute,
   ProviderService,
   SafetyReport,
+  SwipeRecord,
   ToastItem,
-  Transaction,
   UserRole,
   VerificationStatus,
 } from '../types';
-import { createSeedState } from '../services/seedData';
-import { storageService } from '../services/storageService';
-import { generateId, generateRefCode, getPrimaryPhoto } from '../utils/format';
+import { auth, db, googleProvider, handleFirestoreError, OperationType } from '../lib/firebase';
+import {
+  NAIROBI_CENTER,
+  NAIROBI_HUB_COORDS,
+  buildDemoNairobiProviders,
+} from '../services/seedData';
+import {
+  calculateDistanceKm,
+  generateId,
+  generateRefCode,
+  getPrimaryPhoto,
+} from '../utils/format';
 
 export interface CreateBookingInput {
   providerId: string;
@@ -44,10 +75,35 @@ export interface ReportTarget {
 }
 
 interface CherryContextValue {
-  state: PersistedState;
-  activeClient: ClientProfile;
-  activeProvider: ProviderProfile;
-  // Navigation
+  // Auth & Lifecycle
+  authReady: boolean;
+  firebaseUser: User | null;
+  needsOnboarding: boolean;
+  isSystemAdmin: boolean;
+  activeRole: UserRole;
+  userAccount: ClientProfile | null;
+  activeProvider: ProviderProfile | null;
+  currency: CurrencyCode;
+  setCurrency: (c: CurrencyCode) => void;
+  toggleCurrency: () => void;
+  // Data collections
+  providers: ProviderProfile[];
+  allUsers: ClientProfile[];
+  bookings: Booking[];
+  conversations: Conversation[];
+  activeMessages: Message[];
+  notifications: AppNotification[];
+  swipes: SwipeRecord[];
+  reports: SafetyReport[];
+  providerReviews: ProviderReview[];
+  // Location & Nearby
+  selectedLocation: string;
+  setSelectedLocation: (loc: string) => void;
+  userCoords: { lat: number; lng: number } | null;
+  locationLabel: string;
+  requestUserLocation: () => void;
+  getProviderDistanceKm: (p: ProviderProfile) => number;
+  // Navigation & UI state
   clientRoute: ClientRoute;
   providerRoute: ProviderRoute;
   adminRoute: AdminRoute;
@@ -58,9 +114,10 @@ interface CherryContextValue {
   bookingModalProviderId: string | null;
   reportTarget: ReportTarget | null;
   emergencyModalOpen: boolean;
-  roleSwitcherOpen: boolean;
+  liveNotificationBanner: AppNotification | null;
+  dismissLiveNotificationBanner: () => void;
   toasts: ToastItem[];
-  // Unread badges
+  // Unread counters
   unreadClientMessages: number;
   unreadProviderMessages: number;
   unreadClientNotifications: number;
@@ -68,69 +125,66 @@ interface CherryContextValue {
   pendingProviderRequestsCount: number;
   pendingAdminVerificationsCount: number;
   openAdminReportsCount: number;
-  // Navigation actions
-  navigateClient: (route: ClientRoute, options?: { providerId?: string; search?: string; category?: string; conversationId?: string }) => void;
+  // Actions
+  navigateClient: (
+    route: ClientRoute,
+    options?: { providerId?: string; search?: string; category?: string; conversationId?: string }
+  ) => void;
   navigateProvider: (route: ProviderRoute, options?: { conversationId?: string }) => void;
   navigateAdmin: (route: AdminRoute) => void;
   setExploreSearchQuery: (q: string) => void;
   setExploreCategoryFilter: (cat: string) => void;
   setActiveConversationId: (id: string | null) => void;
-  setSelectedLocation: (loc: string) => void;
   openBookingModal: (providerId: string) => void;
   closeBookingModal: () => void;
   openReportModal: (target: ReportTarget) => void;
   closeReportModal: () => void;
   setEmergencyModalOpen: (open: boolean) => void;
-  setRoleSwitcherOpen: (open: boolean) => void;
   pushToast: (toast: Omit<ToastItem, 'id'>) => void;
   dismissToast: (id: string) => void;
-  // Auth & Role actions
-  enterDemoRole: (role: UserRole, providerId?: string) => void;
-  loginWithCredentials: (email: string, role?: UserRole) => void;
-  registerAccount: (payload: {
-    displayName: string;
-    email: string;
+  // Auth actions
+  signInWithGoogle: () => Promise<void>;
+  completeOnboarding: (payload: {
     role: 'client' | 'provider';
+    displayName: string;
     neighborhood: string;
     age: number;
     bio?: string;
-  }) => void;
-  switchRole: (role: UserRole, providerId?: string) => void;
-  logout: () => void;
-  resetDemoData: () => void;
+    phone?: string;
+  }) => Promise<void>;
+  setAdminMode: (enabled: boolean) => void;
+  logout: () => Promise<void>;
+  seedNairobiSampleData: () => Promise<void>;
   // Client actions
-  toggleSaveProvider: (providerId: string) => void;
+  toggleSaveProvider: (providerId: string) => Promise<void>;
   viewProviderProfile: (providerId: string) => void;
-  updateClientProfile: (patch: Partial<ClientProfile>) => void;
-  addPaymentMethod: (method: Omit<PaymentMethod, 'id'>) => void;
-  removePaymentMethod: (id: string) => void;
-  setDefaultPaymentMethod: (id: string) => void;
-  submitBookingRequest: (input: CreateBookingInput) => Booking | null;
-  cancelBooking: (bookingId: string, reason: string, by: 'client' | 'provider' | 'admin') => void;
-  toggleLocationConsent: (bookingId: string, party: 'client' | 'provider') => void;
-  submitReview: (bookingId: string, rating: number, comment: string) => void;
+  recordSwipe: (providerId: string, direction: 'left' | 'right') => Promise<void>;
+  updateClientProfile: (patch: Partial<ClientProfile>) => Promise<void>;
+  submitBookingRequest: (input: CreateBookingInput) => Promise<Booking | null>;
+  cancelBooking: (bookingId: string, reason: string, by: 'client' | 'provider' | 'admin') => Promise<void>;
+  toggleLocationConsent: (bookingId: string, party: 'client' | 'provider') => Promise<void>;
+  submitReview: (bookingId: string, rating: number, comment: string) => Promise<void>;
   // Provider actions
-  setActiveProviderAccount: (providerId: string) => void;
-  toggleProviderOnline: (providerId?: string) => void;
-  updateProviderProfile: (patch: Partial<ProviderProfile>, providerId?: string) => void;
-  addProviderPhoto: (photo: Omit<ProviderPhoto, 'id'>) => void;
-  removeProviderPhoto: (photoId: string) => void;
-  setPrimaryProviderPhoto: (photoId: string) => void;
-  upsertProviderService: (service: Omit<ProviderService, 'id'> & { id?: string }) => void;
-  removeProviderService: (serviceId: string) => void;
-  updateProviderAvailability: (availability: AvailabilityDay[]) => void;
-  acceptBookingRequest: (bookingId: string) => void;
-  rejectBookingRequest: (bookingId: string, reason?: string) => void;
-  updateBookingStatus: (bookingId: string, nextStatus: BookingStatus) => void;
+  toggleProviderOnline: () => Promise<void>;
+  updateProviderProfile: (patch: Partial<ProviderProfile>) => Promise<void>;
+  addProviderPhoto: (photo: Omit<ProviderPhoto, 'id'>) => Promise<void>;
+  removeProviderPhoto: (photoId: string) => Promise<void>;
+  setPrimaryProviderPhoto: (photoId: string) => Promise<void>;
+  upsertProviderService: (service: Omit<ProviderService, 'id'> & { id?: string }) => Promise<void>;
+  removeProviderService: (serviceId: string) => Promise<void>;
+  updateProviderAvailability: (availability: AvailabilityDay[]) => Promise<void>;
+  acceptBookingRequest: (bookingId: string) => Promise<void>;
+  rejectBookingRequest: (bookingId: string, reason?: string) => Promise<void>;
+  updateBookingStatus: (bookingId: string, nextStatus: BookingStatus) => Promise<void>;
   // Messaging
-  startOrOpenConversation: (providerId: string, initialPrompt?: string) => string;
-  sendMessage: (conversationId: string, text: string) => void;
-  markConversationRead: (conversationId: string) => void;
-  toggleBlockConversation: (conversationId: string) => void;
-  unblockAccount: (targetId: string) => void;
+  startOrOpenConversation: (providerId: string, initialPrompt?: string) => Promise<string | null>;
+  sendMessage: (conversationId: string, text: string) => Promise<void>;
+  markConversationRead: (conversationId: string) => Promise<void>;
+  toggleBlockConversation: (conversationId: string) => Promise<void>;
+  unblockAccount: (targetId: string) => Promise<void>;
   // Notifications
-  markNotificationRead: (notificationId: string) => void;
-  markAllNotificationsRead: (role: 'client' | 'provider') => void;
+  markNotificationRead: (notificationId: string) => Promise<void>;
+  markAllNotificationsRead: () => Promise<void>;
   // Safety & Admin
   submitSafetyReport: (input: {
     targetType: SafetyReport['targetType'];
@@ -138,32 +192,62 @@ interface CherryContextValue {
     targetName: string;
     reason: string;
     details: string;
-  }) => void;
-  adminSetProviderVerification: (providerId: string, status: VerificationStatus) => void;
-  adminToggleProviderFeatured: (providerId: string) => void;
-  adminSetAccountStatus: (type: 'client' | 'provider', id: string, status: AccountStatus) => void;
-  adminUpdateReport: (reportId: string, status: SafetyReport['status'], resolutionNote?: string) => void;
+  }) => Promise<void>;
+  adminSetProviderVerification: (providerId: string, status: VerificationStatus) => Promise<void>;
+  adminToggleProviderFeatured: (providerId: string) => Promise<void>;
+  adminSetAccountStatus: (type: 'client' | 'provider', id: string, status: AccountStatus) => Promise<void>;
+  adminUpdateReport: (reportId: string, status: SafetyReport['status'], resolutionNote?: string) => Promise<void>;
 }
 
 const CherryContext = createContext<CherryContextValue | null>(null);
 
+function tsToIso(val: unknown): string {
+  if (val && typeof val === 'object' && 'toDate' in val && typeof (val as Timestamp).toDate === 'function') {
+    return (val as Timestamp).toDate().toISOString();
+  }
+  if (typeof val === 'string') return val;
+  return new Date().toISOString();
+}
+
 export function CherryProvider({ children }: { children: React.ReactNode }) {
-  const [state, setState] = useState<PersistedState>(() =>
-    storageService.load(createSeedState)
-  );
+  const [authReady, setAuthReady] = useState(false);
+  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [userAccount, setUserAccount] = useState<ClientProfile | null>(null);
+  const [needsOnboarding, setNeedsOnboarding] = useState(false);
+  const [isSystemAdmin, setIsSystemAdmin] = useState(false);
+  const [adminViewActive, setAdminViewActive] = useState(false);
+
+  const [currency, setCurrencyState] = useState<CurrencyCode>('KES');
+  const [selectedLocation, setSelectedLocation] = useState<string>('All Nairobi');
+  const [userCoords, setUserCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [locationLabel, setLocationLabel] = useState<string>('Nairobi');
+
+  const [providers, setProviders] = useState<ProviderProfile[]>([]);
+  const [allUsers, setAllUsers] = useState<ClientProfile[]>([]);
+  const [bookings, setBookings] = useState<Booking[]>([]);
+  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [activeMessages, setActiveMessages] = useState<Message[]>([]);
+  const [notifications, setNotifications] = useState<AppNotification[]>([]);
+  const [swipes, setSwipes] = useState<SwipeRecord[]>([]);
+  const [reports, setReports] = useState<SafetyReport[]>([]);
+  const [providerReviews, setProviderReviews] = useState<ProviderReview[]>([]);
 
   const [clientRoute, setClientRoute] = useState<ClientRoute>('home');
   const [providerRoute, setProviderRoute] = useState<ProviderRoute>('dashboard');
   const [adminRoute, setAdminRoute] = useState<AdminRoute>('overview');
-  const [selectedProviderId, setSelectedProviderId] = useState<string | null>('prv_valeria');
+  const [selectedProviderId, setSelectedProviderId] = useState<string | null>(null);
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [exploreSearchQuery, setExploreSearchQuery] = useState('');
   const [exploreCategoryFilter, setExploreCategoryFilter] = useState('All');
   const [bookingModalProviderId, setBookingModalProviderId] = useState<string | null>(null);
   const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
   const [emergencyModalOpen, setEmergencyModalOpen] = useState(false);
-  const [roleSwitcherOpen, setRoleSwitcherOpen] = useState(false);
+  const [liveNotificationBanner, setLiveNotificationBanner] = useState<AppNotification | null>(null);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+
+  const initialNotifBootedRef = useRef(false);
+  const seenNotifIdsRef = useRef<Record<string, boolean>>({});
+  const seededOnceRef = useRef(false);
 
   const pushToast = useCallback((toast: Omit<ToastItem, 'id'>) => {
     const id = generateId('toast');
@@ -177,80 +261,779 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
-  // Persist state on change
-  useEffect(() => {
-    const ok = storageService.save(state);
-    if (!ok) {
-      pushToast({
-        title: 'Local storage limit reached',
-        description: 'Some large uploaded images may not persist after refresh.',
-        variant: 'warning',
+  const dismissLiveNotificationBanner = useCallback(() => {
+    setLiveNotificationBanner(null);
+  }, []);
+
+  // Active role derivation
+  const activeRole: UserRole = useMemo(() => {
+    if (isSystemAdmin && adminViewActive) return 'admin';
+    return userAccount?.role ?? 'client';
+  }, [isSystemAdmin, adminViewActive, userAccount?.role]);
+
+  // One-time Nairobi demo seeding guarded by /meta/seed_nairobi_v1 sentinel
+  const seedNairobiSampleData = useCallback(async () => {
+    const uid = auth.currentUser?.uid;
+    if (!uid) return;
+    try {
+      const sentinelRef = doc(db, 'meta', 'seed_nairobi_v1');
+      const sentinelSnap = await getDoc(sentinelRef);
+      if (sentinelSnap.exists()) return;
+
+      const batch = writeBatch(db);
+      batch.set(sentinelRef, {
+        seededBy: uid,
+        version: 1,
+        createdAt: serverTimestamp(),
       });
+
+      const demoProviders = buildDemoNairobiProviders(uid);
+      for (const p of demoProviders) {
+        const ref = doc(db, 'providers', p.id);
+        batch.set(ref, {
+          ownerUid: p.ownerUid,
+          displayName: p.displayName,
+          age: p.age,
+          headline: p.headline,
+          shortBio: p.shortBio,
+          fullBio: p.fullBio,
+          neighborhood: p.neighborhood,
+          city: p.city,
+          lat: p.lat,
+          lng: p.lng,
+          startingPriceKes: p.startingPriceKes,
+          rating: p.rating,
+          reviewCount: p.reviewCount,
+          profileViews: p.profileViews,
+          isOnline: p.isOnline,
+          availabilityLabel: p.availabilityLabel,
+          isFeatured: p.isFeatured,
+          isDiscreetPortfolio: Boolean(p.isDiscreetPortfolio),
+          isDemoSample: true,
+          verificationStatus: p.verificationStatus,
+          accountStatus: p.accountStatus,
+          joinedDate: p.joinedDate,
+          responseTime: p.responseTime,
+          languages: p.languages,
+          serviceAreas: p.serviceAreas,
+          durations: p.durations,
+          boundaries: p.boundaries,
+          categories: p.categories,
+          photos: p.photos,
+          services: p.services,
+          availability: p.availability,
+          cancellationPolicy: p.cancellationPolicy,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      await batch.commit();
+      pushToast({
+        title: 'Nairobi marketplace ready',
+        description: 'Loaded curated Nairobi companions across Westlands, Kilimani, and Karen.',
+        variant: 'success',
+      });
+    } catch (err) {
+      // Ignore if another client raced to seed simultaneously
+      console.warn('Seed check notice:', err);
     }
-  }, [state, pushToast]);
+  }, [pushToast]);
 
-  const activeClient = useMemo(
-    () => state.clients.find((c) => c.id === state.activeClientId) ?? state.clients[0],
-    [state.clients, state.activeClientId]
+  // Auth listener & User profile bootstrap
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, async (user) => {
+      setFirebaseUser(user);
+      if (!user) {
+        setUserAccount(null);
+        setNeedsOnboarding(false);
+        setIsSystemAdmin(false);
+        setAdminViewActive(false);
+        setProviders([]);
+        setBookings([]);
+        setConversations([]);
+        setNotifications([]);
+        setSwipes([]);
+        setReports([]);
+        setAuthReady(true);
+        initialNotifBootedRef.current = false;
+        seenNotifIdsRef.current = {};
+        return;
+      }
+
+      try {
+        const isBootAdmin = user.email === 'jacegeeks@gmail.com' && user.emailVerified;
+        let adminDocExists = false;
+        if (isBootAdmin) {
+          adminDocExists = true;
+        } else {
+          try {
+            const adminSnap = await getDoc(doc(db, 'admins', user.uid));
+            adminDocExists = adminSnap.exists();
+          } catch {
+            adminDocExists = false;
+          }
+        }
+        setIsSystemAdmin(adminDocExists);
+
+        const userSnap = await getDoc(doc(db, 'users', user.uid));
+        if (userSnap.exists()) {
+          const data = userSnap.data();
+          const profile: ClientProfile = {
+            uid: user.uid,
+            id: user.uid,
+            role: (data.role === 'provider' ? 'provider' : 'client') as 'client' | 'provider',
+            displayName: String(data.displayName || user.displayName || 'Cherry Member'),
+            email: String(data.email || user.email || ''),
+            phone: String(data.phone || ''),
+            ageConfirmed: Boolean(data.ageConfirmed),
+            avatarUrl: typeof data.avatarUrl === 'string' ? data.avatarUrl : undefined,
+            initials: String(data.initials || 'CH'),
+            neighborhood: String(data.neighborhood || 'Westlands'),
+            city: String(data.city || 'Nairobi, Kenya'),
+            bio: String(data.bio || ''),
+            memberSince: tsToIso(data.createdAt).slice(0, 7),
+            isVerified: Boolean(data.isVerified),
+            accountStatus: data.accountStatus === 'suspended' ? 'suspended' : 'active',
+            preferredCurrency: data.preferredCurrency === 'USD' ? 'USD' : 'KES',
+            savedProviderIds: Array.isArray(data.savedProviderIds) ? data.savedProviderIds : [],
+            recentlyViewedIds: Array.isArray(data.recentlyViewedIds) ? data.recentlyViewedIds : [],
+            blockedIds: Array.isArray(data.blockedIds) ? data.blockedIds : [],
+            privacy: data.privacy ?? {
+              discreetBillingDescriptor: true,
+              hideLastSeen: false,
+              requireMutualLocationConsent: true,
+              allowProfilePreviewToProviders: true,
+            },
+            security: data.security ?? {
+              twoFactorEnabled: false,
+              loginAlerts: true,
+              autoLockMinutes: 30,
+            },
+            trustedContact: data.trustedContact ?? { name: '', phone: '' },
+          };
+          setUserAccount(profile);
+          setCurrencyState(profile.preferredCurrency);
+          setNeedsOnboarding(false);
+
+          if (!seededOnceRef.current) {
+            seededOnceRef.current = true;
+            void seedNairobiSampleData();
+          }
+        } else {
+          setUserAccount(null);
+          setNeedsOnboarding(true);
+        }
+      } catch (err) {
+        handleFirestoreError(err, OperationType.GET, `users/${user.uid}`);
+      } finally {
+        setAuthReady(true);
+      }
+    });
+    return unsub;
+  }, [seedNairobiSampleData]);
+
+  // Live subscription: User doc updates
+  useEffect(() => {
+    if (!authReady || !firebaseUser?.uid || needsOnboarding) return;
+    const uid = firebaseUser.uid;
+    const path = `users/${uid}`;
+    return onSnapshot(
+      doc(db, 'users', uid),
+      (snap) => {
+        if (!snap.exists()) return;
+        const data = snap.data();
+        const profile: ClientProfile = {
+          uid,
+          id: uid,
+          role: data.role === 'provider' ? 'provider' : 'client',
+          displayName: String(data.displayName || 'Cherry Member'),
+          email: String(data.email || ''),
+          phone: String(data.phone || ''),
+          ageConfirmed: Boolean(data.ageConfirmed),
+          avatarUrl: typeof data.avatarUrl === 'string' ? data.avatarUrl : undefined,
+          initials: String(data.initials || 'CH'),
+          neighborhood: String(data.neighborhood || 'Westlands'),
+          city: String(data.city || 'Nairobi, Kenya'),
+          bio: String(data.bio || ''),
+          memberSince: tsToIso(data.createdAt).slice(0, 7),
+          isVerified: Boolean(data.isVerified),
+          accountStatus: data.accountStatus === 'suspended' ? 'suspended' : 'active',
+          preferredCurrency: data.preferredCurrency === 'USD' ? 'USD' : 'KES',
+          savedProviderIds: Array.isArray(data.savedProviderIds) ? data.savedProviderIds : [],
+          recentlyViewedIds: Array.isArray(data.recentlyViewedIds) ? data.recentlyViewedIds : [],
+          blockedIds: Array.isArray(data.blockedIds) ? data.blockedIds : [],
+          privacy: data.privacy ?? {
+            discreetBillingDescriptor: true,
+            hideLastSeen: false,
+            requireMutualLocationConsent: true,
+            allowProfilePreviewToProviders: true,
+          },
+          security: data.security ?? {
+            twoFactorEnabled: false,
+            loginAlerts: true,
+            autoLockMinutes: 30,
+          },
+          trustedContact: data.trustedContact ?? { name: '', phone: '' },
+        };
+        setUserAccount(profile);
+        setCurrencyState(profile.preferredCurrency);
+      },
+      (err) => handleFirestoreError(err, OperationType.GET, path)
+    );
+  }, [authReady, firebaseUser?.uid, needsOnboarding]);
+
+  // Live subscription: Providers
+  useEffect(() => {
+    if (!authReady || !firebaseUser?.uid || needsOnboarding) return;
+    const q = isSystemAdmin && adminViewActive
+      ? query(collection(db, 'providers'), limit(50))
+      : query(collection(db, 'providers'), where('accountStatus', '==', 'active'), limit(50));
+
+    return onSnapshot(
+      q,
+      (snap) => {
+        const list: ProviderProfile[] = snap.docs.map((d) => {
+          const data = d.data();
+          return {
+            id: d.id,
+            ownerUid: String(data.ownerUid || ''),
+            displayName: String(data.displayName || 'Companion'),
+            age: Number(data.age || 24),
+            headline: String(data.headline || ''),
+            shortBio: String(data.shortBio || ''),
+            fullBio: String(data.fullBio || ''),
+            neighborhood: String(data.neighborhood || 'Westlands'),
+            city: String(data.city || 'Nairobi, Kenya'),
+            lat: Number(data.lat ?? NAIROBI_CENTER.lat),
+            lng: Number(data.lng ?? NAIROBI_CENTER.lng),
+            startingPriceKes: Number(data.startingPriceKes ?? 12000),
+            rating: Number(data.rating ?? 5.0),
+            reviewCount: Number(data.reviewCount ?? 0),
+            profileViews: Number(data.profileViews ?? 0),
+            isOnline: Boolean(data.isOnline),
+            availabilityLabel: String(data.availabilityLabel || 'Available'),
+            isFeatured: Boolean(data.isFeatured),
+            isDiscreetPortfolio: Boolean(data.isDiscreetPortfolio),
+            isDemoSample: Boolean(data.isDemoSample),
+            verificationStatus: data.verificationStatus || 'pending',
+            accountStatus: data.accountStatus === 'suspended' ? 'suspended' : 'active',
+            joinedDate: String(data.joinedDate || 'Dec 2026'),
+            responseTime: String(data.responseTime || 'Usually replies quickly'),
+            languages: Array.isArray(data.languages) ? data.languages : ['English', 'Swahili'],
+            serviceAreas: Array.isArray(data.serviceAreas) ? data.serviceAreas : ['Westlands'],
+            durations: Array.isArray(data.durations) ? data.durations : [2, 3, 4],
+            boundaries: Array.isArray(data.boundaries) ? data.boundaries : [],
+            categories: Array.isArray(data.categories) ? data.categories : ['Fine Dining'],
+            photos: Array.isArray(data.photos) ? data.photos : [],
+            services: Array.isArray(data.services) ? data.services : [],
+            availability: Array.isArray(data.availability) ? data.availability : [],
+            cancellationPolicy: String(
+              data.cancellationPolicy || 'Free cancellation up to 24 hours prior.'
+            ),
+            createdAt: tsToIso(data.createdAt),
+            updatedAt: tsToIso(data.updatedAt),
+          };
+        });
+        setProviders(list);
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'providers')
+    );
+  }, [authReady, firebaseUser?.uid, needsOnboarding, isSystemAdmin, adminViewActive]);
+
+  // Live subscription: Bookings (dual-scoped or admin)
+  useEffect(() => {
+    if (!authReady || !firebaseUser?.uid || needsOnboarding) return;
+    const uid = firebaseUser.uid;
+    const mapDoc = (d: { id: string; data: () => Record<string, any> }): Booking => {
+      const data = d.data();
+      return {
+        id: d.id,
+        referenceCode: String(data.referenceCode || ''),
+        clientId: String(data.clientId || ''),
+        clientName: String(data.clientName || ''),
+        clientInitials: String(data.clientInitials || 'CH'),
+        providerId: String(data.providerId || ''),
+        providerOwnerUid: String(data.providerOwnerUid || ''),
+        providerName: String(data.providerName || ''),
+        providerPhoto: typeof data.providerPhoto === 'string' ? data.providerPhoto : undefined,
+        providerNeighborhood: String(data.providerNeighborhood || 'Nairobi'),
+        serviceId: String(data.serviceId || ''),
+        serviceTitle: String(data.serviceTitle || ''),
+        date: String(data.date || ''),
+        time: String(data.time || ''),
+        durationHours: Number(data.durationHours || 2),
+        hourlyRateKes: Number(data.hourlyRateKes || 0),
+        subtotalKes: Number(data.subtotalKes || 0),
+        platformFeeKes: Number(data.platformFeeKes || 0),
+        totalAmountKes: Number(data.totalAmountKes || 0),
+        providerPayoutKes: Number(data.providerPayoutKes || 0),
+        meetingArrangement: data.meetingArrangement || 'Fine Dining',
+        venueNotes: String(data.venueNotes || ''),
+        clientNotes: String(data.clientNotes || ''),
+        status: data.status || 'pending',
+        rejectionReason: data.rejectionReason,
+        cancellationReason: data.cancellationReason,
+        cancelledBy: data.cancelledBy,
+        locationSharing: data.locationSharing ?? { clientConsent: false, providerConsent: false },
+        reviewSubmitted: Boolean(data.reviewSubmitted),
+        createdAt: tsToIso(data.createdAt),
+        updatedAt: tsToIso(data.updatedAt),
+      };
+    };
+
+    if (isSystemAdmin && adminViewActive) {
+      return onSnapshot(
+        query(collection(db, 'bookings'), limit(50)),
+        (snap) => {
+          const list = snap.docs.map(mapDoc).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+          setBookings(list);
+        },
+        (err) => handleFirestoreError(err, OperationType.LIST, 'bookings')
+      );
+    }
+
+    let clientItems: Booking[] = [];
+    let providerItems: Booking[] = [];
+    const mergeAndSet = () => {
+      const byId: Record<string, Booking> = {};
+      for (const b of clientItems) byId[b.id] = b;
+      for (const b of providerItems) byId[b.id] = b;
+      setBookings(
+        Object.values(byId).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      );
+    };
+
+    const unsubClient = onSnapshot(
+      query(collection(db, 'bookings'), where('clientId', '==', uid), limit(40)),
+      (snap) => {
+        clientItems = snap.docs.map(mapDoc);
+        mergeAndSet();
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'bookings')
+    );
+
+    const unsubProv = onSnapshot(
+      query(collection(db, 'bookings'), where('providerOwnerUid', '==', uid), limit(40)),
+      (snap) => {
+        providerItems = snap.docs.map(mapDoc);
+        mergeAndSet();
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'bookings')
+    );
+
+    return () => {
+      unsubClient();
+      unsubProv();
+    };
+  }, [authReady, firebaseUser?.uid, needsOnboarding, isSystemAdmin, adminViewActive]);
+
+  // Live subscription: Conversations
+  useEffect(() => {
+    if (!authReady || !firebaseUser?.uid || needsOnboarding) return;
+    const uid = firebaseUser.uid;
+    const mapConv = (d: { id: string; data: () => Record<string, any> }): Conversation => {
+      const data = d.data();
+      return {
+        id: d.id,
+        clientId: String(data.clientId || ''),
+        clientName: String(data.clientName || ''),
+        clientInitials: String(data.clientInitials || 'CH'),
+        providerId: String(data.providerId || ''),
+        providerOwnerUid: String(data.providerOwnerUid || ''),
+        providerName: String(data.providerName || ''),
+        providerPhoto: typeof data.providerPhoto === 'string' ? data.providerPhoto : undefined,
+        providerNeighborhood: String(data.providerNeighborhood || 'Nairobi'),
+        lastMessageText: String(data.lastMessageText || ''),
+        lastMessageSenderId: data.lastMessageSenderId,
+        lastMessageAt: tsToIso(data.updatedAt),
+        unreadByClient: Number(data.unreadByClient || 0),
+        unreadByProvider: Number(data.unreadByProvider || 0),
+        isBlocked: Boolean(data.isBlocked),
+        blockedBy: data.blockedBy,
+      };
+    };
+
+    let clientConvs: Conversation[] = [];
+    let provConvs: Conversation[] = [];
+    const mergeAndSet = () => {
+      const byId: Record<string, Conversation> = {};
+      for (const c of clientConvs) byId[c.id] = c;
+      for (const c of provConvs) byId[c.id] = c;
+      setConversations(
+        Object.values(byId).sort((a, b) => b.lastMessageAt.localeCompare(a.lastMessageAt))
+      );
+    };
+
+    const unsubC = onSnapshot(
+      query(collection(db, 'conversations'), where('clientId', '==', uid), limit(30)),
+      (snap) => {
+        clientConvs = snap.docs.map(mapConv);
+        mergeAndSet();
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'conversations')
+    );
+
+    const unsubP = onSnapshot(
+      query(collection(db, 'conversations'), where('providerOwnerUid', '==', uid), limit(30)),
+      (snap) => {
+        provConvs = snap.docs.map(mapConv);
+        mergeAndSet();
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'conversations')
+    );
+
+    return () => {
+      unsubC();
+      unsubP();
+    };
+  }, [authReady, firebaseUser?.uid, needsOnboarding]);
+
+  // Live subscription: Active chat messages
+  useEffect(() => {
+    if (!authReady || !firebaseUser?.uid || needsOnboarding || !activeConversationId) {
+      setActiveMessages([]);
+      return;
+    }
+    const path = `conversations/${activeConversationId}/messages`;
+    const q = query(collection(db, path), orderBy('createdAt', 'asc'), limit(100));
+    return onSnapshot(
+      q,
+      (snap) => {
+        const list: Message[] = snap.docs.map((d) => {
+          const data = d.data();
+          return {
+            id: d.id,
+            conversationId: activeConversationId,
+            senderId: String(data.senderId || ''),
+            senderRole: data.senderRole || 'client',
+            text: String(data.text || ''),
+            timestamp: tsToIso(data.createdAt),
+            read: Boolean(data.read),
+            bookingRef: data.bookingRef,
+          };
+        });
+        setActiveMessages(list);
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, path)
+    );
+  }, [authReady, firebaseUser?.uid, needsOnboarding, activeConversationId]);
+
+  // Live subscription: Notifications + In-app live alert banner
+  useEffect(() => {
+    if (!authReady || !firebaseUser?.uid || needsOnboarding) return;
+    const uid = firebaseUser.uid;
+    return onSnapshot(
+      query(collection(db, 'notifications'), where('recipientId', '==', uid), limit(50)),
+      (snap) => {
+        const list: AppNotification[] = snap.docs
+          .map((d) => {
+            const data = d.data();
+            return {
+              id: d.id,
+              senderId: String(data.senderId || ''),
+              recipientRole: (data.recipientRole === 'provider' ? 'provider' : 'client') as 'client' | 'provider',
+              recipientId: String(data.recipientId || ''),
+              type: data.type || 'message',
+              title: String(data.title || ''),
+              body: String(data.body || ''),
+              timestamp: tsToIso(data.createdAt),
+              read: Boolean(data.read),
+              relatedBookingId: data.relatedBookingId,
+              relatedConversationId: data.relatedConversationId,
+            };
+          })
+          .sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+
+        if (initialNotifBootedRef.current) {
+          const newlyArrived = list.find((n) => !seenNotifIdsRef.current[n.id] && !n.read);
+          if (newlyArrived) {
+            setLiveNotificationBanner(newlyArrived);
+          }
+        }
+        for (const n of list) {
+          seenNotifIdsRef.current[n.id] = true;
+        }
+        initialNotifBootedRef.current = true;
+        setNotifications(list);
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'notifications')
+    );
+  }, [authReady, firebaseUser?.uid, needsOnboarding]);
+
+  // Live subscription: Swipes
+  useEffect(() => {
+    if (!authReady || !firebaseUser?.uid || needsOnboarding) return;
+    const uid = firebaseUser.uid;
+    return onSnapshot(
+      query(collection(db, 'swipes'), where('clientId', '==', uid), limit(200)),
+      (snap) => {
+        setSwipes(
+          snap.docs.map((d) => {
+            const data = d.data();
+            return {
+              id: d.id,
+              clientId: String(data.clientId || ''),
+              providerId: String(data.providerId || ''),
+              direction: data.direction === 'right' ? 'right' : 'left',
+              createdAt: tsToIso(data.createdAt),
+            };
+          })
+        );
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'swipes')
+    );
+  }, [authReady, firebaseUser?.uid, needsOnboarding]);
+
+  // Live subscription: Reviews for selected provider detail
+  useEffect(() => {
+    if (!authReady || !firebaseUser?.uid || !selectedProviderId) {
+      setProviderReviews([]);
+      return;
+    }
+    const path = `providers/${selectedProviderId}/reviews`;
+    return onSnapshot(
+      query(collection(db, path), where('verifiedBooking', '==', true), limit(30)),
+      (snap) => {
+        setProviderReviews(
+          snap.docs
+            .map((d) => {
+              const data = d.data();
+              return {
+                id: d.id,
+                clientId: String(data.clientId || ''),
+                providerId: String(data.providerId || selectedProviderId),
+                clientName: String(data.clientName || 'Member'),
+                rating: Number(data.rating || 5),
+                date: tsToIso(data.createdAt).slice(0, 10),
+                comment: String(data.comment || ''),
+                serviceTitle: String(data.serviceTitle || ''),
+                verifiedBooking: Boolean(data.verifiedBooking),
+              };
+            })
+            .sort((a, b) => b.date.localeCompare(a.date))
+        );
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, path)
+    );
+  }, [authReady, firebaseUser?.uid, selectedProviderId]);
+
+  // Live subscription: Reports (reporter or admin)
+  useEffect(() => {
+    if (!authReady || !firebaseUser?.uid || needsOnboarding) return;
+    const uid = firebaseUser.uid;
+    const q = isSystemAdmin && adminViewActive
+      ? query(collection(db, 'reports'), limit(50))
+      : query(collection(db, 'reports'), where('reporterId', '==', uid), limit(30));
+
+    return onSnapshot(
+      q,
+      (snap) => {
+        setReports(
+          snap.docs
+            .map((d) => {
+              const data = d.data();
+              return {
+                id: d.id,
+                reporterId: String(data.reporterId || ''),
+                reporterRole: (data.reporterRole === 'provider' ? 'provider' : 'client') as 'client' | 'provider',
+                reporterName: String(data.reporterName || ''),
+                targetType: data.targetType || 'provider',
+                targetId: String(data.targetId || ''),
+                targetName: String(data.targetName || ''),
+                reason: String(data.reason || ''),
+                details: String(data.details || ''),
+                status: data.status || 'open',
+                resolutionNote: data.resolutionNote,
+                createdAt: tsToIso(data.createdAt),
+                updatedAt: tsToIso(data.updatedAt),
+              };
+            })
+            .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        );
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'reports')
+    );
+  }, [authReady, firebaseUser?.uid, needsOnboarding, isSystemAdmin, adminViewActive]);
+
+  // Admin-only Users list
+  useEffect(() => {
+    if (!authReady || !firebaseUser?.uid || !isSystemAdmin || !adminViewActive) {
+      setAllUsers([]);
+      return;
+    }
+    return onSnapshot(
+      query(collection(db, 'users'), limit(50)),
+      (snap) => {
+        setAllUsers(
+          snap.docs.map((d) => {
+            const data = d.data();
+            return {
+              uid: d.id,
+              id: d.id,
+              role: data.role === 'provider' ? 'provider' : 'client',
+              displayName: String(data.displayName || ''),
+              email: String(data.email || ''),
+              phone: String(data.phone || ''),
+              ageConfirmed: Boolean(data.ageConfirmed),
+              avatarUrl: typeof data.avatarUrl === 'string' ? data.avatarUrl : undefined,
+              initials: String(data.initials || 'CH'),
+              neighborhood: String(data.neighborhood || 'Westlands'),
+              city: String(data.city || 'Nairobi, Kenya'),
+              bio: String(data.bio || ''),
+              memberSince: tsToIso(data.createdAt).slice(0, 7),
+              isVerified: Boolean(data.isVerified),
+              accountStatus: data.accountStatus === 'suspended' ? 'suspended' : 'active',
+              preferredCurrency: data.preferredCurrency === 'USD' ? 'USD' : 'KES',
+              savedProviderIds: Array.isArray(data.savedProviderIds) ? data.savedProviderIds : [],
+              recentlyViewedIds: Array.isArray(data.recentlyViewedIds) ? data.recentlyViewedIds : [],
+              blockedIds: Array.isArray(data.blockedIds) ? data.blockedIds : [],
+              privacy: data.privacy ?? {
+                discreetBillingDescriptor: true,
+                hideLastSeen: false,
+                requireMutualLocationConsent: true,
+                allowProfilePreviewToProviders: true,
+              },
+              security: data.security ?? {
+                twoFactorEnabled: false,
+                loginAlerts: true,
+                autoLockMinutes: 30,
+              },
+              trustedContact: data.trustedContact ?? { name: '', phone: '' },
+            };
+          })
+        );
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'users')
+    );
+  }, [authReady, firebaseUser?.uid, isSystemAdmin, adminViewActive]);
+
+  // Own Provider Profile (if active user is a provider)
+  const activeProvider = useMemo(() => {
+    if (!firebaseUser?.uid) return null;
+    return providers.find((p) => p.ownerUid === firebaseUser.uid && !p.isDemoSample) ??
+      providers.find((p) => p.ownerUid === firebaseUser.uid) ??
+      null;
+  }, [providers, firebaseUser?.uid]);
+
+  // Location & Distance helpers
+  const requestUserLocation = useCallback(() => {
+    if (!navigator.geolocation) {
+      pushToast({
+        title: 'Geolocation unavailable',
+        description: 'Using Nairobi central hub coordinates.',
+        variant: 'info',
+      });
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setUserCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+        setLocationLabel('Your live location');
+        pushToast({
+          title: 'Location updated',
+          description: 'Distances sorted from your current position.',
+          variant: 'success',
+        });
+      },
+      () => {
+        const hub = NAIROBI_HUB_COORDS[selectedLocation] ?? NAIROBI_CENTER;
+        setUserCoords(hub);
+        setLocationLabel(selectedLocation === 'All Nairobi' ? 'Nairobi CBD' : selectedLocation);
+        pushToast({
+          title: 'Using Nairobi neighborhood center',
+          description: 'Enable browser location permission anytime for live GPS proximity.',
+          variant: 'info',
+        });
+      },
+      { enableHighAccuracy: false, timeout: 6000 }
+    );
+  }, [pushToast, selectedLocation]);
+
+  const getProviderDistanceKm = useCallback(
+    (p: ProviderProfile): number => {
+      const origin =
+        userCoords ??
+        NAIROBI_HUB_COORDS[selectedLocation] ??
+        NAIROBI_HUB_COORDS[userAccount?.neighborhood ?? 'Westlands'] ??
+        NAIROBI_CENTER;
+      return calculateDistanceKm(origin.lat, origin.lng, p.lat, p.lng);
+    },
+    [userCoords, selectedLocation, userAccount?.neighborhood]
   );
 
-  const activeProvider = useMemo(
-    () => state.providers.find((p) => p.id === state.activeProviderId) ?? state.providers[0],
-    [state.providers, state.activeProviderId]
+  // Currency persistence
+  const setCurrency = useCallback(
+    (next: CurrencyCode) => {
+      setCurrencyState(next);
+      if (firebaseUser?.uid && userAccount) {
+        updateDoc(doc(db, 'users', firebaseUser.uid), {
+          preferredCurrency: next,
+          updatedAt: serverTimestamp(),
+        }).catch((err) =>
+          handleFirestoreError(err, OperationType.UPDATE, `users/${firebaseUser.uid}`)
+        );
+      }
+    },
+    [firebaseUser?.uid, userAccount]
   );
 
-  // Live counters
+  const toggleCurrency = useCallback(() => {
+    setCurrency(currency === 'KES' ? 'USD' : 'KES');
+  }, [currency, setCurrency]);
+
+  // Counters
   const unreadClientMessages = useMemo(
     () =>
-      state.conversations
-        .filter((c) => c.clientId === activeClient.id)
+      conversations
+        .filter((c) => c.clientId === firebaseUser?.uid)
         .reduce((acc, c) => acc + c.unreadByClient, 0),
-    [state.conversations, activeClient.id]
+    [conversations, firebaseUser?.uid]
   );
 
   const unreadProviderMessages = useMemo(
     () =>
-      state.conversations
-        .filter((c) => c.providerId === activeProvider.id)
+      conversations
+        .filter((c) => c.providerOwnerUid === firebaseUser?.uid)
         .reduce((acc, c) => acc + c.unreadByProvider, 0),
-    [state.conversations, activeProvider.id]
+    [conversations, firebaseUser?.uid]
   );
 
   const unreadClientNotifications = useMemo(
     () =>
-      state.notifications.filter(
-        (n) => n.recipientRole === 'client' && n.recipientId === activeClient.id && !n.read
+      notifications.filter(
+        (n) => n.recipientRole === 'client' && n.recipientId === firebaseUser?.uid && !n.read
       ).length,
-    [state.notifications, activeClient.id]
+    [notifications, firebaseUser?.uid]
   );
 
   const unreadProviderNotifications = useMemo(
     () =>
-      state.notifications.filter(
-        (n) => n.recipientRole === 'provider' && n.recipientId === activeProvider.id && !n.read
+      notifications.filter(
+        (n) => n.recipientRole === 'provider' && n.recipientId === firebaseUser?.uid && !n.read
       ).length,
-    [state.notifications, activeProvider.id]
+    [notifications, firebaseUser?.uid]
   );
 
   const pendingProviderRequestsCount = useMemo(
     () =>
-      state.bookings.filter(
-        (b) => b.providerId === activeProvider.id && b.status === 'pending'
+      bookings.filter(
+        (b) => b.providerOwnerUid === firebaseUser?.uid && b.status === 'pending'
       ).length,
-    [state.bookings, activeProvider.id]
+    [bookings, firebaseUser?.uid]
   );
 
   const pendingAdminVerificationsCount = useMemo(
-    () => state.providers.filter((p) => p.verificationStatus === 'pending').length,
-    [state.providers]
+    () => providers.filter((p) => p.verificationStatus === 'pending').length,
+    [providers]
   );
 
   const openAdminReportsCount = useMemo(
-    () => state.reports.filter((r) => r.status === 'open' || r.status === 'reviewing').length,
-    [state.reports]
+    () => reports.filter((r) => r.status === 'open' || r.status === 'reviewing').length,
+    [reports]
   );
 
-  // Navigation
+  // Navigation helpers
   const navigateClient = useCallback(
     (
       route: ClientRoute,
@@ -280,10 +1063,6 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
-  const setSelectedLocation = useCallback((loc: string) => {
-    setState((prev) => ({ ...prev, selectedLocation: loc }));
-  }, []);
-
   const openBookingModal = useCallback((providerId: string) => {
     setBookingModalProviderId(providerId);
   }, []);
@@ -300,161 +1079,143 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
     setReportTarget(null);
   }, []);
 
-  // Auth & Role actions
-  const enterDemoRole = useCallback(
-    (role: UserRole, providerId?: string) => {
-      setState((prev) => ({
-        ...prev,
-        isAuthenticated: true,
-        activeRole: role,
-        activeProviderId: providerId ?? prev.activeProviderId,
-      }));
-      if (role === 'client') setClientRoute('home');
-      if (role === 'provider') setProviderRoute('dashboard');
-      if (role === 'admin') setAdminRoute('overview');
-      setRoleSwitcherOpen(false);
-      window.scrollTo({ top: 0 });
-    },
-    []
-  );
-
-  const loginWithCredentials = useCallback(
-    (email: string, forcedRole?: UserRole) => {
-      const normalized = email.trim().toLowerCase();
-      setState((prev) => {
-        const matchedProvider = prev.providers.find((p) => p.email.toLowerCase() === normalized);
-        const matchedClient = prev.clients.find((c) => c.email.toLowerCase() === normalized);
-        if (forcedRole === 'admin' || normalized.includes('admin')) {
-          return { ...prev, isAuthenticated: true, activeRole: 'admin' };
-        }
-        if (matchedProvider && forcedRole !== 'client') {
-          return {
-            ...prev,
-            isAuthenticated: true,
-            activeRole: 'provider',
-            activeProviderId: matchedProvider.id,
-          };
-        }
-        if (matchedClient && forcedRole !== 'provider') {
-          return {
-            ...prev,
-            isAuthenticated: true,
-            activeRole: 'client',
-            activeClientId: matchedClient.id,
-          };
-        }
-        const role: UserRole = forcedRole ?? 'client';
-        return { ...prev, isAuthenticated: true, activeRole: role };
-      });
+  // Auth actions
+  const signInWithGoogle = useCallback(async () => {
+    try {
+      await signInWithPopup(auth, googleProvider);
       pushToast({
-        title: 'Welcome back to cherry',
-        description: 'Signed in using local prototype session.',
+        title: 'Signed in with Google',
         variant: 'success',
       });
-    },
-    [pushToast]
-  );
+    } catch (err: unknown) {
+      const code = (err as { code?: string })?.code;
+      if (code === 'auth/popup-closed-by-user') return;
+      pushToast({
+        title: 'Sign-in interrupted',
+        description: err instanceof Error ? err.message : 'Please try again.',
+        variant: 'error',
+      });
+    }
+  }, [pushToast]);
 
-  const registerAccount = useCallback(
-    (payload: {
-      displayName: string;
-      email: string;
+  const completeOnboarding = useCallback(
+    async (payload: {
       role: 'client' | 'provider';
+      displayName: string;
       neighborhood: string;
       age: number;
       bio?: string;
+      phone?: string;
     }) => {
-      const initials = payload.displayName
-        .split(' ')
-        .filter(Boolean)
-        .map((w) => w[0]?.toUpperCase())
-        .slice(0, 2)
-        .join('') || 'CH';
+      const user = auth.currentUser;
+      if (!user) return;
 
-      if (payload.role === 'client') {
-        const newClient: ClientProfile = {
-          id: generateId('cli'),
-          displayName: payload.displayName.trim(),
-          email: payload.email.trim(),
-          phone: '+1 (305) 555-0100',
-          ageConfirmed: true,
-          initials,
-          neighborhood: payload.neighborhood,
-          city: 'Miami, FL',
-          bio: payload.bio?.trim() || 'Verified adult member exploring Miami dining and cultural companionship.',
-          memberSince: 'Dec 2026',
-          isVerified: true,
-          accountStatus: 'active',
-          savedProviderIds: ['prv_valeria'],
-          recentlyViewedIds: ['prv_valeria', 'prv_camille'],
-          blockedIds: [],
-          paymentMethods: [],
-          privacy: {
-            discreetBillingDescriptor: true,
-            hideLastSeen: false,
-            requireMutualLocationConsent: true,
-            allowProfilePreviewToProviders: true,
-          },
-          security: {
-            twoFactorEnabled: false,
-            loginAlerts: true,
-            autoLockMinutes: 30,
-          },
-          trustedContact: { name: '', phone: '' },
-        };
-        setState((prev) => ({
-          ...prev,
-          isAuthenticated: true,
-          activeRole: 'client',
-          activeClientId: newClient.id,
-          clients: [newClient, ...prev.clients],
-        }));
-        setClientRoute('home');
-      } else {
-        const newProvider: ProviderProfile = {
-          id: generateId('prv'),
-          displayName: payload.displayName.trim(),
-          age: Math.max(18, payload.age),
-          email: payload.email.trim(),
-          headline: 'Miami luxury dining & private event companion',
-          shortBio:
+      const cleanName = payload.displayName.trim().slice(0, 80) || 'Cherry Member';
+      const initials =
+        cleanName
+          .split(' ')
+          .filter(Boolean)
+          .map((w) => w[0]?.toUpperCase())
+          .slice(0, 2)
+          .join('') || 'CH';
+
+      const coords = NAIROBI_HUB_COORDS[payload.neighborhood] ?? NAIROBI_CENTER;
+      const batch = writeBatch(db);
+      const userRef = doc(db, 'users', user.uid);
+
+      const userData = {
+        uid: user.uid,
+        role: payload.role,
+        displayName: cleanName,
+        email: (user.email || '').slice(0, 160),
+        phone: (payload.phone || '').slice(0, 40),
+        initials,
+        ...(user.photoURL ? { avatarUrl: user.photoURL.slice(0, 500) } : {}),
+        neighborhood: payload.neighborhood,
+        city: 'Nairobi, Kenya',
+        bio: (payload.bio || '').trim().slice(0, 600),
+        ageConfirmed: true,
+        isVerified: false,
+        accountStatus: 'active',
+        preferredCurrency: currency,
+        savedProviderIds: [],
+        recentlyViewedIds: [],
+        blockedIds: [],
+        privacy: {
+          discreetBillingDescriptor: true,
+          hideLastSeen: false,
+          requireMutualLocationConsent: true,
+          allowProfilePreviewToProviders: true,
+        },
+        security: {
+          twoFactorEnabled: false,
+          loginAlerts: true,
+          autoLockMinutes: 30,
+        },
+        trustedContact: { name: '', phone: '' },
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+
+      batch.set(userRef, userData);
+
+      if (payload.role === 'provider') {
+        const providerRef = doc(db, 'providers', user.uid);
+        batch.set(providerRef, {
+          ownerUid: user.uid,
+          displayName: cleanName,
+          age: Math.max(18, Math.min(99, payload.age)),
+          headline: `Nairobi luxury dining & social companion in ${payload.neighborhood}`,
+          shortBio: (
             payload.bio?.trim() ||
-            'New verified-pending member accepting curated fine dining and cultural event inquiries.',
-          fullBio:
+            `Verified-pending companion hosting dinners and curated evenings across ${payload.neighborhood}.`
+          ).slice(0, 320),
+          fullBio: (
             payload.bio?.trim() ||
-            'Welcome to my Cherry profile. Complete your biography, upload editorial portraits, and set your weekly availability in the Profile section to begin receiving requests.',
+            `Welcome to my Cherry Nairobi profile. Complete your gallery portraits, hourly rates in KES, and availability in Profile settings.`
+          ).slice(0, 2000),
           neighborhood: payload.neighborhood,
-          city: 'Miami, FL',
-          distanceMiles: 2.0,
-          approxCoords: { x: 52, y: 48 },
-          latLng: { lat: 25.79, lng: -80.17 },
-          startingPrice: 400,
+          city: 'Nairobi, Kenya',
+          lat: coords.lat,
+          lng: coords.lng,
+          startingPriceKes: 12000,
           rating: 5.0,
           reviewCount: 0,
           profileViews: 1,
           isOnline: true,
           availabilityLabel: 'Available today',
           isFeatured: false,
+          isDiscreetPortfolio: false,
+          isDemoSample: false,
           verificationStatus: 'pending',
           accountStatus: 'active',
           joinedDate: 'Dec 2026',
           responseTime: 'New member',
-          languages: ['English'],
-          serviceAreas: [payload.neighborhood, 'Brickell', 'South Beach'],
+          languages: ['English', 'Swahili'],
+          serviceAreas: [payload.neighborhood, 'Westlands', 'Kilimani'],
           durations: [2, 3, 4],
           boundaries: [
             'Platonic social companionship and event hosting only',
-            'First meetings in public luxury hospitality venues',
+            'First meetings strictly in verified public hospitality venues',
           ],
           categories: ['Fine Dining', 'Galas & Events'],
-          photos: [],
+          photos: user.photoURL
+            ? [
+                {
+                  id: generateId('ph'),
+                  url: user.photoURL.slice(0, 500),
+                  caption: 'Profile portrait',
+                  isPrimary: true,
+                },
+              ]
+            : [],
           services: [
             {
               id: generateId('srv'),
-              title: 'Fine Dining Evening',
+              title: 'Fine Dining & Rooftop Evening',
               category: 'Fine Dining',
-              description: 'Relaxed, refined dinner companionship across Miami’s premier restaurants.',
-              hourlyRate: 400,
+              description: `Curated dinner companionship in ${payload.neighborhood} and greater Nairobi.`,
+              hourlyRateKes: 12000,
               minHours: 2,
             },
           ],
@@ -467,1173 +1228,1021 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
             { day: 'Sat', enabled: true, slots: ['14:00', '19:00'] },
             { day: 'Sun', enabled: false, slots: [] },
           ],
-          reviews: [],
           cancellationPolicy: 'Free cancellation up to 24 hours prior to engagement.',
-        };
-        setState((prev) => ({
-          ...prev,
-          isAuthenticated: true,
-          activeRole: 'provider',
-          activeProviderId: newProvider.id,
-          providers: [newProvider, ...prev.providers],
-          notifications: [
-            {
-              id: generateId('ntf'),
-              recipientRole: 'provider',
-              recipientId: newProvider.id,
-              type: 'verification',
-              title: 'Profile verification queued',
-              body: 'Your identity verification application is pending review in the Admin Console.',
-              timestamp: new Date().toISOString(),
-              read: false,
-            },
-            ...prev.notifications,
-          ],
-        }));
-        setProviderRoute('profile');
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
       }
-      pushToast({
-        title: 'Account created',
-        description: `Signed in as ${payload.displayName} (${payload.role}).`,
-        variant: 'success',
-      });
+
+      try {
+        await batch.commit();
+        setNeedsOnboarding(false);
+        await seedNairobiSampleData();
+        if (payload.role === 'provider') setProviderRoute('profile');
+        else setClientRoute('home');
+        pushToast({
+          title: 'Account created',
+          description: `Welcome to cherry Nairobi, ${cleanName}.`,
+          variant: 'success',
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `users/${user.uid}`);
+      }
     },
-    [pushToast]
+    [currency, pushToast, seedNairobiSampleData]
   );
 
-  const switchRole = useCallback(
-    (role: UserRole, providerId?: string) => {
-      setState((prev) => ({
-        ...prev,
-        isAuthenticated: true,
-        activeRole: role,
-        activeProviderId: providerId ?? prev.activeProviderId,
-      }));
-      setActiveConversationId(null);
-      setRoleSwitcherOpen(false);
-      if (role === 'client') setClientRoute('home');
-      if (role === 'provider') setProviderRoute('dashboard');
-      if (role === 'admin') setAdminRoute('overview');
-      const label =
-        role === 'client'
-          ? 'Client view'
-          : role === 'provider'
-          ? 'Provider portal'
-          : 'Admin console';
-      pushToast({ title: `Switched to ${label}`, variant: 'info' });
-      window.scrollTo({ top: 0 });
+  const setAdminMode = useCallback(
+    (enabled: boolean) => {
+      if (!isSystemAdmin) return;
+      setAdminViewActive(enabled);
+      if (enabled) setAdminRoute('overview');
     },
-    [pushToast]
+    [isSystemAdmin]
   );
 
-  const logout = useCallback(() => {
-    setState((prev) => ({ ...prev, isAuthenticated: false }));
-    setRoleSwitcherOpen(false);
+  const logout = useCallback(async () => {
+    await signOut(auth);
     pushToast({ title: 'Signed out', variant: 'info' });
   }, [pushToast]);
 
-  const resetDemoData = useCallback(() => {
-    storageService.clear();
-    const fresh = createSeedState();
-    setState({ ...fresh, isAuthenticated: true, activeRole: state.activeRole });
-    pushToast({
-      title: 'Demo data reset',
-      description: 'Restored original sample providers, bookings, and messages.',
-      variant: 'info',
-    });
-  }, [pushToast, state.activeRole]);
-
-  // Client actions
+  // Client Actions
   const toggleSaveProvider = useCallback(
-    (providerId: string) => {
-      let savedNow = false;
-      setState((prev) => {
-        const clients = prev.clients.map((c) => {
-          if (c.id !== prev.activeClientId) return c;
-          const exists = c.savedProviderIds.includes(providerId);
-          savedNow = !exists;
-          return {
-            ...c,
-            savedProviderIds: exists
-              ? c.savedProviderIds.filter((id) => id !== providerId)
-              : [providerId, ...c.savedProviderIds],
-          };
+    async (providerId: string) => {
+      if (!firebaseUser?.uid || !userAccount) return;
+      const exists = userAccount.savedProviderIds.includes(providerId);
+      const next = exists
+        ? userAccount.savedProviderIds.filter((id) => id !== providerId)
+        : [providerId, ...userAccount.savedProviderIds].slice(0, 100);
+      try {
+        await updateDoc(doc(db, 'users', firebaseUser.uid), {
+          savedProviderIds: next,
+          updatedAt: serverTimestamp(),
         });
-        return { ...prev, clients };
-      });
-      pushToast({
-        title: savedNow ? 'Saved to favorites' : 'Removed from favorites',
-        variant: 'info',
-      });
+        pushToast({
+          title: exists ? 'Removed from favorites' : 'Saved to favorites',
+          variant: 'info',
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `users/${firebaseUser.uid}`);
+      }
     },
-    [pushToast]
+    [firebaseUser?.uid, userAccount, pushToast]
   );
 
-  const viewProviderProfile = useCallback((providerId: string) => {
-    setSelectedProviderId(providerId);
-    setClientRoute('provider-detail');
-    setState((prev) => ({
-      ...prev,
-      clients: prev.clients.map((c) =>
-        c.id === prev.activeClientId
-          ? {
-              ...c,
-              recentlyViewedIds: [
-                providerId,
-                ...c.recentlyViewedIds.filter((id) => id !== providerId),
-              ].slice(0, 6),
-            }
-          : c
-      ),
-      providers: prev.providers.map((p) =>
-        p.id === providerId ? { ...p, profileViews: p.profileViews + 1 } : p
-      ),
-    }));
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, []);
+  const viewProviderProfile = useCallback(
+    (providerId: string) => {
+      setSelectedProviderId(providerId);
+      setClientRoute('provider-detail');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+
+      if (firebaseUser?.uid && userAccount) {
+        const nextRecent = [
+          providerId,
+          ...userAccount.recentlyViewedIds.filter((id) => id !== providerId),
+        ].slice(0, 12);
+        updateDoc(doc(db, 'users', firebaseUser.uid), {
+          recentlyViewedIds: nextRecent,
+          updatedAt: serverTimestamp(),
+        }).catch(() => {});
+
+        updateDoc(doc(db, 'providers', providerId), {
+          profileViews: increment(1),
+          updatedAt: serverTimestamp(),
+        }).catch(() => {});
+      }
+    },
+    [firebaseUser?.uid, userAccount]
+  );
+
+  const recordSwipe = useCallback(
+    async (providerId: string, direction: 'left' | 'right') => {
+      const uid = firebaseUser?.uid;
+      if (!uid) return;
+      const swipeId = `${uid}_${providerId}`;
+      try {
+        await setDoc(doc(db, 'swipes', swipeId), {
+          clientId: uid,
+          providerId,
+          direction,
+          createdAt: serverTimestamp(),
+        });
+        if (direction === 'right' && userAccount && !userAccount.savedProviderIds.includes(providerId)) {
+          const nextSaved = [providerId, ...userAccount.savedProviderIds].slice(0, 100);
+          await updateDoc(doc(db, 'users', uid), {
+            savedProviderIds: nextSaved,
+            updatedAt: serverTimestamp(),
+          });
+        }
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `swipes/${swipeId}`);
+      }
+    },
+    [firebaseUser?.uid, userAccount]
+  );
 
   const updateClientProfile = useCallback(
-    (patch: Partial<ClientProfile>) => {
-      setState((prev) => ({
-        ...prev,
-        clients: prev.clients.map((c) =>
-          c.id === prev.activeClientId ? { ...c, ...patch } : c
-        ),
-      }));
-      pushToast({ title: 'Profile settings saved', variant: 'success' });
+    async (patch: Partial<ClientProfile>) => {
+      if (!firebaseUser?.uid) return;
+      const allowedPatch: Record<string, unknown> = { updatedAt: serverTimestamp() };
+      const keys: Array<keyof ClientProfile> = [
+        'displayName',
+        'phone',
+        'initials',
+        'avatarUrl',
+        'neighborhood',
+        'city',
+        'bio',
+        'preferredCurrency',
+        'savedProviderIds',
+        'recentlyViewedIds',
+        'blockedIds',
+        'privacy',
+        'security',
+        'trustedContact',
+      ];
+      for (const k of keys) {
+        if (patch[k] !== undefined) allowedPatch[k] = patch[k];
+      }
+      try {
+        await updateDoc(doc(db, 'users', firebaseUser.uid), allowedPatch);
+        pushToast({ title: 'Profile settings saved', variant: 'success' });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `users/${firebaseUser.uid}`);
+      }
     },
-    [pushToast]
+    [firebaseUser?.uid, pushToast]
   );
-
-  const addPaymentMethod = useCallback(
-    (method: Omit<PaymentMethod, 'id'>) => {
-      const newPm: PaymentMethod = { ...method, id: generateId('pm') };
-      setState((prev) => ({
-        ...prev,
-        clients: prev.clients.map((c) => {
-          if (c.id !== prev.activeClientId) return c;
-          const existing = method.isDefault
-            ? c.paymentMethods.map((m) => ({ ...m, isDefault: false }))
-            : c.paymentMethods;
-          return { ...c, paymentMethods: [newPm, ...existing] };
-        }),
-      }));
-      pushToast({
-        title: 'Simulated card added',
-        description: `${method.brand} ending in ${method.last4} (prototype only).`,
-        variant: 'success',
-      });
-    },
-    [pushToast]
-  );
-
-  const removePaymentMethod = useCallback(
-    (id: string) => {
-      setState((prev) => ({
-        ...prev,
-        clients: prev.clients.map((c) =>
-          c.id === prev.activeClientId
-            ? { ...c, paymentMethods: c.paymentMethods.filter((m) => m.id !== id) }
-            : c
-        ),
-      }));
-      pushToast({ title: 'Payment method removed', variant: 'info' });
-    },
-    [pushToast]
-  );
-
-  const setDefaultPaymentMethod = useCallback((id: string) => {
-    setState((prev) => ({
-      ...prev,
-      clients: prev.clients.map((c) =>
-        c.id === prev.activeClientId
-          ? {
-              ...c,
-              paymentMethods: c.paymentMethods.map((m) => ({
-                ...m,
-                isDefault: m.id === id,
-              })),
-            }
-          : c
-      ),
-    }));
-  }, []);
 
   const submitBookingRequest = useCallback(
-    (input: CreateBookingInput): Booking | null => {
-      const provider = state.providers.find((p) => p.id === input.providerId);
-      const client = state.clients.find((c) => c.id === state.activeClientId);
+    async (input: CreateBookingInput): Promise<Booking | null> => {
+      const uid = firebaseUser?.uid;
+      if (!uid || !userAccount) return null;
+      const provider = providers.find((p) => p.id === input.providerId);
       const service = provider?.services.find((s) => s.id === input.serviceId);
-      if (!provider || !client || !service) return null;
+      if (!provider || !service) return null;
 
-      const subtotal = service.hourlyRate * input.durationHours;
-      const platformFee = Math.round(subtotal * 0.12);
-      const totalAmount = subtotal + platformFee;
-      const providerPayout = Math.round(subtotal * 0.9);
-      const nowIso = new Date().toISOString();
+      const subtotalKes = service.hourlyRateKes * input.durationHours;
+      const platformFeeKes = Math.round(subtotalKes * 0.12);
+      const totalAmountKes = subtotalKes + platformFeeKes;
+      const providerPayoutKes = Math.round(subtotalKes * 0.9);
+      const bookingId = generateId('bk');
+      const referenceCode = generateRefCode();
 
-      const newBooking: Booking = {
-        id: generateId('bk'),
-        referenceCode: generateRefCode(),
-        clientId: client.id,
-        clientName: client.displayName,
-        clientInitials: client.initials,
-        clientAvatar: client.avatarUrl,
+      const batch = writeBatch(db);
+      const bookingRef = doc(db, 'bookings', bookingId);
+      batch.set(bookingRef, {
+        referenceCode,
+        clientId: uid,
+        clientName: userAccount.displayName,
+        clientInitials: userAccount.initials,
         providerId: provider.id,
+        providerOwnerUid: provider.ownerUid,
         providerName: provider.displayName,
-        providerPhoto: getPrimaryPhoto(provider),
+        ...(getPrimaryPhoto(provider) ? { providerPhoto: getPrimaryPhoto(provider) } : {}),
         providerNeighborhood: provider.neighborhood,
         serviceId: service.id,
         serviceTitle: service.title,
         date: input.date,
         time: input.time,
         durationHours: input.durationHours,
-        hourlyRate: service.hourlyRate,
-        subtotal,
-        platformFee,
-        totalAmount,
-        providerPayout,
+        hourlyRateKes: service.hourlyRateKes,
+        subtotalKes,
+        platformFeeKes,
+        totalAmountKes,
+        providerPayoutKes,
         meetingArrangement: input.meetingArrangement,
-        venueNotes: input.venueNotes.trim() || `${provider.neighborhood} — Public hospitality venue`,
-        clientNotes: input.clientNotes.trim(),
+        venueNotes: (input.venueNotes.trim() || `${provider.neighborhood} — Public hospitality venue`).slice(0, 300),
+        clientNotes: input.clientNotes.trim().slice(0, 500),
         status: 'pending',
         locationSharing: { clientConsent: false, providerConsent: false },
-        createdAt: nowIso,
-        updatedAt: nowIso,
-      };
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
 
-      const providerNotif: AppNotification = {
-        id: generateId('ntf'),
+      // Notify provider
+      const provNotifRef = doc(db, 'notifications', generateId('ntf'));
+      batch.set(provNotifRef, {
+        senderId: uid,
+        recipientId: provider.ownerUid,
         recipientRole: 'provider',
-        recipientId: provider.id,
         type: 'booking_request',
-        title: `New booking request from ${client.displayName}`,
-        body: `${service.title} · ${input.durationHours} hrs · $${providerPayout.toLocaleString()} simulated payout.`,
-        timestamp: nowIso,
+        title: `New booking request from ${userAccount.displayName}`,
+        body: `${service.title} · ${input.durationHours} hrs · KSh ${providerPayoutKes.toLocaleString()} est. payout.`,
         read: false,
-        relatedBookingId: newBooking.id,
-      };
+        relatedBookingId: bookingId,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
 
-      const clientNotif: AppNotification = {
-        id: generateId('ntf'),
+      // Notify client confirmation
+      const clientNotifRef = doc(db, 'notifications', generateId('ntf'));
+      batch.set(clientNotifRef, {
+        senderId: uid,
+        recipientId: uid,
         recipientRole: 'client',
-        recipientId: client.id,
         type: 'booking_request',
         title: `Request sent to ${provider.displayName}`,
-        body: `Reference ${newBooking.referenceCode} is pending review. Switch to Provider view to accept or decline.`,
-        timestamp: nowIso,
+        body: `Reference ${referenceCode} is awaiting ${provider.displayName}'s review.`,
         read: false,
-        relatedBookingId: newBooking.id,
-      };
+        relatedBookingId: bookingId,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
 
-      setState((prev) => {
-        let conv = prev.conversations.find(
-          (c) => c.clientId === client.id && c.providerId === provider.id
-        );
-        const convId = conv?.id ?? generateId('conv');
-        const msgText = `Submitted booking request ${newBooking.referenceCode}: ${service.title} (${input.durationHours} hrs on ${input.date} at ${input.time}).${input.clientNotes ? ` Note: "${input.clientNotes.trim()}"` : ''}`;
-        const sysMsg: Message = {
-          id: generateId('msg'),
-          conversationId: convId,
-          senderId: client.id,
-          senderRole: 'client',
-          text: msgText,
-          timestamp: nowIso,
-          read: false,
-          bookingRef: newBooking.referenceCode,
-        };
-        const updatedConversations: Conversation[] = conv
-          ? prev.conversations.map((c) =>
-              c.id === convId
-                ? {
-                    ...c,
-                    lastMessageText: msgText,
-                    lastMessageAt: nowIso,
-                    unreadByProvider: c.unreadByProvider + 1,
-                  }
-                : c
-            )
-          : [
-              {
-                id: convId,
-                clientId: client.id,
-                clientName: client.displayName,
-                clientInitials: client.initials,
-                providerId: provider.id,
-                providerName: provider.displayName,
-                providerPhoto: getPrimaryPhoto(provider),
-                providerNeighborhood: provider.neighborhood,
-                lastMessageText: msgText,
-                lastMessageAt: nowIso,
-                unreadByClient: 0,
-                unreadByProvider: 1,
-              },
-              ...prev.conversations,
-            ];
-
+      try {
+        await batch.commit();
+        pushToast({
+          title: 'Booking request submitted',
+          description: `${referenceCode} sent to ${provider.displayName}.`,
+          variant: 'success',
+        });
         return {
-          ...prev,
-          bookings: [newBooking, ...prev.bookings],
-          notifications: [providerNotif, clientNotif, ...prev.notifications],
-          conversations: updatedConversations,
-          messages: [...prev.messages, sysMsg],
+          id: bookingId,
+          referenceCode,
+          clientId: uid,
+          clientName: userAccount.displayName,
+          clientInitials: userAccount.initials,
+          providerId: provider.id,
+          providerOwnerUid: provider.ownerUid,
+          providerName: provider.displayName,
+          providerPhoto: getPrimaryPhoto(provider),
+          providerNeighborhood: provider.neighborhood,
+          serviceId: service.id,
+          serviceTitle: service.title,
+          date: input.date,
+          time: input.time,
+          durationHours: input.durationHours,
+          hourlyRateKes: service.hourlyRateKes,
+          subtotalKes,
+          platformFeeKes,
+          totalAmountKes,
+          providerPayoutKes,
+          meetingArrangement: input.meetingArrangement,
+          venueNotes: input.venueNotes,
+          clientNotes: input.clientNotes,
+          status: 'pending',
+          locationSharing: { clientConsent: false, providerConsent: false },
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
         };
-      });
-
-      pushToast({
-        title: 'Booking request submitted',
-        description: `${newBooking.referenceCode} sent to ${provider.displayName}.`,
-        variant: 'success',
-      });
-
-      return newBooking;
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `bookings/${bookingId}`);
+      }
     },
-    [state.providers, state.clients, state.activeClientId, pushToast]
+    [firebaseUser?.uid, userAccount, providers, pushToast]
   );
 
   const acceptBookingRequest = useCallback(
-    (bookingId: string) => {
-      const target = state.bookings.find((b) => b.id === bookingId);
-      if (!target) return;
-      const nowIso = new Date().toISOString();
-
-      const clientNotif: AppNotification = {
-        id: generateId('ntf'),
-        recipientRole: 'client',
+    async (bookingId: string) => {
+      const uid = firebaseUser?.uid;
+      const target = bookings.find((b) => b.id === bookingId);
+      if (!uid || !target) return;
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'bookings', bookingId), {
+        status: 'confirmed',
+        updatedAt: serverTimestamp(),
+      });
+      batch.set(doc(db, 'notifications', generateId('ntf')), {
+        senderId: uid,
         recipientId: target.clientId,
+        recipientRole: 'client',
         type: 'booking_accepted',
         title: `${target.providerName} accepted your request`,
-        body: `${target.serviceTitle} (${target.referenceCode}) is now confirmed for ${target.date}.`,
-        timestamp: nowIso,
+        body: `${target.serviceTitle} (${target.referenceCode}) is confirmed for ${target.date}.`,
         read: false,
         relatedBookingId: target.id,
-      };
-
-      const providerNotif: AppNotification = {
-        id: generateId('ntf'),
-        recipientRole: 'provider',
-        recipientId: target.providerId,
-        type: 'booking_confirmed',
-        title: `Booking confirmed (${target.referenceCode})`,
-        body: `Added to your upcoming schedule with ${target.clientName}.`,
-        timestamp: nowIso,
-        read: false,
-        relatedBookingId: target.id,
-      };
-
-      const newTx: Transaction = {
-        id: generateId('tx'),
-        bookingId: target.id,
-        referenceCode: target.referenceCode,
-        providerId: target.providerId,
-        clientName: target.clientName,
-        serviceTitle: target.serviceTitle,
-        date: target.date,
-        grossAmount: target.subtotal,
-        platformFee: target.subtotal - target.providerPayout,
-        netPayout: target.providerPayout,
-        status: 'pending',
-        isSimulated: true,
-      };
-
-      setState((prev) => {
-        const conv = prev.conversations.find(
-          (c) => c.clientId === target.clientId && c.providerId === target.providerId
-        );
-        const sysText = `Accepted and confirmed booking ${target.referenceCode}. Looking forward to seeing you!`;
-        const extraMsg: Message[] = conv
-          ? [
-              {
-                id: generateId('msg'),
-                conversationId: conv.id,
-                senderId: target.providerId,
-                senderRole: 'provider',
-                text: sysText,
-                timestamp: nowIso,
-                read: false,
-                bookingRef: target.referenceCode,
-              },
-            ]
-          : [];
-        const txExists = prev.transactions.some((t) => t.bookingId === target.id);
-
-        return {
-          ...prev,
-          bookings: prev.bookings.map((b) =>
-            b.id === bookingId ? { ...b, status: 'confirmed', updatedAt: nowIso } : b
-          ),
-          notifications: [clientNotif, providerNotif, ...prev.notifications],
-          transactions: txExists ? prev.transactions : [newTx, ...prev.transactions],
-          conversations: conv
-            ? prev.conversations.map((c) =>
-                c.id === conv.id
-                  ? {
-                      ...c,
-                      lastMessageText: sysText,
-                      lastMessageAt: nowIso,
-                      unreadByClient: c.unreadByClient + 1,
-                    }
-                  : c
-              )
-            : prev.conversations,
-          messages: [...prev.messages, ...extraMsg],
-        };
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
       });
-
-      pushToast({
-        title: 'Request accepted',
-        description: `${target.clientName} has been notified and booking moved to Upcoming.`,
-        variant: 'success',
-      });
+      try {
+        await batch.commit();
+        pushToast({
+          title: 'Request accepted',
+          description: `${target.clientName} has been notified.`,
+          variant: 'success',
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `bookings/${bookingId}`);
+      }
     },
-    [state.bookings, pushToast]
+    [firebaseUser?.uid, bookings, pushToast]
   );
 
   const rejectBookingRequest = useCallback(
-    (bookingId: string, reason?: string) => {
-      const target = state.bookings.find((b) => b.id === bookingId);
-      if (!target) return;
-      const nowIso = new Date().toISOString();
-      const cleanedReason = reason?.trim() || 'Unavailable for the requested time window.';
-
-      const clientNotif: AppNotification = {
-        id: generateId('ntf'),
-        recipientRole: 'client',
+    async (bookingId: string, reason?: string) => {
+      const uid = firebaseUser?.uid;
+      const target = bookings.find((b) => b.id === bookingId);
+      if (!uid || !target) return;
+      const cleaned = (reason?.trim() || 'Unavailable for the requested time window.').slice(0, 300);
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'bookings', bookingId), {
+        status: 'rejected',
+        rejectionReason: cleaned,
+        updatedAt: serverTimestamp(),
+      });
+      batch.set(doc(db, 'notifications', generateId('ntf')), {
+        senderId: uid,
         recipientId: target.clientId,
+        recipientRole: 'client',
         type: 'booking_rejected',
         title: `Request declined by ${target.providerName}`,
-        body: `${target.referenceCode}: ${cleanedReason}`,
-        timestamp: nowIso,
+        body: `${target.referenceCode}: ${cleaned}`,
         read: false,
         relatedBookingId: target.id,
-      };
-
-      setState((prev) => ({
-        ...prev,
-        bookings: prev.bookings.map((b) =>
-          b.id === bookingId
-            ? { ...b, status: 'rejected', rejectionReason: cleanedReason, updatedAt: nowIso }
-            : b
-        ),
-        notifications: [clientNotif, ...prev.notifications],
-      }));
-
-      pushToast({
-        title: 'Request declined',
-        description: `${target.clientName} has been notified.`,
-        variant: 'info',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
       });
+      try {
+        await batch.commit();
+        pushToast({ title: 'Request declined', variant: 'info' });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `bookings/${bookingId}`);
+      }
     },
-    [state.bookings, pushToast]
+    [firebaseUser?.uid, bookings, pushToast]
   );
 
   const updateBookingStatus = useCallback(
-    (bookingId: string, nextStatus: BookingStatus) => {
-      const target = state.bookings.find((b) => b.id === bookingId);
-      if (!target) return;
-      const nowIso = new Date().toISOString();
-
-      const clientNotif: AppNotification = {
-        id: generateId('ntf'),
-        recipientRole: 'client',
+    async (bookingId: string, nextStatus: BookingStatus) => {
+      const uid = firebaseUser?.uid;
+      const target = bookings.find((b) => b.id === bookingId);
+      if (!uid || !target) return;
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'bookings', bookingId), {
+        status: nextStatus,
+        updatedAt: serverTimestamp(),
+      });
+      batch.set(doc(db, 'notifications', generateId('ntf')), {
+        senderId: uid,
         recipientId: target.clientId,
+        recipientRole: 'client',
         type: nextStatus === 'completed' ? 'booking_completed' : 'booking_confirmed',
         title: `Booking ${target.referenceCode} updated`,
         body: `Status changed to ${nextStatus.replace('_', ' ')} by ${target.providerName}.`,
-        timestamp: nowIso,
         read: false,
         relatedBookingId: target.id,
-      };
-
-      setState((prev) => ({
-        ...prev,
-        bookings: prev.bookings.map((b) =>
-          b.id === bookingId ? { ...b, status: nextStatus, updatedAt: nowIso } : b
-        ),
-        transactions:
-          nextStatus === 'completed'
-            ? prev.transactions.map((t) =>
-                t.bookingId === bookingId ? { ...t, status: 'completed' } : t
-              )
-            : prev.transactions,
-        notifications: [clientNotif, ...prev.notifications],
-      }));
-
-      pushToast({
-        title: 'Booking status updated',
-        description: `${target.referenceCode} is now ${nextStatus.replace('_', ' ')}.`,
-        variant: 'success',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
       });
+      try {
+        await batch.commit();
+        pushToast({
+          title: 'Booking status updated',
+          description: `${target.referenceCode} is now ${nextStatus.replace('_', ' ')}.`,
+          variant: 'success',
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `bookings/${bookingId}`);
+      }
     },
-    [state.bookings, pushToast]
+    [firebaseUser?.uid, bookings, pushToast]
   );
 
   const cancelBooking = useCallback(
-    (bookingId: string, reason: string, by: 'client' | 'provider' | 'admin') => {
-      const target = state.bookings.find((b) => b.id === bookingId);
-      if (!target) return;
-      const nowIso = new Date().toISOString();
-      const note = reason.trim() || `Cancelled by ${by}.`;
-
-      const notifs: AppNotification[] = [];
+    async (bookingId: string, reason: string, by: 'client' | 'provider' | 'admin') => {
+      const uid = firebaseUser?.uid;
+      const target = bookings.find((b) => b.id === bookingId);
+      if (!uid || !target) return;
+      const note = (reason.trim() || `Cancelled by ${by}.`).slice(0, 300);
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'bookings', bookingId), {
+        status: 'cancelled',
+        cancellationReason: note,
+        cancelledBy: by,
+        locationSharing: { clientConsent: false, providerConsent: false },
+        updatedAt: serverTimestamp(),
+      });
       if (by !== 'provider') {
-        notifs.push({
-          id: generateId('ntf'),
+        batch.set(doc(db, 'notifications', generateId('ntf')), {
+          senderId: uid,
+          recipientId: target.providerOwnerUid,
           recipientRole: 'provider',
-          recipientId: target.providerId,
           type: 'booking_cancelled',
           title: `Booking cancelled (${target.referenceCode})`,
           body: `${target.clientName} cancelled ${target.serviceTitle}. Reason: ${note}`,
-          timestamp: nowIso,
           read: false,
           relatedBookingId: target.id,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
         });
       }
       if (by !== 'client') {
-        notifs.push({
-          id: generateId('ntf'),
-          recipientRole: 'client',
+        batch.set(doc(db, 'notifications', generateId('ntf')), {
+          senderId: uid,
           recipientId: target.clientId,
+          recipientRole: 'client',
           type: 'booking_cancelled',
           title: `Booking cancelled (${target.referenceCode})`,
           body: `${target.serviceTitle} was cancelled. Reason: ${note}`,
-          timestamp: nowIso,
           read: false,
           relatedBookingId: target.id,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
         });
       }
-
-      setState((prev) => ({
-        ...prev,
-        bookings: prev.bookings.map((b) =>
-          b.id === bookingId
-            ? {
-                ...b,
-                status: 'cancelled',
-                cancellationReason: note,
-                cancelledBy: by,
-                locationSharing: { clientConsent: false, providerConsent: false },
-                updatedAt: nowIso,
-              }
-            : b
-        ),
-        transactions: prev.transactions.map((t) =>
-          t.bookingId === bookingId && t.status === 'pending' ? { ...t, status: 'refunded' } : t
-        ),
-        notifications: [...notifs, ...prev.notifications],
-      }));
-
-      pushToast({
-        title: 'Booking cancelled',
-        description: `${target.referenceCode} has been moved to Cancelled.`,
-        variant: 'warning',
-      });
+      try {
+        await batch.commit();
+        pushToast({
+          title: 'Booking cancelled',
+          description: `${target.referenceCode} moved to Cancelled.`,
+          variant: 'warning',
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `bookings/${bookingId}`);
+      }
     },
-    [state.bookings, pushToast]
+    [firebaseUser?.uid, bookings, pushToast]
   );
 
   const toggleLocationConsent = useCallback(
-    (bookingId: string, party: 'client' | 'provider') => {
-      const nowIso = new Date().toISOString();
-      setState((prev) => ({
-        ...prev,
-        bookings: prev.bookings.map((b) => {
-          if (b.id !== bookingId) return b;
-          const next = {
-            ...b.locationSharing,
-            clientConsent:
-              party === 'client' ? !b.locationSharing.clientConsent : b.locationSharing.clientConsent,
-            providerConsent:
-              party === 'provider'
-                ? !b.locationSharing.providerConsent
-                : b.locationSharing.providerConsent,
-            lastUpdated: nowIso,
-          };
-          return { ...b, locationSharing: next };
-        }),
-      }));
-      pushToast({
-        title: 'Location sharing preference updated',
-        description: 'Live arrival pins only activate when both parties consent.',
-        variant: 'info',
-      });
+    async (bookingId: string, party: 'client' | 'provider') => {
+      const target = bookings.find((b) => b.id === bookingId);
+      if (!target) return;
+      const nextSharing = {
+        clientConsent:
+          party === 'client' ? !target.locationSharing.clientConsent : target.locationSharing.clientConsent,
+        providerConsent:
+          party === 'provider'
+            ? !target.locationSharing.providerConsent
+            : target.locationSharing.providerConsent,
+        lastUpdated: new Date().toISOString(),
+      };
+      try {
+        await updateDoc(doc(db, 'bookings', bookingId), {
+          locationSharing: nextSharing,
+          updatedAt: serverTimestamp(),
+        });
+        pushToast({
+          title: 'Location consent updated',
+          description: 'Arrival sharing activates only when both parties consent.',
+          variant: 'info',
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `bookings/${bookingId}`);
+      }
     },
-    [pushToast]
+    [bookings, pushToast]
   );
 
   const submitReview = useCallback(
-    (bookingId: string, rating: number, comment: string) => {
-      const target = state.bookings.find((b) => b.id === bookingId);
-      if (!target) return;
-      const newReview = {
-        id: generateId('rev'),
-        clientId: target.clientId,
+    async (bookingId: string, rating: number, comment: string) => {
+      const uid = firebaseUser?.uid;
+      const target = bookings.find((b) => b.id === bookingId);
+      const prov = providers.find((p) => p.id === target?.providerId);
+      if (!uid || !target || !prov) return;
+
+      const nextCount = prov.reviewCount + 1;
+      const nextRating = Number(((prov.rating * prov.reviewCount + rating) / nextCount).toFixed(2));
+      const batch = writeBatch(db);
+
+      batch.set(doc(db, 'providers', prov.id, 'reviews', generateId('rev')), {
+        clientId: uid,
+        providerId: prov.id,
         clientName: `${target.clientName.split(' ')[0]} ${target.clientName.split(' ')[1]?.[0] ?? ''}.`.trim(),
         rating,
-        date: 'Dec 2026',
-        comment: comment.trim(),
+        comment: comment.trim().slice(0, 800),
         serviceTitle: target.serviceTitle,
         verifiedBooking: true,
-      };
-      setState((prev) => ({
-        ...prev,
-        bookings: prev.bookings.map((b) =>
-          b.id === bookingId ? { ...b, reviewSubmitted: true } : b
-        ),
-        providers: prev.providers.map((p) => {
-          if (p.id !== target.providerId) return p;
-          const nextReviews = [newReview, ...p.reviews];
-          const nextCount = p.reviewCount + 1;
-          const nextRating = Number(
-            ((p.rating * p.reviewCount + rating) / nextCount).toFixed(2)
-          );
-          return {
-            ...p,
-            reviews: nextReviews,
-            reviewCount: nextCount,
-            rating: nextRating,
-          };
-        }),
-      }));
-      pushToast({
-        title: 'Review published',
-        description: `Thank you for leaving verified feedback for ${target.providerName}.`,
-        variant: 'success',
+        createdAt: serverTimestamp(),
       });
+
+      batch.update(doc(db, 'bookings', bookingId), {
+        reviewSubmitted: true,
+        updatedAt: serverTimestamp(),
+      });
+
+      batch.update(doc(db, 'providers', prov.id), {
+        rating: nextRating,
+        reviewCount: nextCount,
+        updatedAt: serverTimestamp(),
+      });
+
+      try {
+        await batch.commit();
+        pushToast({
+          title: 'Review published',
+          description: `Thank you for leaving feedback for ${target.providerName}.`,
+          variant: 'success',
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `providers/${prov.id}/reviews`);
+      }
     },
-    [state.bookings, pushToast]
+    [firebaseUser?.uid, bookings, providers, pushToast]
   );
 
-  // Provider actions
-  const setActiveProviderAccount = useCallback((providerId: string) => {
-    setState((prev) => ({ ...prev, activeProviderId: providerId }));
-    setActiveConversationId(null);
-  }, []);
-
-  const toggleProviderOnline = useCallback(
-    (providerId?: string) => {
-      const targetId = providerId ?? state.activeProviderId;
-      let nextOnline = false;
-      setState((prev) => ({
-        ...prev,
-        providers: prev.providers.map((p) => {
-          if (p.id !== targetId) return p;
-          nextOnline = !p.isOnline;
-          return {
-            ...p,
-            isOnline: nextOnline,
-            availabilityLabel: nextOnline ? 'Available now' : 'Currently offline',
-          };
-        }),
-      }));
-      pushToast({
-        title: nextOnline ? 'You are now online' : 'You are now offline',
-        description: nextOnline
-          ? 'Your profile appears in active Miami availability filters.'
-          : 'Clients can still send advance inquiries.',
-        variant: 'info',
-      });
-    },
-    [state.activeProviderId, pushToast]
-  );
-
+  // Provider Actions
   const updateProviderProfile = useCallback(
-    (patch: Partial<ProviderProfile>, providerId?: string) => {
-      const targetId = providerId ?? state.activeProviderId;
-      setState((prev) => ({
-        ...prev,
-        providers: prev.providers.map((p) => {
-          if (p.id !== targetId) return p;
-          const merged = { ...p, ...patch };
-          const minPrice = merged.services.length
-            ? Math.min(...merged.services.map((s) => s.hourlyRate))
-            : merged.startingPrice;
-          return { ...merged, startingPrice: minPrice };
-        }),
-      }));
-      pushToast({ title: 'Provider profile updated', variant: 'success' });
+    async (patch: Partial<ProviderProfile>) => {
+      if (!activeProvider) return;
+      const allowed: Record<string, unknown> = { updatedAt: serverTimestamp() };
+      const keys: Array<keyof ProviderProfile> = [
+        'displayName',
+        'age',
+        'headline',
+        'shortBio',
+        'fullBio',
+        'neighborhood',
+        'city',
+        'lat',
+        'lng',
+        'startingPriceKes',
+        'isOnline',
+        'availabilityLabel',
+        'isDiscreetPortfolio',
+        'responseTime',
+        'languages',
+        'serviceAreas',
+        'durations',
+        'boundaries',
+        'categories',
+        'photos',
+        'services',
+        'availability',
+        'cancellationPolicy',
+      ];
+      for (const k of keys) {
+        if (patch[k] !== undefined) allowed[k] = patch[k];
+      }
+      if (Array.isArray(patch.services) && patch.services.length > 0) {
+        allowed.startingPriceKes = Math.min(...patch.services.map((s) => s.hourlyRateKes));
+      }
+      try {
+        await updateDoc(doc(db, 'providers', activeProvider.id), allowed);
+        pushToast({ title: 'Companion profile saved', variant: 'success' });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `providers/${activeProvider.id}`);
+      }
     },
-    [state.activeProviderId, pushToast]
+    [activeProvider, pushToast]
   );
+
+  const toggleProviderOnline = useCallback(async () => {
+    if (!activeProvider) return;
+    const nextOnline = !activeProvider.isOnline;
+    await updateProviderProfile({
+      isOnline: nextOnline,
+      availabilityLabel: nextOnline ? 'Available now' : 'Currently offline',
+    });
+  }, [activeProvider, updateProviderProfile]);
 
   const addProviderPhoto = useCallback(
-    (photo: Omit<ProviderPhoto, 'id'>) => {
+    async (photo: Omit<ProviderPhoto, 'id'>) => {
+      if (!activeProvider) return;
       const newPhoto: ProviderPhoto = { ...photo, id: generateId('ph') };
-      setState((prev) => ({
-        ...prev,
-        providers: prev.providers.map((p) => {
-          if (p.id !== prev.activeProviderId) return p;
-          const makePrimary = photo.isPrimary || p.photos.length === 0;
-          const existing = makePrimary
-            ? p.photos.map((ph) => ({ ...ph, isPrimary: false }))
-            : p.photos;
-          return {
-            ...p,
-            isDiscreetPortfolio: false,
-            photos: [...existing, { ...newPhoto, isPrimary: makePrimary }],
-          };
-        }),
-      }));
-      pushToast({ title: 'Photo uploaded to gallery', variant: 'success' });
+      const makePrimary = photo.isPrimary || activeProvider.photos.length === 0;
+      const base = makePrimary
+        ? activeProvider.photos.map((ph) => ({ ...ph, isPrimary: false }))
+        : activeProvider.photos;
+      const nextPhotos = [...base, { ...newPhoto, isPrimary: makePrimary }].slice(0, 6);
+      await updateProviderProfile({ photos: nextPhotos, isDiscreetPortfolio: false });
     },
-    [pushToast]
+    [activeProvider, updateProviderProfile]
   );
 
   const removeProviderPhoto = useCallback(
-    (photoId: string) => {
-      setState((prev) => ({
-        ...prev,
-        providers: prev.providers.map((p) => {
-          if (p.id !== prev.activeProviderId) return p;
-          const filtered = p.photos.filter((ph) => ph.id !== photoId);
-          if (filtered.length > 0 && !filtered.some((ph) => ph.isPrimary)) {
-            filtered[0] = { ...filtered[0], isPrimary: true };
-          }
-          return { ...p, photos: filtered };
-        }),
-      }));
-      pushToast({ title: 'Photo removed', variant: 'info' });
+    async (photoId: string) => {
+      if (!activeProvider) return;
+      const filtered = activeProvider.photos.filter((ph) => ph.id !== photoId);
+      if (filtered.length > 0 && !filtered.some((ph) => ph.isPrimary)) {
+        filtered[0] = { ...filtered[0], isPrimary: true };
+      }
+      await updateProviderProfile({ photos: filtered });
     },
-    [pushToast]
+    [activeProvider, updateProviderProfile]
   );
 
   const setPrimaryProviderPhoto = useCallback(
-    (photoId: string) => {
-      setState((prev) => ({
-        ...prev,
-        providers: prev.providers.map((p) =>
-          p.id === prev.activeProviderId
-            ? {
-                ...p,
-                photos: p.photos.map((ph) => ({ ...ph, isPrimary: ph.id === photoId })),
-              }
-            : p
-        ),
-      }));
-      pushToast({ title: 'Primary photo updated', variant: 'success' });
+    async (photoId: string) => {
+      if (!activeProvider) return;
+      const next = activeProvider.photos.map((ph) => ({ ...ph, isPrimary: ph.id === photoId }));
+      await updateProviderProfile({ photos: next });
     },
-    [pushToast]
+    [activeProvider, updateProviderProfile]
   );
 
   const upsertProviderService = useCallback(
-    (service: Omit<ProviderService, 'id'> & { id?: string }) => {
-      setState((prev) => ({
-        ...prev,
-        providers: prev.providers.map((p) => {
-          if (p.id !== prev.activeProviderId) return p;
-          const nextServices = service.id
-            ? p.services.map((s) => (s.id === service.id ? ({ ...service, id: service.id } as ProviderService) : s))
-            : [...p.services, { ...service, id: generateId('srv') }];
-          const minPrice = nextServices.length
-            ? Math.min(...nextServices.map((s) => s.hourlyRate))
-            : p.startingPrice;
-          const cats = Array.from(new Set(nextServices.map((s) => s.category)));
-          return { ...p, services: nextServices, startingPrice: minPrice, categories: cats };
-        }),
-      }));
-      pushToast({
-        title: service.id ? 'Service updated' : 'Service added',
-        variant: 'success',
-      });
+    async (service: Omit<ProviderService, 'id'> & { id?: string }) => {
+      if (!activeProvider) return;
+      const nextServices = service.id
+        ? activeProvider.services.map((s) =>
+            s.id === service.id ? ({ ...service, id: service.id } as ProviderService) : s
+          )
+        : [...activeProvider.services, { ...service, id: generateId('srv') }];
+      const cats = Array.from(new Set(nextServices.map((s) => s.category)));
+      await updateProviderProfile({ services: nextServices, categories: cats });
     },
-    [pushToast]
+    [activeProvider, updateProviderProfile]
   );
 
   const removeProviderService = useCallback(
-    (serviceId: string) => {
-      setState((prev) => ({
-        ...prev,
-        providers: prev.providers.map((p) => {
-          if (p.id !== prev.activeProviderId) return p;
-          const nextServices = p.services.filter((s) => s.id !== serviceId);
-          const minPrice = nextServices.length
-            ? Math.min(...nextServices.map((s) => s.hourlyRate))
-            : p.startingPrice;
-          return { ...p, services: nextServices, startingPrice: minPrice };
-        }),
-      }));
-      pushToast({ title: 'Service removed', variant: 'info' });
+    async (serviceId: string) => {
+      if (!activeProvider) return;
+      const nextServices = activeProvider.services.filter((s) => s.id !== serviceId);
+      await updateProviderProfile({ services: nextServices });
     },
-    [pushToast]
+    [activeProvider, updateProviderProfile]
   );
 
   const updateProviderAvailability = useCallback(
-    (availability: AvailabilityDay[]) => {
-      setState((prev) => ({
-        ...prev,
-        providers: prev.providers.map((p) =>
-          p.id === prev.activeProviderId ? { ...p, availability } : p
-        ),
-      }));
+    async (availability: AvailabilityDay[]) => {
+      await updateProviderProfile({ availability });
     },
-    []
+    [updateProviderProfile]
   );
 
-  // Messaging
+  // Messaging (WhatsApp style backed by Firestore)
   const startOrOpenConversation = useCallback(
-    (providerId: string, initialPrompt?: string): string => {
-      const existing = state.conversations.find(
-        (c) => c.clientId === activeClient.id && c.providerId === providerId
+    async (providerId: string, initialPrompt?: string): Promise<string | null> => {
+      const uid = firebaseUser?.uid;
+      if (!uid || !userAccount) return null;
+      const provider = providers.find((p) => p.id === providerId);
+      if (!provider) return null;
+
+      const existing = conversations.find(
+        (c) => c.clientId === uid && c.providerId === providerId
       );
       if (existing) {
         setActiveConversationId(existing.id);
         setClientRoute('messages');
-        if (initialPrompt) {
-          const nowIso = new Date().toISOString();
-          const msg: Message = {
-            id: generateId('msg'),
-            conversationId: existing.id,
-            senderId: activeClient.id,
+        if (initialPrompt?.trim()) {
+          const text = initialPrompt.trim().slice(0, 1200);
+          const batch = writeBatch(db);
+          batch.set(doc(db, 'conversations', existing.id, 'messages', generateId('msg')), {
+            senderId: uid,
             senderRole: 'client',
-            text: initialPrompt,
-            timestamp: nowIso,
+            text,
             read: false,
-          };
-          setState((prev) => ({
-            ...prev,
-            messages: [...prev.messages, msg],
-            conversations: prev.conversations.map((c) =>
-              c.id === existing.id
-                ? { ...c, lastMessageText: initialPrompt, lastMessageAt: nowIso, unreadByProvider: c.unreadByProvider + 1 }
-                : c
-            ),
-          }));
+            createdAt: serverTimestamp(),
+          });
+          batch.update(doc(db, 'conversations', existing.id), {
+            lastMessageText: text.slice(0, 600),
+            lastMessageSenderId: uid,
+            unreadByProvider: existing.unreadByProvider + 1,
+            updatedAt: serverTimestamp(),
+          });
+          batch.set(doc(db, 'notifications', generateId('ntf')), {
+            senderId: uid,
+            recipientId: provider.ownerUid,
+            recipientRole: 'provider',
+            type: 'message',
+            title: `Message from ${userAccount.displayName}`,
+            body: text.slice(0, 140),
+            read: false,
+            relatedConversationId: existing.id,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+          try {
+            await batch.commit();
+          } catch (err) {
+            handleFirestoreError(err, OperationType.WRITE, `conversations/${existing.id}`);
+          }
         }
         return existing.id;
       }
 
-      const provider = state.providers.find((p) => p.id === providerId);
-      const convId = generateId('conv');
-      const nowIso = new Date().toISOString();
-      const firstText = initialPrompt ?? `Started a private conversation with ${provider?.displayName ?? 'companion'}.`;
+      const convId = `${uid}_${providerId}`;
+      const firstText = (
+        initialPrompt?.trim() || `Hello ${provider.displayName.split(' ')[0]}, I'd love to connect on cherry.`
+      ).slice(0, 1200);
 
-      const newConv: Conversation = {
-        id: convId,
-        clientId: activeClient.id,
-        clientName: activeClient.displayName,
-        clientInitials: activeClient.initials,
-        providerId,
-        providerName: provider?.displayName ?? 'Companion',
-        providerPhoto: provider ? getPrimaryPhoto(provider) : undefined,
-        providerNeighborhood: provider?.neighborhood ?? 'Miami',
-        lastMessageText: firstText,
-        lastMessageAt: nowIso,
+      const batch = writeBatch(db);
+      batch.set(doc(db, 'conversations', convId), {
+        clientId: uid,
+        clientName: userAccount.displayName,
+        clientInitials: userAccount.initials,
+        providerId: provider.id,
+        providerOwnerUid: provider.ownerUid,
+        providerName: provider.displayName,
+        ...(getPrimaryPhoto(provider) ? { providerPhoto: getPrimaryPhoto(provider) } : {}),
+        providerNeighborhood: provider.neighborhood,
+        lastMessageText: firstText.slice(0, 600),
+        lastMessageSenderId: uid,
         unreadByClient: 0,
-        unreadByProvider: initialPrompt ? 1 : 0,
-      };
+        unreadByProvider: 1,
+        isBlocked: false,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      batch.set(doc(db, 'conversations', convId, 'messages', generateId('msg')), {
+        senderId: uid,
+        senderRole: 'client',
+        text: firstText,
+        read: false,
+        createdAt: serverTimestamp(),
+      });
+      batch.set(doc(db, 'notifications', generateId('ntf')), {
+        senderId: uid,
+        recipientId: provider.ownerUid,
+        recipientRole: 'provider',
+        type: 'message',
+        title: `New chat from ${userAccount.displayName}`,
+        body: firstText.slice(0, 140),
+        read: false,
+        relatedConversationId: convId,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
 
-      const initialMessages: Message[] = initialPrompt
-        ? [
-            {
-              id: generateId('msg'),
-              conversationId: convId,
-              senderId: activeClient.id,
-              senderRole: 'client',
-              text: initialPrompt,
-              timestamp: nowIso,
-              read: false,
-            },
-          ]
-        : [];
-
-      setState((prev) => ({
-        ...prev,
-        conversations: [newConv, ...prev.conversations],
-        messages: [...prev.messages, ...initialMessages],
-      }));
-      setActiveConversationId(convId);
-      setClientRoute('messages');
-      return convId;
+      try {
+        await batch.commit();
+        setActiveConversationId(convId);
+        setClientRoute('messages');
+        return convId;
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `conversations/${convId}`);
+      }
     },
-    [state.conversations, state.providers, activeClient]
+    [firebaseUser?.uid, userAccount, providers, conversations]
   );
 
   const sendMessage = useCallback(
-    (conversationId: string, text: string) => {
-      const cleaned = text.trim();
-      if (!cleaned) return;
-      const conv = state.conversations.find((c) => c.id === conversationId);
-      if (!conv || conv.isBlocked) return;
+    async (conversationId: string, text: string) => {
+      const uid = firebaseUser?.uid;
+      const conv = conversations.find((c) => c.id === conversationId);
+      const cleaned = text.trim().slice(0, 1200);
+      if (!uid || !conv || !cleaned || conv.isBlocked) return;
 
-      const senderRole: 'client' | 'provider' =
-        state.activeRole === 'provider' ? 'provider' : 'client';
-      const senderId = senderRole === 'client' ? activeClient.id : activeProvider.id;
-      const nowIso = new Date().toISOString();
+      const isSenderProvider = conv.providerOwnerUid === uid && activeRole === 'provider';
+      const senderRole = isSenderProvider ? 'provider' : 'client';
+      const recipientId = isSenderProvider ? conv.clientId : conv.providerOwnerUid;
+      const recipientRole = isSenderProvider ? 'client' : 'provider';
 
-      const msg: Message = {
-        id: generateId('msg'),
-        conversationId,
-        senderId,
+      const batch = writeBatch(db);
+      batch.set(doc(db, 'conversations', conversationId, 'messages', generateId('msg')), {
+        senderId: uid,
         senderRole,
         text: cleaned,
-        timestamp: nowIso,
         read: false,
-      };
-
-      const notif: AppNotification = {
-        id: generateId('ntf'),
-        recipientRole: senderRole === 'client' ? 'provider' : 'client',
-        recipientId: senderRole === 'client' ? conv.providerId : conv.clientId,
+        createdAt: serverTimestamp(),
+      });
+      batch.update(doc(db, 'conversations', conversationId), {
+        lastMessageText: cleaned.slice(0, 600),
+        lastMessageSenderId: uid,
+        unreadByClient: isSenderProvider ? conv.unreadByClient + 1 : conv.unreadByClient,
+        unreadByProvider: isSenderProvider ? conv.unreadByProvider : conv.unreadByProvider + 1,
+        updatedAt: serverTimestamp(),
+      });
+      batch.set(doc(db, 'notifications', generateId('ntf')), {
+        senderId: uid,
+        recipientId,
+        recipientRole,
         type: 'message',
-        title: `New message from ${senderRole === 'client' ? conv.clientName : conv.providerName}`,
-        body: `“${cleaned.slice(0, 90)}${cleaned.length > 90 ? '…' : ''}”`,
-        timestamp: nowIso,
+        title: `New message from ${isSenderProvider ? conv.providerName : conv.clientName}`,
+        body: cleaned.slice(0, 140),
         read: false,
         relatedConversationId: conversationId,
-      };
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
 
-      setState((prev) => ({
-        ...prev,
-        messages: [...prev.messages, msg],
-        conversations: prev.conversations.map((c) =>
-          c.id === conversationId
-            ? {
-                ...c,
-                lastMessageText: cleaned,
-                lastMessageAt: nowIso,
-                unreadByClient: senderRole === 'provider' ? c.unreadByClient + 1 : 0,
-                unreadByProvider: senderRole === 'client' ? c.unreadByProvider + 1 : 0,
-              }
-            : c
-        ),
-        notifications: [notif, ...prev.notifications],
-      }));
+      try {
+        await batch.commit();
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `conversations/${conversationId}/messages`);
+      }
     },
-    [state.conversations, state.activeRole, activeClient.id, activeProvider.id]
+    [firebaseUser?.uid, conversations, activeRole]
   );
 
   const markConversationRead = useCallback(
-    (conversationId: string) => {
-      const role = state.activeRole;
-      setState((prev) => ({
-        ...prev,
-        conversations: prev.conversations.map((c) => {
-          if (c.id !== conversationId) return c;
-          if (role === 'client' && c.unreadByClient > 0) return { ...c, unreadByClient: 0 };
-          if (role === 'provider' && c.unreadByProvider > 0) return { ...c, unreadByProvider: 0 };
-          return c;
-        }),
-        messages: prev.messages.map((m) =>
-          m.conversationId === conversationId && m.senderRole !== role ? { ...m, read: true } : m
-        ),
-      }));
+    async (conversationId: string) => {
+      const uid = firebaseUser?.uid;
+      const conv = conversations.find((c) => c.id === conversationId);
+      if (!uid || !conv) return;
+      const isProvSide = conv.providerOwnerUid === uid && activeRole === 'provider';
+      const needsUpdate = isProvSide ? conv.unreadByProvider > 0 : conv.unreadByClient > 0;
+      if (!needsUpdate) return;
+
+      try {
+        await updateDoc(doc(db, 'conversations', conversationId), {
+          unreadByClient: isProvSide ? conv.unreadByClient : 0,
+          unreadByProvider: isProvSide ? 0 : conv.unreadByProvider,
+          updatedAt: serverTimestamp(),
+        });
+      } catch {
+        // Non-blocking read receipt
+      }
     },
-    [state.activeRole]
+    [firebaseUser?.uid, conversations, activeRole]
   );
 
   const toggleBlockConversation = useCallback(
-    (conversationId: string) => {
-      const conv = state.conversations.find((c) => c.id === conversationId);
+    async (conversationId: string) => {
+      const conv = conversations.find((c) => c.id === conversationId);
       if (!conv) return;
-      const by: 'client' | 'provider' = state.activeRole === 'provider' ? 'provider' : 'client';
       const nextBlocked = !conv.isBlocked;
-      setState((prev) => ({
-        ...prev,
-        conversations: prev.conversations.map((c) =>
-          c.id === conversationId
-            ? { ...c, isBlocked: nextBlocked, blockedBy: nextBlocked ? by : undefined }
-            : c
-        ),
-        clients:
-          by === 'client'
-            ? prev.clients.map((cl) =>
-                cl.id === prev.activeClientId
-                  ? {
-                      ...cl,
-                      blockedIds: nextBlocked
-                        ? Array.from(new Set([...cl.blockedIds, conv.providerId]))
-                        : cl.blockedIds.filter((id) => id !== conv.providerId),
-                    }
-                  : cl
-              )
-            : prev.clients,
-      }));
-      pushToast({
-        title: nextBlocked ? 'Account blocked' : 'Account unblocked',
-        description: nextBlocked
-          ? 'No further messages can be exchanged in this thread.'
-          : 'Messaging restored for this conversation.',
-        variant: nextBlocked ? 'warning' : 'info',
-      });
+      try {
+        await updateDoc(doc(db, 'conversations', conversationId), {
+          isBlocked: nextBlocked,
+          blockedBy: activeRole === 'provider' ? 'provider' : 'client',
+          updatedAt: serverTimestamp(),
+        });
+        pushToast({
+          title: nextBlocked ? 'Conversation blocked' : 'Conversation unblocked',
+          variant: nextBlocked ? 'warning' : 'info',
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `conversations/${conversationId}`);
+      }
     },
-    [state.conversations, state.activeRole, pushToast]
+    [conversations, activeRole, pushToast]
   );
 
   const unblockAccount = useCallback(
-    (targetId: string) => {
-      setState((prev) => ({
-        ...prev,
-        clients: prev.clients.map((c) =>
-          c.id === prev.activeClientId
-            ? { ...c, blockedIds: c.blockedIds.filter((id) => id !== targetId) }
-            : c
-        ),
-        conversations: prev.conversations.map((conv) =>
-          conv.clientId === prev.activeClientId && conv.providerId === targetId
-            ? { ...conv, isBlocked: false, blockedBy: undefined }
-            : conv
-        ),
-      }));
-      pushToast({ title: 'Account unblocked', variant: 'info' });
+    async (targetId: string) => {
+      if (!firebaseUser?.uid || !userAccount) return;
+      const next = userAccount.blockedIds.filter((id) => id !== targetId);
+      await updateClientProfile({ blockedIds: next });
     },
-    [pushToast]
+    [firebaseUser?.uid, userAccount, updateClientProfile]
   );
 
   // Notifications
-  const markNotificationRead = useCallback((notificationId: string) => {
-    setState((prev) => ({
-      ...prev,
-      notifications: prev.notifications.map((n) =>
-        n.id === notificationId ? { ...n, read: true } : n
-      ),
-    }));
+  const markNotificationRead = useCallback(async (notificationId: string) => {
+    try {
+      await updateDoc(doc(db, 'notifications', notificationId), {
+        read: true,
+        updatedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `notifications/${notificationId}`);
+    }
   }, []);
 
-  const markAllNotificationsRead = useCallback(
-    (role: 'client' | 'provider') => {
-      const targetId = role === 'client' ? activeClient.id : activeProvider.id;
-      setState((prev) => ({
-        ...prev,
-        notifications: prev.notifications.map((n) =>
-          n.recipientRole === role && n.recipientId === targetId ? { ...n, read: true } : n
-        ),
-      }));
+  const markAllNotificationsRead = useCallback(async () => {
+    const unread = notifications.filter((n) => !n.read);
+    if (!unread.length) return;
+    const batch = writeBatch(db);
+    for (const n of unread.slice(0, 40)) {
+      batch.update(doc(db, 'notifications', n.id), {
+        read: true,
+        updatedAt: serverTimestamp(),
+      });
+    }
+    try {
+      await batch.commit();
       pushToast({ title: 'All notifications marked read', variant: 'info' });
-    },
-    [activeClient.id, activeProvider.id, pushToast]
-  );
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, 'notifications');
+    }
+  }, [notifications, pushToast]);
 
   // Safety & Admin
   const submitSafetyReport = useCallback(
-    (input: {
+    async (input: {
       targetType: SafetyReport['targetType'];
       targetId: string;
       targetName: string;
       reason: string;
       details: string;
     }) => {
-      const reporterRole: 'client' | 'provider' =
-        state.activeRole === 'provider' ? 'provider' : 'client';
-      const reporterName =
-        reporterRole === 'client' ? activeClient.displayName : activeProvider.displayName;
-      const report: SafetyReport = {
-        id: generateId('rpt'),
-        reporterRole,
-        reporterName,
-        ...input,
-        status: 'open',
-        createdAt: new Date().toISOString(),
-      };
-      setState((prev) => ({ ...prev, reports: [report, ...prev.reports] }));
-      setReportTarget(null);
-      pushToast({
-        title: 'Report submitted to Trust & Safety',
-        description: 'Visible immediately inside the Admin moderation queue.',
-        variant: 'success',
-      });
+      const uid = firebaseUser?.uid;
+      if (!uid || !userAccount) return;
+      const reportId = generateId('rpt');
+      try {
+        await setDoc(doc(db, 'reports', reportId), {
+          reporterId: uid,
+          reporterRole: activeRole === 'provider' ? 'provider' : 'client',
+          reporterName: userAccount.displayName,
+          targetType: input.targetType,
+          targetId: input.targetId,
+          targetName: input.targetName.slice(0, 120),
+          reason: input.reason.slice(0, 160),
+          details: input.details.trim().slice(0, 1000),
+          status: 'open',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        pushToast({
+          title: 'Safety report submitted',
+          description: 'Our Trust & Safety team has received your confidential report.',
+          variant: 'success',
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, `reports/${reportId}`);
+      }
     },
-    [state.activeRole, activeClient.displayName, activeProvider.displayName, pushToast]
+    [firebaseUser?.uid, userAccount, activeRole, pushToast]
   );
 
   const adminSetProviderVerification = useCallback(
-    (providerId: string, status: VerificationStatus) => {
-      const target = state.providers.find((p) => p.id === providerId);
-      const nowIso = new Date().toISOString();
-      setState((prev) => ({
-        ...prev,
-        providers: prev.providers.map((p) =>
-          p.id === providerId ? { ...p, verificationStatus: status } : p
-        ),
-        notifications: target
-          ? [
-              {
-                id: generateId('ntf'),
-                recipientRole: 'provider',
-                recipientId: providerId,
-                type: 'verification',
-                title:
-                  status === 'verified'
-                    ? 'Identity verification approved'
-                    : status === 'rejected'
-                    ? 'Verification requires resubmission'
-                    : 'Verification status updated',
-                body:
-                  status === 'verified'
-                    ? 'Your verified badge is now displayed across discovery and booking screens.'
-                    : 'Please contact Trust & Safety or update your profile details.',
-                timestamp: nowIso,
-                read: false,
-              },
-              ...prev.notifications,
-            ]
-          : prev.notifications,
-      }));
-      pushToast({
-        title: `Provider marked ${status}`,
-        description: target ? `${target.displayName}'s badge has been updated.` : undefined,
-        variant: 'success',
+    async (providerId: string, status: VerificationStatus) => {
+      const uid = firebaseUser?.uid;
+      const prov = providers.find((p) => p.id === providerId);
+      if (!uid || !prov) return;
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'providers', providerId), {
+        verificationStatus: status,
+        updatedAt: serverTimestamp(),
       });
+      batch.set(doc(db, 'notifications', generateId('ntf')), {
+        senderId: uid,
+        recipientId: prov.ownerUid,
+        recipientRole: 'provider',
+        type: 'verification',
+        title: `Verification status: ${status}`,
+        body:
+          status === 'verified'
+            ? 'Congratulations! Your Cherry companion profile now carries a verified badge.'
+            : `Your verification review was updated to ${status}.`,
+        read: false,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      try {
+        await batch.commit();
+        pushToast({ title: `Verification set to ${status}`, variant: 'success' });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `providers/${providerId}`);
+      }
     },
-    [state.providers, pushToast]
+    [firebaseUser?.uid, providers, pushToast]
   );
 
   const adminToggleProviderFeatured = useCallback(
-    (providerId: string) => {
-      setState((prev) => ({
-        ...prev,
-        providers: prev.providers.map((p) =>
-          p.id === providerId ? { ...p, isFeatured: !p.isFeatured } : p
-        ),
-      }));
-      pushToast({ title: 'Featured placement updated', variant: 'info' });
+    async (providerId: string) => {
+      const prov = providers.find((p) => p.id === providerId);
+      if (!prov) return;
+      try {
+        await updateDoc(doc(db, 'providers', providerId), {
+          isFeatured: !prov.isFeatured,
+          updatedAt: serverTimestamp(),
+        });
+        pushToast({
+          title: !prov.isFeatured ? 'Companion featured' : 'Removed from featured',
+          variant: 'info',
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `providers/${providerId}`);
+      }
     },
-    [pushToast]
+    [providers, pushToast]
   );
 
   const adminSetAccountStatus = useCallback(
-    (type: 'client' | 'provider', id: string, status: AccountStatus) => {
-      setState((prev) => ({
-        ...prev,
-        clients:
-          type === 'client'
-            ? prev.clients.map((c) => (c.id === id ? { ...c, accountStatus: status } : c))
-            : prev.clients,
-        providers:
-          type === 'provider'
-            ? prev.providers.map((p) =>
-                p.id === id
-                  ? { ...p, accountStatus: status, isOnline: status === 'active' ? p.isOnline : false }
-                  : p
-              )
-            : prev.providers,
-      }));
-      pushToast({
-        title: status === 'suspended' ? 'Account suspended' : 'Account reinstated',
-        variant: status === 'suspended' ? 'warning' : 'success',
-      });
+    async (type: 'client' | 'provider', id: string, status: AccountStatus) => {
+      const path = type === 'provider' ? `providers/${id}` : `users/${id}`;
+      try {
+        await updateDoc(doc(db, type === 'provider' ? 'providers' : 'users', id), {
+          accountStatus: status,
+          updatedAt: serverTimestamp(),
+        });
+        pushToast({
+          title: `Account ${status}`,
+          variant: status === 'suspended' ? 'warning' : 'success',
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, path);
+      }
     },
     [pushToast]
   );
 
   const adminUpdateReport = useCallback(
-    (reportId: string, status: SafetyReport['status'], resolutionNote?: string) => {
-      setState((prev) => ({
-        ...prev,
-        reports: prev.reports.map((r) =>
-          r.id === reportId
-            ? { ...r, status, resolutionNote: resolutionNote ?? r.resolutionNote }
-            : r
-        ),
-      }));
-      pushToast({ title: `Report marked ${status}`, variant: 'success' });
+    async (reportId: string, status: SafetyReport['status'], resolutionNote?: string) => {
+      try {
+        await updateDoc(doc(db, 'reports', reportId), {
+          status,
+          ...(resolutionNote ? { resolutionNote: resolutionNote.slice(0, 500) } : {}),
+          updatedAt: serverTimestamp(),
+        });
+        pushToast({ title: `Report marked ${status}`, variant: 'success' });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `reports/${reportId}`);
+      }
     },
     [pushToast]
   );
 
   const value: CherryContextValue = {
-    state,
-    activeClient,
+    authReady,
+    firebaseUser,
+    needsOnboarding,
+    isSystemAdmin,
+    activeRole,
+    userAccount,
     activeProvider,
+    currency,
+    setCurrency,
+    toggleCurrency,
+    providers,
+    allUsers,
+    bookings,
+    conversations,
+    activeMessages,
+    notifications,
+    swipes,
+    reports,
+    providerReviews,
+    selectedLocation,
+    setSelectedLocation,
+    userCoords,
+    locationLabel,
+    requestUserLocation,
+    getProviderDistanceKm,
     clientRoute,
     providerRoute,
     adminRoute,
@@ -1644,7 +2253,8 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
     bookingModalProviderId,
     reportTarget,
     emergencyModalOpen,
-    roleSwitcherOpen,
+    liveNotificationBanner,
+    dismissLiveNotificationBanner,
     toasts,
     unreadClientMessages,
     unreadProviderMessages,
@@ -1659,32 +2269,26 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
     setExploreSearchQuery,
     setExploreCategoryFilter,
     setActiveConversationId,
-    setSelectedLocation,
     openBookingModal,
     closeBookingModal,
     openReportModal,
     closeReportModal,
     setEmergencyModalOpen,
-    setRoleSwitcherOpen,
     pushToast,
     dismissToast,
-    enterDemoRole,
-    loginWithCredentials,
-    registerAccount,
-    switchRole,
+    signInWithGoogle,
+    completeOnboarding,
+    setAdminMode,
     logout,
-    resetDemoData,
+    seedNairobiSampleData,
     toggleSaveProvider,
     viewProviderProfile,
+    recordSwipe,
     updateClientProfile,
-    addPaymentMethod,
-    removePaymentMethod,
-    setDefaultPaymentMethod,
     submitBookingRequest,
     cancelBooking,
     toggleLocationConsent,
     submitReview,
-    setActiveProviderAccount,
     toggleProviderOnline,
     updateProviderProfile,
     addProviderPhoto,
@@ -1715,6 +2319,6 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
 
 export function useCherry(): CherryContextValue {
   const ctx = useContext(CherryContext);
-  if (!ctx) throw new Error('useCherry must be used within CherryProvider');
+  if (!ctx) throw new Error('useCherry must be used inside CherryProvider');
   return ctx;
 }

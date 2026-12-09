@@ -16,14 +16,17 @@ import {
 } from 'lucide-react';
 import { useCherry } from '../../hooks/useCherry';
 import { SafeImage } from '../../components/SafeImage';
-import { MiamiMap } from '../../components/MiamiMap';
-import { formatCurrency, formatTime12h } from '../../utils/format';
+import { NairobiMap } from '../../components/NairobiMap';
+import { formatCurrency, formatCurrencyDual, formatTime12h } from '../../utils/format';
 
 export function ProviderDetailPage() {
   const {
-    state,
-    activeClient,
+    providers,
+    providerReviews,
+    userAccount,
+    currency,
     selectedProviderId,
+    getProviderDistanceKm,
     navigateClient,
     toggleSaveProvider,
     openBookingModal,
@@ -32,16 +35,32 @@ export function ProviderDetailPage() {
   } = useCherry();
 
   const provider =
-    state.providers.find((p) => p.id === selectedProviderId) ?? state.providers[0];
+    providers.find((p) => p.id === selectedProviderId) ?? providers[0];
 
   const [activePhotoIndex, setActivePhotoIndex] = useState(0);
   const [lightboxOpen, setLightboxOpen] = useState(false);
 
-  if (!provider) return null;
+  if (!provider) {
+    return (
+      <div className="bg-white border border-[#EFE0E7] rounded-2xl p-10 text-center space-y-3">
+        <p className="font-display text-2xl font-semibold text-[#25131F]">
+          Companion profile not found
+        </p>
+        <button
+          type="button"
+          onClick={() => navigateClient('explore')}
+          className="h-10 px-5 rounded-xl bg-[#F42E85] text-white text-xs font-semibold"
+        >
+          Back to discover
+        </button>
+      </div>
+    );
+  }
 
-  const isSaved = activeClient.savedProviderIds.includes(provider.id);
+  const isSaved = (userAccount?.savedProviderIds ?? []).includes(provider.id);
   const photos = provider.photos;
   const activePhoto = photos[activePhotoIndex] ?? photos[0];
+  const distanceKm = getProviderDistanceKm(provider);
 
   return (
     <div className="space-y-8">
@@ -59,7 +78,7 @@ export function ProviderDetailPage() {
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => toggleSaveProvider(provider.id)}
+            onClick={() => void toggleSaveProvider(provider.id)}
             className={`h-10 px-3.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
               isSaved
                 ? 'border-[#F42E85] bg-[#FCE7EF] text-[#D91F55]'
@@ -91,7 +110,6 @@ export function ProviderDetailPage() {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         {/* Left: Portrait Gallery & Full Profile Content */}
         <div className="lg:col-span-8 space-y-8">
-          {/* Primary photo & thumbnails */}
           <div className="space-y-3">
             <button
               type="button"
@@ -152,9 +170,9 @@ export function ProviderDetailPage() {
                 <button
                   type="button"
                   onClick={() =>
-                    startOrOpenConversation(
+                    void startOrOpenConversation(
                       provider.id,
-                      `Hello ${provider.displayName.split(' ')[0]}, I am a verified member and would love to request access to your private portfolio.`
+                      `Hello ${provider.displayName.split(' ')[0]}, I would love to connect and request access to your private portfolio.`
                     )
                   }
                   className="h-9 px-4 rounded-xl bg-[#FCE7EF] text-[#D91F55] text-xs font-semibold whitespace-nowrap shrink-0"
@@ -195,7 +213,7 @@ export function ProviderDetailPage() {
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-[#6B5362] mt-3">
                 <span className="inline-flex items-center gap-1.5">
                   <MapPin className="w-4 h-4 text-[#D91F55]" />
-                  {provider.neighborhood}, {provider.city} (~{provider.distanceMiles} mi)
+                  {provider.neighborhood}, {provider.city} (~{distanceKm} km)
                 </span>
                 <span className="inline-flex items-center gap-1.5 text-[#25131F] font-medium tabular-nums">
                   <Star className="w-4 h-4 fill-[#F42E85] text-[#F42E85]" />
@@ -220,15 +238,13 @@ export function ProviderDetailPage() {
 
           {/* Services & Pricing */}
           <section className="space-y-4 pt-6 border-t border-[#EFE0E7]">
-            <div className="flex items-end justify-between gap-4">
-              <div>
-                <h2 className="font-display text-2xl font-semibold text-[#25131F]">
-                  Services &amp; rates
-                </h2>
-                <p className="text-xs text-[#6B5362] mt-0.5">
-                  Standard durations: {provider.durations.map((d) => `${d}h`).join(' · ')} · Simulated prototype pricing
-                </p>
-              </div>
+            <div>
+              <h2 className="font-display text-2xl font-semibold text-[#25131F]">
+                Services &amp; rates
+              </h2>
+              <p className="text-xs text-[#6B5362] mt-0.5">
+                Standard durations: {provider.durations.map((d) => `${d}h`).join(' · ')} · Shown in {currency}
+              </p>
             </div>
 
             <div className="bg-white border border-[#EFE0E7] rounded-2xl divide-y divide-[#EFE0E7]">
@@ -247,10 +263,15 @@ export function ProviderDetailPage() {
                     </p>
                   </div>
                   <div className="flex sm:flex-col items-center sm:items-end justify-between gap-2 shrink-0">
-                    <p className="text-lg font-semibold text-[#25131F] tabular-nums">
-                      {formatCurrency(srv.hourlyRate)}
-                      <span className="text-xs font-normal text-[#6B5362]"> / hr</span>
-                    </p>
+                    <div className="sm:text-right">
+                      <p className="text-lg font-semibold text-[#25131F] tabular-nums">
+                        {formatCurrency(srv.hourlyRateKes, currency)}
+                        <span className="text-xs font-normal text-[#6B5362]"> / hr</span>
+                      </p>
+                      <p className="text-[11px] text-[#8A7280] tabular-nums">
+                        {formatCurrencyDual(srv.hourlyRateKes, currency)}
+                      </p>
+                    </div>
                     <button
                       type="button"
                       onClick={() => openBookingModal(provider.id)}
@@ -331,12 +352,12 @@ export function ProviderDetailPage() {
           {/* Approximate Service Area Map */}
           <section className="space-y-3 pt-6 border-t border-[#EFE0E7]">
             <h2 className="font-display text-2xl font-semibold text-[#25131F]">
-              Service areas
+              Nairobi service areas
             </h2>
             <p className="text-sm text-[#6B5362]">
               Serves {provider.serviceAreas.join(' · ')}. Exact meeting point is shared only after booking confirmation.
             </p>
-            <MiamiMap
+            <NairobiMap
               providers={[provider]}
               selectedProviderId={provider.id}
               onViewProfile={() => {}}
@@ -350,7 +371,7 @@ export function ProviderDetailPage() {
           <section className="space-y-4 pt-6 border-t border-[#EFE0E7]">
             <div className="flex items-center justify-between">
               <h2 className="font-display text-2xl font-semibold text-[#25131F]">
-                Client reviews ({provider.reviews.length})
+                Client reviews ({providerReviews.length})
               </h2>
               <span className="text-sm font-semibold text-[#25131F] inline-flex items-center gap-1 tabular-nums">
                 <Star className="w-4 h-4 fill-[#F42E85] text-[#F42E85]" />
@@ -358,13 +379,13 @@ export function ProviderDetailPage() {
               </span>
             </div>
 
-            {provider.reviews.length === 0 ? (
+            {providerReviews.length === 0 ? (
               <p className="text-sm text-[#6B5362] bg-white border border-[#EFE0E7] rounded-2xl p-6">
                 No published reviews yet. Verified clients may leave feedback after completing a booking.
               </p>
             ) : (
               <div className="space-y-4">
-                {provider.reviews.map((rev) => (
+                {providerReviews.map((rev) => (
                   <article
                     key={rev.id}
                     className="bg-white border border-[#EFE0E7] rounded-2xl p-5 space-y-2"
@@ -394,11 +415,16 @@ export function ProviderDetailPage() {
         <aside className="lg:col-span-4 lg:sticky lg:top-24 space-y-4">
           <div className="bg-white border border-[#EFE0E7] rounded-2xl p-6 space-y-5 shadow-sm">
             <div className="flex items-baseline justify-between gap-2">
-              <p className="text-2xl font-semibold text-[#25131F] tabular-nums">
-                {formatCurrency(provider.startingPrice)}
-                <span className="text-sm font-normal text-[#6B5362]"> / hour</span>
-              </p>
-              <span className="text-xs text-[#6B5362]">2+ hr typical</span>
+              <div>
+                <p className="text-2xl font-semibold text-[#25131F] tabular-nums">
+                  {formatCurrency(provider.startingPriceKes, currency)}
+                  <span className="text-sm font-normal text-[#6B5362]"> / hour</span>
+                </p>
+                <p className="text-[11px] text-[#8A7280] mt-0.5 tabular-nums">
+                  {formatCurrency(provider.startingPriceKes, currency === 'KES' ? 'USD' : 'KES')} equiv.
+                </p>
+              </div>
+              <span className="text-xs text-[#6B5362]">~{distanceKm} km away</span>
             </div>
 
             <div className="space-y-2.5 py-4 border-y border-[#EFE0E7] text-xs text-[#6B5362]">
@@ -434,7 +460,7 @@ export function ProviderDetailPage() {
               </button>
               <button
                 type="button"
-                onClick={() => startOrOpenConversation(provider.id)}
+                onClick={() => void startOrOpenConversation(provider.id)}
                 className="w-full h-11 rounded-xl border border-[#EFE0E7] hover:border-[#F42E85] text-sm font-semibold text-[#25131F] inline-flex items-center justify-center gap-2 transition-colors"
               >
                 <MessageCircle className="w-4 h-4 text-[#D91F55]" />
@@ -444,13 +470,13 @@ export function ProviderDetailPage() {
 
             <p className="text-[11px] text-[#6B5362] leading-relaxed text-center">
               <Clock className="w-3 h-3 inline mr-1 -mt-0.5" />
-              Requests remain pending until accepted. Prototype pricing is simulated.
+              Requests remain pending until accepted in real time.
             </p>
           </div>
         </aside>
       </div>
 
-      {/* Lightbox modal for full photo preview */}
+      {/* Lightbox modal */}
       {lightboxOpen && activePhoto && (
         <div
           className="fixed inset-0 z-50 bg-[#25131F]/92 flex items-center justify-center p-4"

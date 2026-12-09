@@ -23,8 +23,9 @@ type BookingTab = 'upcoming' | 'pending' | 'completed' | 'cancelled';
 
 export function ClientBookings() {
   const {
-    state,
-    activeClient,
+    firebaseUser,
+    bookings,
+    currency,
     navigateClient,
     viewProviderProfile,
     startOrOpenConversation,
@@ -32,7 +33,6 @@ export function ClientBookings() {
     toggleLocationConsent,
     submitReview,
     openReportModal,
-    switchRole,
   } = useCherry();
 
   const [tab, setTab] = useState<BookingTab>('upcoming');
@@ -44,8 +44,8 @@ export function ClientBookings() {
   const [reviewComment, setReviewComment] = useState('');
 
   const clientBookings = useMemo(
-    () => state.bookings.filter((b) => b.clientId === activeClient.id),
-    [state.bookings, activeClient.id]
+    () => bookings.filter((b) => b.clientId === firebaseUser?.uid),
+    [bookings, firebaseUser?.uid]
   );
 
   const grouped = useMemo(
@@ -65,18 +65,18 @@ export function ClientBookings() {
   const activeList = grouped[tab];
   const detailBooking = clientBookings.find((b) => b.id === selectedBookingId) ?? null;
 
-  const handleConfirmCancel = (e: React.FormEvent) => {
+  const handleConfirmCancel = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!cancelTargetId) return;
-    cancelBooking(cancelTargetId, cancelReason, 'client');
+    await cancelBooking(cancelTargetId, cancelReason, 'client');
     setCancelTargetId(null);
     setCancelReason('');
   };
 
-  const handleReviewSubmit = (e: React.FormEvent) => {
+  const handleReviewSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!reviewTarget || !reviewComment.trim()) return;
-    submitReview(reviewTarget.id, reviewRating, reviewComment);
+    await submitReview(reviewTarget.id, reviewRating, reviewComment);
     setReviewTarget(null);
     setReviewComment('');
     setReviewRating(5);
@@ -90,7 +90,7 @@ export function ClientBookings() {
             My bookings
           </h1>
           <p className="text-sm text-[#6B5362] mt-1">
-            Track pending requests, upcoming engagements, and live mutual check-in consent.
+            Track pending requests, upcoming engagements, and mutual check-in consent in Nairobi.
           </p>
         </div>
         <button
@@ -136,8 +136,8 @@ export function ClientBookings() {
           </p>
           <p className="text-sm text-[#6B5362] max-w-sm mx-auto">
             {tab === 'pending'
-              ? 'Submitted booking requests awaiting provider confirmation appear here.'
-              : 'Explore verified Miami companions to schedule your next evening.'}
+              ? 'Submitted booking requests awaiting companion confirmation appear here.'
+              : 'Explore verified Nairobi companions to schedule your next evening.'}
           </p>
           <button
             type="button"
@@ -203,15 +203,15 @@ export function ClientBookings() {
 
                   <div className="sm:text-right shrink-0">
                     <p className="text-lg font-semibold text-[#25131F] tabular-nums">
-                      {formatCurrency(bk.totalAmount)}
+                      {formatCurrency(bk.totalAmountKes, currency)}
                     </p>
-                    <p className="text-[11px] text-[#6B5362]">Simulated total</p>
+                    <p className="text-[11px] text-[#6B5362]">Total ({currency})</p>
                   </div>
                 </div>
 
                 {bk.rejectionReason && (
                   <p className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3.5 py-2.5">
-                    <strong>Provider note:</strong> {bk.rejectionReason}
+                    <strong>Companion note:</strong> {bk.rejectionReason}
                   </p>
                 )}
 
@@ -221,7 +221,6 @@ export function ClientBookings() {
                   </p>
                 )}
 
-                {/* Mutual consent live arrival sharing indicator for confirmed / active bookings */}
                 {['confirmed', 'in_progress'].includes(bk.status) && (
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#FFF8FB] border border-[#EFE0E7] rounded-xl px-4 py-3 text-xs">
                     <div className="flex items-start gap-2.5">
@@ -241,7 +240,7 @@ export function ClientBookings() {
                     </div>
                     <button
                       type="button"
-                      onClick={() => toggleLocationConsent(bk.id, 'client')}
+                      onClick={() => void toggleLocationConsent(bk.id, 'client')}
                       className={`h-8 px-3 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap self-start sm:self-auto ${
                         bk.locationSharing.clientConsent
                           ? 'bg-[#25131F] text-white'
@@ -264,21 +263,12 @@ export function ClientBookings() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => startOrOpenConversation(bk.providerId)}
+                      onClick={() => void startOrOpenConversation(bk.providerId)}
                       className="h-9 px-3.5 rounded-xl border border-[#EFE0E7] text-xs font-medium text-[#25131F] hover:bg-[#FFF8FB] inline-flex items-center gap-1.5"
                     >
                       <MessageCircle className="w-3.5 h-3.5 text-[#D91F55]" />
                       Message
                     </button>
-                    {bk.status === 'pending' && (
-                      <button
-                        type="button"
-                        onClick={() => switchRole('provider', bk.providerId)}
-                        className="h-9 px-3.5 rounded-xl bg-[#FCE7EF] text-[#D91F55] text-xs font-semibold hover:bg-[#f9d4e3]"
-                      >
-                        Demo: Review as {bk.providerName.split(' ')[0]}
-                      </button>
-                    )}
                     {bk.status === 'completed' && !bk.reviewSubmitted && (
                       <button
                         type="button"
@@ -361,7 +351,7 @@ export function ClientBookings() {
                   <span className="font-medium text-[#25131F] text-right">{detailBooking.serviceTitle}</span>
                 </div>
                 <div className="flex justify-between gap-4">
-                  <span className="text-[#6B5362]">Date &amp; time</span>
+                  <span className="text-[#6B5362]">Date &amp; time (EAT)</span>
                   <span className="font-medium text-[#25131F] tabular-nums">
                     {formatDate(detailBooking.date)} · {formatTime12h(detailBooking.time)}
                   </span>
@@ -389,17 +379,17 @@ export function ClientBookings() {
               <div className="border-t border-[#EFE0E7] pt-3 space-y-1.5 text-sm">
                 <div className="flex justify-between text-[#6B5362]">
                   <span>
-                    {formatCurrency(detailBooking.hourlyRate)} × {detailBooking.durationHours} hrs
+                    {formatCurrency(detailBooking.hourlyRateKes, currency)} × {detailBooking.durationHours} hrs
                   </span>
-                  <span className="tabular-nums">{formatCurrency(detailBooking.subtotal)}</span>
+                  <span className="tabular-nums">{formatCurrency(detailBooking.subtotalKes, currency)}</span>
                 </div>
                 <div className="flex justify-between text-[#6B5362]">
-                  <span>Service fee (simulated)</span>
-                  <span className="tabular-nums">{formatCurrency(detailBooking.platformFee)}</span>
+                  <span>Service fee</span>
+                  <span className="tabular-nums">{formatCurrency(detailBooking.platformFeeKes, currency)}</span>
                 </div>
                 <div className="flex justify-between font-semibold text-[#25131F] text-base pt-1">
-                  <span>Total (simulated)</span>
-                  <span className="tabular-nums">{formatCurrency(detailBooking.totalAmount)}</span>
+                  <span>Total ({currency})</span>
+                  <span className="tabular-nums">{formatCurrency(detailBooking.totalAmountKes, currency)}</span>
                 </div>
               </div>
             </div>
@@ -416,7 +406,7 @@ export function ClientBookings() {
           >
             <h3 className="text-base font-semibold text-[#25131F]">Cancel booking request</h3>
             <p className="text-xs text-[#6B5362] leading-relaxed">
-              The companion will be notified immediately. Cancellations made more than 24 hours ahead release the simulated hold in full.
+              The companion will be notified immediately. Cancellations made more than 24 hours ahead carry no cancellation hold.
             </p>
             <textarea
               rows={3}

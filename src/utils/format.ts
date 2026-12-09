@@ -1,11 +1,44 @@
-import { BookingStatus, ProviderProfile } from '../types';
+import { BookingStatus, CurrencyCode, ProviderProfile } from '../types';
 
-export function formatCurrency(amount: number): string {
-  return new Intl.NumberFormat('en-US', {
-    style: 'currency',
-    currency: 'USD',
-    maximumFractionDigits: 0,
-  }).format(amount);
+export const KES_PER_USD = 129;
+
+export function formatCurrency(kesAmount: number, currency: CurrencyCode = 'KES'): string {
+  const safeAmount = Number.isFinite(kesAmount) ? kesAmount : 0;
+  if (currency === 'USD') {
+    const usd = Math.round(safeAmount / KES_PER_USD);
+    return new Intl.NumberFormat('en-US', {
+      style: 'currency',
+      currency: 'USD',
+      maximumFractionDigits: 0,
+    }).format(usd);
+  }
+  return `KSh ${Math.round(safeAmount).toLocaleString('en-US')}`;
+}
+
+export function formatCurrencyDual(kesAmount: number, primary: CurrencyCode = 'KES'): string {
+  const main = formatCurrency(kesAmount, primary);
+  const alt = formatCurrency(kesAmount, primary === 'KES' ? 'USD' : 'KES');
+  return `${main} (${alt})`;
+}
+
+export function calculateDistanceKm(
+  lat1: number,
+  lng1: number,
+  lat2: number,
+  lng2: number
+): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const R = 6371;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) *
+      Math.cos(toRad(lat2)) *
+      Math.sin(dLng / 2) *
+      Math.sin(dLng / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return Math.max(0.3, Number((R * c).toFixed(1)));
 }
 
 export function formatDate(isoDate: string): string {
@@ -36,6 +69,15 @@ export function formatTime12h(time24: string): string {
   const suffix = h >= 12 ? 'PM' : 'AM';
   const hour12 = h % 12 === 0 ? 12 : h % 12;
   return `${hour12}:${mStr} ${suffix}`;
+}
+
+export function formatMessageClock(isoString: string): string {
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleTimeString('en-US', {
+    hour: 'numeric',
+    minute: '2-digit',
+  });
 }
 
 export function formatRelativeTime(isoString: string): string {
@@ -98,13 +140,13 @@ export const BOOKING_STATUS_META: Record<
     label: 'Pending review',
     textClass: 'text-amber-700',
     subtleBg: 'bg-amber-50',
-    description: 'Awaiting provider confirmation.',
+    description: 'Awaiting companion confirmation.',
   },
   accepted: {
     label: 'Accepted',
     textClass: 'text-[#D91F55]',
     subtleBg: 'bg-[#FCE7EF]',
-    description: 'Provider accepted your request.',
+    description: 'Companion accepted your request.',
   },
   confirmed: {
     label: 'Confirmed',
@@ -128,7 +170,7 @@ export const BOOKING_STATUS_META: Record<
     label: 'Declined',
     textClass: 'text-rose-700',
     subtleBg: 'bg-rose-50',
-    description: 'Provider was unable to accommodate this request.',
+    description: 'Companion was unable to accommodate this request.',
   },
   cancelled: {
     label: 'Cancelled',
@@ -162,7 +204,11 @@ export function getUpcomingDates(daysCount = 14): Array<{
   return result;
 }
 
-export async function compressImageToDataUrl(file: File, maxWidth = 900, quality = 0.82): Promise<string> {
+export async function compressImageToDataUrl(
+  file: File,
+  maxWidth = 640,
+  quality = 0.72
+): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('Could not read file'));
@@ -183,7 +229,11 @@ export async function compressImageToDataUrl(file: File, maxWidth = 900, quality
           return;
         }
         ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        resolve(canvas.toDataURL('image/jpeg', quality));
+        let dataUrl = canvas.toDataURL('image/jpeg', quality);
+        if (dataUrl.length > 180000) {
+          dataUrl = canvas.toDataURL('image/jpeg', 0.55);
+        }
+        resolve(dataUrl);
       };
       img.src = reader.result as string;
     };

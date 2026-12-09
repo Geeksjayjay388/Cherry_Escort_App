@@ -21,8 +21,11 @@ type ManageTab = 'pending' | 'upcoming' | 'active' | 'completed' | 'cancelled';
 
 export function ProviderBookings() {
   const {
-    state,
+    firebaseUser,
     activeProvider,
+    bookings,
+    conversations,
+    currency,
     acceptBookingRequest,
     rejectBookingRequest,
     updateBookingStatus,
@@ -33,10 +36,14 @@ export function ProviderBookings() {
   } = useCherry();
 
   const [tab, setTab] = useState<ManageTab>('upcoming');
+  const uid = firebaseUser?.uid ?? '';
 
   const myBookings = useMemo(
-    () => state.bookings.filter((b) => b.providerId === activeProvider.id),
-    [state.bookings, activeProvider.id]
+    () =>
+      bookings.filter(
+        (b) => b.providerOwnerUid === uid || (activeProvider ? b.providerId === activeProvider.id : false)
+      ),
+    [bookings, uid, activeProvider]
   );
 
   const grouped = useMemo(
@@ -53,8 +60,10 @@ export function ProviderBookings() {
   const activeList = grouped[tab];
 
   const openChat = (clientId: string) => {
-    const conv = state.conversations.find(
-      (c) => c.clientId === clientId && c.providerId === activeProvider.id
+    const conv = conversations.find(
+      (c) =>
+        c.clientId === clientId &&
+        (c.providerOwnerUid === uid || (activeProvider ? c.providerId === activeProvider.id : false))
     );
     navigateProvider('messages', { conversationId: conv?.id });
   };
@@ -66,7 +75,7 @@ export function ProviderBookings() {
           Booking management
         </h1>
         <p className="text-sm text-[#6B5362] mt-1">
-          Update engagement statuses in real time for {activeProvider.displayName}.
+          Update engagement statuses in real time for {activeProvider?.displayName || 'your profile'}.
         </p>
       </div>
 
@@ -148,9 +157,9 @@ export function ProviderBookings() {
                   </div>
                   <div className="sm:text-right shrink-0">
                     <p className="font-mono text-lg font-semibold text-[#25131F] tabular-nums">
-                      {formatCurrency(bk.providerPayout)}
+                      {formatCurrency(bk.providerPayoutKes, currency)}
                     </p>
-                    <p className="text-[11px] text-[#6B5362]">Simulated net payout</p>
+                    <p className="text-[11px] text-[#6B5362]">Net payout ({currency})</p>
                   </div>
                 </div>
 
@@ -166,7 +175,7 @@ export function ProviderBookings() {
                       <div>
                         <p className="font-semibold text-[#25131F]">
                           {bothLocation
-                            ? 'Live arrival pin sharing active (mutual consent)'
+                            ? 'Live arrival sharing active (mutual consent)'
                             : 'Consent-based arrival location sharing'}
                         </p>
                         <p className="text-[#6B5362]">
@@ -178,7 +187,7 @@ export function ProviderBookings() {
                     </div>
                     <button
                       type="button"
-                      onClick={() => toggleLocationConsent(bk.id, 'provider')}
+                      onClick={() => void toggleLocationConsent(bk.id, 'provider')}
                       className={`h-8 px-3 rounded-lg text-xs font-semibold whitespace-nowrap self-start sm:self-auto ${
                         bk.locationSharing.providerConsent
                           ? 'bg-[#25131F] text-white'
@@ -196,14 +205,14 @@ export function ProviderBookings() {
                       <>
                         <button
                           type="button"
-                          onClick={() => acceptBookingRequest(bk.id)}
+                          onClick={() => void acceptBookingRequest(bk.id)}
                           className="h-9 px-4 rounded-xl bg-[#F42E85] text-white text-xs font-semibold hover:bg-[#D91F55]"
                         >
                           Accept &amp; confirm
                         </button>
                         <button
                           type="button"
-                          onClick={() => rejectBookingRequest(bk.id)}
+                          onClick={() => void rejectBookingRequest(bk.id)}
                           className="h-9 px-3.5 rounded-xl border border-[#EFE0E7] text-xs font-semibold text-[#D91F55] hover:bg-rose-50"
                         >
                           Decline
@@ -213,7 +222,7 @@ export function ProviderBookings() {
                     {bk.status === 'accepted' && (
                       <button
                         type="button"
-                        onClick={() => updateBookingStatus(bk.id, 'confirmed')}
+                        onClick={() => void updateBookingStatus(bk.id, 'confirmed')}
                         className="h-9 px-4 rounded-xl bg-[#F42E85] text-white text-xs font-semibold hover:bg-[#D91F55]"
                       >
                         Mark confirmed
@@ -222,7 +231,7 @@ export function ProviderBookings() {
                     {bk.status === 'confirmed' && (
                       <button
                         type="button"
-                        onClick={() => updateBookingStatus(bk.id, 'in_progress')}
+                        onClick={() => void updateBookingStatus(bk.id, 'in_progress')}
                         className="h-9 px-4 rounded-xl bg-[#F42E85] text-white text-xs font-semibold hover:bg-[#D91F55] inline-flex items-center gap-1.5"
                       >
                         <Play className="w-3.5 h-3.5" />
@@ -232,7 +241,7 @@ export function ProviderBookings() {
                     {bk.status === 'in_progress' && (
                       <button
                         type="button"
-                        onClick={() => updateBookingStatus(bk.id, 'completed')}
+                        onClick={() => void updateBookingStatus(bk.id, 'completed')}
                         className="h-9 px-4 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 inline-flex items-center gap-1.5"
                       >
                         <CheckCircle2 className="w-3.5 h-3.5" />
@@ -254,7 +263,7 @@ export function ProviderBookings() {
                       <button
                         type="button"
                         onClick={() =>
-                          cancelBooking(bk.id, 'Cancelled by service provider.', 'provider')
+                          void cancelBooking(bk.id, 'Cancelled by companion.', 'provider')
                         }
                         className="h-9 px-3 rounded-xl text-xs font-medium text-[#D91F55] hover:bg-rose-50"
                       >

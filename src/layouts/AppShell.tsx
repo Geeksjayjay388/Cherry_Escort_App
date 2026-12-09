@@ -1,10 +1,9 @@
 import React from 'react';
 import {
-  ArrowLeftRight,
   Bell,
   CalendarCheck,
+  Coins,
   Compass,
-  DollarSign,
   Home,
   Inbox,
   LayoutDashboard,
@@ -12,6 +11,7 @@ import {
   MessageCircle,
   Shield,
   ShieldAlert,
+  ShieldCheck,
   User,
   UserCheck,
   Users,
@@ -28,9 +28,13 @@ interface AppShellProps {
 
 export function AppShell({ children }: AppShellProps) {
   const {
-    state,
-    activeClient,
+    activeRole,
+    isSystemAdmin,
+    setAdminMode,
+    userAccount,
     activeProvider,
+    currency,
+    toggleCurrency,
     clientRoute,
     providerRoute,
     adminRoute,
@@ -45,11 +49,10 @@ export function AppShell({ children }: AppShellProps) {
     pendingAdminVerificationsCount,
     openAdminReportsCount,
     setEmergencyModalOpen,
-    setRoleSwitcherOpen,
     logout,
   } = useCherry();
 
-  const role = state.activeRole;
+  const role = activeRole;
 
   const clientNav: Array<{ id: ClientRoute; label: string; icon: React.ElementType; badge?: number }> = [
     { id: 'home', label: 'Home', icon: Home },
@@ -63,13 +66,13 @@ export function AppShell({ children }: AppShellProps) {
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { id: 'requests', label: 'Requests', icon: Inbox, badge: pendingProviderRequestsCount },
     { id: 'bookings', label: 'Bookings', icon: CalendarCheck },
-    { id: 'earnings', label: 'Earnings', icon: DollarSign },
+    { id: 'earnings', label: 'Earnings', icon: Coins },
     { id: 'profile', label: 'Profile', icon: User },
   ];
 
   const adminNav: Array<{ id: AdminRoute; label: string; icon: React.ElementType; badge?: number }> = [
     { id: 'overview', label: 'Overview', icon: LayoutDashboard },
-    { id: 'providers', label: 'Providers', icon: UserCheck, badge: pendingAdminVerificationsCount },
+    { id: 'providers', label: 'Companions', icon: UserCheck, badge: pendingAdminVerificationsCount },
     { id: 'users', label: 'Clients', icon: Users },
     { id: 'bookings', label: 'Bookings', icon: CalendarCheck },
     { id: 'reports', label: 'Reports', icon: ShieldAlert, badge: openAdminReportsCount },
@@ -78,8 +81,8 @@ export function AppShell({ children }: AppShellProps) {
   const pageTitle = (() => {
     if (role === 'client') {
       const map: Record<ClientRoute, string> = {
-        home: 'Home',
-        explore: 'Discover',
+        home: 'Nairobi home',
+        explore: 'Discover nearby',
         'provider-detail': 'Companion profile',
         bookings: 'My bookings',
         messages: 'Messages',
@@ -90,10 +93,10 @@ export function AppShell({ children }: AppShellProps) {
     }
     if (role === 'provider') {
       const map: Record<ProviderRoute, string> = {
-        dashboard: 'Provider dashboard',
+        dashboard: 'Companion dashboard',
         requests: 'Incoming requests',
         bookings: 'Booking management',
-        earnings: 'Earnings (simulated)',
+        earnings: 'Earnings overview',
         profile: 'Profile & gallery',
         messages: 'Messages',
         notifications: 'Notifications',
@@ -102,8 +105,8 @@ export function AppShell({ children }: AppShellProps) {
     }
     const map: Record<AdminRoute, string> = {
       overview: 'Platform overview',
-      providers: 'Provider verification',
-      users: 'Client directory',
+      providers: 'Companion verification',
+      users: 'Member directory',
       bookings: 'All bookings',
       reports: 'Reports & disputes',
     };
@@ -114,6 +117,20 @@ export function AppShell({ children }: AppShellProps) {
     role === 'client' ? unreadClientNotifications : role === 'provider' ? unreadProviderNotifications : 0;
 
   const isAdmin = role === 'admin';
+  const displayName =
+    role === 'provider'
+      ? activeProvider?.displayName || userAccount?.displayName || 'Companion'
+      : role === 'client'
+      ? userAccount?.displayName || 'Member'
+      : 'Trust & Safety Admin';
+  const subtitle =
+    role === 'client'
+      ? userAccount?.neighborhood || 'Nairobi'
+      : role === 'provider'
+      ? activeProvider?.isOnline
+        ? 'Online · Nairobi'
+        : 'Offline'
+      : 'Executive console';
 
   return (
     <div className="min-h-screen bg-[#FFF8FB] text-[#25131F] flex">
@@ -137,39 +154,17 @@ export function AppShell({ children }: AppShellProps) {
           >
             <CherryLogo size="md" variant={isAdmin ? 'light' : 'dark'} />
           </button>
-        </div>
-
-        {/* Role indicator & instant switch trigger */}
-        <div className="px-4 pt-4 pb-2">
-          <button
-            type="button"
-            onClick={() => setRoleSwitcherOpen(true)}
-            className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-left border transition-colors ${
-              isAdmin
-                ? 'bg-white/6 border-white/12 hover:bg-white/10 text-white'
-                : 'bg-[#FFF8FB] border-[#EFE0E7] hover:border-[#FF8DB7] text-[#25131F]'
+          <span
+            className={`text-[11px] font-medium px-2 py-0.5 rounded-md ${
+              isAdmin ? 'bg-white/10 text-[#FF8DB7]' : 'bg-[#FCE7EF]/80 text-[#D91F55]'
             }`}
           >
-            <div className="min-w-0">
-              <p className={`text-[11px] ${isAdmin ? 'text-[#FF8DB7]' : 'text-[#6B5362]'}`}>
-                Active view
-              </p>
-              <p className="text-xs font-semibold truncate">
-                {role === 'client'
-                  ? 'Client marketplace'
-                  : role === 'provider'
-                  ? `Provider · ${activeProvider.displayName}`
-                  : 'Admin console'}
-              </p>
-            </div>
-            <ArrowLeftRight
-              className={`w-4 h-4 shrink-0 ${isAdmin ? 'text-[#FF8DB7]' : 'text-[#F42E85]'}`}
-            />
-          </button>
+            Nairobi
+          </span>
         </div>
 
         {/* Primary sidebar navigation */}
-        <nav className="flex-1 px-3 py-3 space-y-1 overflow-y-auto" aria-label="Sidebar navigation">
+        <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto" aria-label="Sidebar navigation">
           {role === 'client' && (
             <>
               {clientNav.map((item) => {
@@ -210,7 +205,9 @@ export function AppShell({ children }: AppShellProps) {
                 }`}
               >
                 <span className="flex items-center gap-3">
-                  <Bell className={`w-4.5 h-4.5 ${clientRoute === 'notifications' ? 'text-[#F42E85]' : ''}`} />
+                  <Bell
+                    className={`w-4.5 h-4.5 ${clientRoute === 'notifications' ? 'text-[#F42E85]' : ''}`}
+                  />
                   <span>Notifications</span>
                 </span>
                 {unreadClientNotifications > 0 && (
@@ -261,7 +258,9 @@ export function AppShell({ children }: AppShellProps) {
                   }`}
                 >
                   <span className="flex items-center gap-3">
-                    <MessageCircle className={`w-4.5 h-4.5 ${providerRoute === 'messages' ? 'text-[#F42E85]' : ''}`} />
+                    <MessageCircle
+                      className={`w-4.5 h-4.5 ${providerRoute === 'messages' ? 'text-[#F42E85]' : ''}`}
+                    />
                     <span>Messages</span>
                   </span>
                   {unreadProviderMessages > 0 && (
@@ -280,7 +279,9 @@ export function AppShell({ children }: AppShellProps) {
                   }`}
                 >
                   <span className="flex items-center gap-3">
-                    <Bell className={`w-4.5 h-4.5 ${providerRoute === 'notifications' ? 'text-[#F42E85]' : ''}`} />
+                    <Bell
+                      className={`w-4.5 h-4.5 ${providerRoute === 'notifications' ? 'text-[#F42E85]' : ''}`}
+                    />
                     <span>Notifications</span>
                   </span>
                   {unreadProviderNotifications > 0 && (
@@ -326,12 +327,27 @@ export function AppShell({ children }: AppShellProps) {
             })}
         </nav>
 
-        {/* Bottom safety + account section */}
+        {/* Bottom currency, safety & account section */}
         <div
           className={`p-3 border-t space-y-2 ${
             isAdmin ? 'border-white/10' : 'border-[#EFE0E7]'
           }`}
         >
+          <button
+            type="button"
+            onClick={toggleCurrency}
+            className={`w-full flex items-center justify-between gap-2 px-3.5 h-10 rounded-xl text-xs font-medium border transition-colors ${
+              isAdmin
+                ? 'bg-white/6 border-white/12 text-white hover:bg-white/10'
+                : 'bg-[#FFF8FB] border-[#EFE0E7] text-[#25131F] hover:border-[#F42E85]'
+            }`}
+          >
+            <span>Display currency</span>
+            <span className="font-semibold text-[#F42E85]">
+              {currency === 'KES' ? 'KES (KSh)' : 'USD ($)'}
+            </span>
+          </button>
+
           {!isAdmin && (
             <button
               type="button"
@@ -343,55 +359,54 @@ export function AppShell({ children }: AppShellProps) {
             </button>
           )}
 
+          {isSystemAdmin && (
+            <button
+              type="button"
+              onClick={() => setAdminMode(!isAdmin)}
+              className={`w-full flex items-center gap-2.5 px-3.5 h-10 rounded-xl text-xs font-medium border transition-colors ${
+                isAdmin
+                  ? 'bg-white text-[#25131F] border-white hover:bg-white/90'
+                  : 'bg-[#25131F] text-white border-[#25131F] hover:bg-[#3a1f31]'
+              }`}
+            >
+              <ShieldCheck className="w-4 h-4 shrink-0" />
+              <span>{isAdmin ? 'Exit admin console' : 'Admin console'}</span>
+            </button>
+          )}
+
           <div className="flex items-center justify-between gap-2 px-2 py-1.5">
             <div className="flex items-center gap-2.5 min-w-0">
-              {role === 'provider' ? (
+              {role === 'provider' && activeProvider ? (
                 <SafeImage
                   src={getPrimaryPhoto(activeProvider)}
-                  alt={activeProvider.displayName}
-                  fallbackName={activeProvider.displayName}
+                  alt={displayName}
+                  fallbackName={displayName}
                   className="w-8 h-8 rounded-full shrink-0"
                 />
-              ) : role === 'client' ? (
-                activeClient.avatarUrl ? (
-                  <SafeImage
-                    src={activeClient.avatarUrl}
-                    alt={activeClient.displayName}
-                    fallbackName={activeClient.displayName}
-                    className="w-8 h-8 rounded-full shrink-0"
-                  />
-                ) : (
-                  <div className="w-8 h-8 rounded-full bg-[#25131F] text-white text-xs font-semibold flex items-center justify-center shrink-0">
-                    {activeClient.initials}
-                  </div>
-                )
+              ) : role === 'client' && userAccount?.avatarUrl ? (
+                <SafeImage
+                  src={userAccount.avatarUrl}
+                  alt={displayName}
+                  fallbackName={displayName}
+                  className="w-8 h-8 rounded-full shrink-0"
+                />
               ) : (
-                <div className="w-8 h-8 rounded-full bg-[#F42E85] text-white text-xs font-semibold flex items-center justify-center shrink-0">
-                  AD
+                <div className="w-8 h-8 rounded-full bg-[#25131F] text-white text-xs font-semibold flex items-center justify-center shrink-0">
+                  {isAdmin ? 'AD' : userAccount?.initials || 'CH'}
                 </div>
               )}
               <div className="min-w-0">
                 <p className={`text-xs font-semibold truncate ${isAdmin ? 'text-white' : 'text-[#25131F]'}`}>
-                  {role === 'client'
-                    ? activeClient.displayName
-                    : role === 'provider'
-                    ? activeProvider.displayName
-                    : 'Trust & Safety Admin'}
+                  {displayName}
                 </p>
                 <p className={`text-[11px] truncate ${isAdmin ? 'text-white/60' : 'text-[#6B5362]'}`}>
-                  {role === 'client'
-                    ? activeClient.neighborhood
-                    : role === 'provider'
-                    ? activeProvider.isOnline
-                      ? 'Online'
-                      : 'Offline'
-                    : 'Executive console'}
+                  {subtitle}
                 </p>
               </div>
             </div>
             <button
               type="button"
-              onClick={logout}
+              onClick={() => void logout()}
               className={`p-2 rounded-lg transition-colors ${
                 isAdmin
                   ? 'text-white/65 hover:text-white hover:bg-white/10'
@@ -430,6 +445,18 @@ export function AppShell({ children }: AppShellProps) {
 
           {/* Right actions */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {/* KES / USD toggle */}
+            <button
+              type="button"
+              onClick={toggleCurrency}
+              className="h-9 px-3 rounded-xl border border-[#EFE0E7] bg-[#FFF8FB] hover:border-[#F42E85] text-xs font-semibold text-[#25131F] inline-flex items-center gap-1 transition-colors whitespace-nowrap shrink-0"
+              aria-label="Toggle currency between KES and USD"
+            >
+              <span className={currency === 'KES' ? 'text-[#F42E85]' : 'text-[#6B5362]'}>KES</span>
+              <span className="text-[#EFE0E7]">/</span>
+              <span className={currency === 'USD' ? 'text-[#F42E85]' : 'text-[#6B5362]'}>USD</span>
+            </button>
+
             {role === 'provider' && (
               <button
                 type="button"
@@ -476,22 +503,11 @@ export function AppShell({ children }: AppShellProps) {
                 )}
               </button>
             )}
-
-            <button
-              type="button"
-              onClick={() => setRoleSwitcherOpen(true)}
-              className="h-9 lg:h-10 px-3 lg:px-4 rounded-xl border border-[#EFE0E7] bg-[#FFF8FB] hover:border-[#F42E85] text-xs font-semibold text-[#25131F] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
-            >
-              <ArrowLeftRight className="w-3.5 h-3.5 text-[#F42E85]" />
-              <span>
-                {role === 'client' ? 'Client' : role === 'provider' ? 'Provider' : 'Admin'}
-              </span>
-            </button>
           </div>
         </header>
 
         {/* Scrollable main content with generous bottom padding on mobile for fixed nav */}
-        <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 lg:py-8 pb-24 lg:pb-12">
+        <main className="flex-1 w-full max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 py-4 sm:py-5 lg:py-8 pb-24 lg:pb-12">
           {children}
         </main>
       </div>

@@ -14,6 +14,7 @@ import { useCherry } from '../hooks/useCherry';
 import { Booking } from '../types';
 import {
   formatCurrency,
+  formatCurrencyDual,
   formatDate,
   formatTime12h,
   getPrimaryPhoto,
@@ -26,29 +27,23 @@ const ARRANGEMENTS: Booking['meetingArrangement'][] = [
   'Public Venue',
   'Private Event / Gala',
   'Hotel Lounge',
-  'Yacht / Excursion',
+  'Safari / Excursion',
 ];
 
-const STEPS = [
-  'Service',
-  'Date',
-  'Time',
-  'Duration',
-  'Review',
-  'Submitted',
-];
+const STEPS = ['Service', 'Date', 'Time', 'Duration', 'Review', 'Submitted'];
 
 export function BookingWizardModal() {
   const {
-    state,
+    providers,
+    currency,
     bookingModalProviderId,
     closeBookingModal,
     submitBookingRequest,
     navigateClient,
-    switchRole,
+    startOrOpenConversation,
   } = useCherry();
 
-  const provider = state.providers.find((p) => p.id === bookingModalProviderId) ?? null;
+  const provider = providers.find((p) => p.id === bookingModalProviderId) ?? null;
 
   const upcomingDates = useMemo(() => getUpcomingDates(14), []);
 
@@ -61,6 +56,7 @@ export function BookingWizardModal() {
   const [venueNotes, setVenueNotes] = useState('');
   const [clientNotes, setClientNotes] = useState('');
   const [policyAccepted, setPolicyAccepted] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
   const [createdBooking, setCreatedBooking] = useState<Booking | null>(null);
 
   if (!provider) return null;
@@ -69,11 +65,11 @@ export function BookingWizardModal() {
     provider.services.find((s) => s.id === selectedServiceId) ?? provider.services[0];
 
   const effectiveDuration = Math.max(durationHours, activeService?.minHours ?? 2);
-  const subtotal = (activeService?.hourlyRate ?? provider.startingPrice) * effectiveDuration;
-  const platformFee = Math.round(subtotal * 0.12);
-  const totalAmount = subtotal + platformFee;
+  const hourlyRateKes = activeService?.hourlyRateKes ?? provider.startingPriceKes;
+  const subtotalKes = hourlyRateKes * effectiveDuration;
+  const platformFeeKes = Math.round(subtotalKes * 0.12);
+  const totalAmountKes = subtotalKes + platformFeeKes;
 
-  // Match available time slots for selected day of week
   const selectedDayShort =
     upcomingDates.find((d) => d.iso === selectedDate)?.dayShort ?? 'Fri';
   const dayAvail = provider.availability.find((a) => a.day === selectedDayShort);
@@ -91,21 +87,26 @@ export function BookingWizardModal() {
     closeBookingModal();
   };
 
-  const handleSubmit = () => {
-    if (!activeService || !policyAccepted) return;
-    const booking = submitBookingRequest({
-      providerId: provider.id,
-      serviceId: activeService.id,
-      date: selectedDate,
-      time: selectedTime,
-      durationHours: effectiveDuration,
-      meetingArrangement: arrangement,
-      venueNotes,
-      clientNotes,
-    });
-    if (booking) {
-      setCreatedBooking(booking);
-      setStep(5);
+  const handleSubmit = async () => {
+    if (!activeService || !policyAccepted || submitting) return;
+    setSubmitting(true);
+    try {
+      const booking = await submitBookingRequest({
+        providerId: provider.id,
+        serviceId: activeService.id,
+        date: selectedDate,
+        time: selectedTime,
+        durationHours: effectiveDuration,
+        meetingArrangement: arrangement,
+        venueNotes,
+        clientNotes,
+      });
+      if (booking) {
+        setCreatedBooking(booking);
+        setStep(5);
+      }
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -117,7 +118,6 @@ export function BookingWizardModal() {
         aria-modal="true"
         aria-labelledby="booking-wizard-title"
       >
-        {/* Header */}
         <div className="px-6 py-4 border-b border-[#EFE0E7] flex items-center justify-between gap-4 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <SafeImage
@@ -151,7 +151,6 @@ export function BookingWizardModal() {
           </button>
         </div>
 
-        {/* Thin progress bar */}
         <div className="h-1 bg-[#FCE7EF] w-full shrink-0">
           <div
             className="h-full bg-[#F42E85] transition-all duration-300"
@@ -159,9 +158,7 @@ export function BookingWizardModal() {
           />
         </div>
 
-        {/* Step Content */}
         <div className="p-6 overflow-y-auto flex-1 space-y-5">
-          {/* Step 1: Choose service */}
           {step === 0 && (
             <div className="space-y-4">
               <div>
@@ -169,7 +166,7 @@ export function BookingWizardModal() {
                   Choose a service
                 </h4>
                 <p className="text-sm text-[#6B5362] mt-1">
-                  All offerings reflect platonic social companionship and event hosting.
+                  All offerings reflect platonic social companionship and event hosting in Nairobi.
                 </p>
               </div>
               <div className="space-y-3">
@@ -197,7 +194,7 @@ export function BookingWizardModal() {
                           </p>
                         </div>
                         <p className="text-sm font-semibold text-[#25131F] tabular-nums whitespace-nowrap">
-                          {formatCurrency(srv.hourlyRate)}/hr
+                          {formatCurrency(srv.hourlyRateKes, currency)}/hr
                         </p>
                       </div>
                       <p className="text-xs text-[#6B5362] mt-2 leading-relaxed">
@@ -210,7 +207,6 @@ export function BookingWizardModal() {
             </div>
           )}
 
-          {/* Step 2: Select date */}
           {step === 1 && (
             <div className="space-y-4">
               <div>
@@ -252,7 +248,6 @@ export function BookingWizardModal() {
             </div>
           )}
 
-          {/* Step 3: Select time */}
           {step === 2 && (
             <div className="space-y-4">
               <div>
@@ -260,7 +255,7 @@ export function BookingWizardModal() {
                   Choose start time
                 </h4>
                 <p className="text-sm text-[#6B5362] mt-1">
-                  {formatDate(selectedDate)} · Miami Eastern Time (ET)
+                  {formatDate(selectedDate)} · Nairobi East Africa Time (EAT)
                 </p>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
@@ -297,7 +292,6 @@ export function BookingWizardModal() {
             </div>
           )}
 
-          {/* Step 4: Duration & Meeting Arrangement */}
           {step === 3 && (
             <div className="space-y-5">
               <div>
@@ -305,7 +299,7 @@ export function BookingWizardModal() {
                   Duration &amp; arrangement
                 </h4>
                 <p className="text-sm text-[#6B5362] mt-1">
-                  Select engagement length and proposed public hospitality venue.
+                  Select engagement length and proposed public hospitality venue in Nairobi.
                 </p>
               </div>
 
@@ -362,13 +356,13 @@ export function BookingWizardModal() {
 
               <div>
                 <label className="block text-sm font-medium text-[#25131F] mb-1.5">
-                  Proposed venue or neighborhood notes
+                  Proposed Nairobi venue or neighborhood notes
                 </label>
                 <input
                   type="text"
                   value={venueNotes}
                   onChange={(e) => setVenueNotes(e.target.value)}
-                  placeholder={`e.g. Terrace restaurant in ${provider.neighborhood}`}
+                  placeholder={`e.g. Rooftop terrace restaurant in ${provider.neighborhood}`}
                   className="w-full h-11 px-4 rounded-xl border border-[#EFE0E7] text-sm focus:border-[#F42E85] focus:outline-none"
                 />
               </div>
@@ -388,7 +382,6 @@ export function BookingWizardModal() {
             </div>
           )}
 
-          {/* Step 5: Review */}
           {step === 4 && (
             <div className="space-y-5">
               <div>
@@ -396,7 +389,7 @@ export function BookingWizardModal() {
                   Review booking request
                 </h4>
                 <p className="text-sm text-[#6B5362] mt-1">
-                  No real payment is charged. All amounts represent simulated prototype figures.
+                  Rates shown in {currency} ({formatCurrencyDual(totalAmountKes, currency)}).
                 </p>
               </div>
 
@@ -442,18 +435,17 @@ export function BookingWizardModal() {
                 <div className="border-t border-[#EFE0E7] pt-3 mt-3 space-y-2">
                   <div className="flex justify-between text-[#6B5362]">
                     <span>
-                      {formatCurrency(activeService?.hourlyRate ?? provider.startingPrice)} ×{' '}
-                      {effectiveDuration} hrs
+                      {formatCurrency(hourlyRateKes, currency)} × {effectiveDuration} hrs
                     </span>
-                    <span className="tabular-nums">{formatCurrency(subtotal)}</span>
+                    <span className="tabular-nums">{formatCurrency(subtotalKes, currency)}</span>
                   </div>
                   <div className="flex justify-between text-[#6B5362]">
-                    <span>Concierge service fee (12% simulated)</span>
-                    <span className="tabular-nums">{formatCurrency(platformFee)}</span>
+                    <span>Concierge service fee (12%)</span>
+                    <span className="tabular-nums">{formatCurrency(platformFeeKes, currency)}</span>
                   </div>
                   <div className="flex justify-between text-base font-semibold text-[#25131F] pt-1">
-                    <span>Estimated total (simulated)</span>
-                    <span className="tabular-nums">{formatCurrency(totalAmount)}</span>
+                    <span>Estimated total</span>
+                    <span className="tabular-nums">{formatCurrency(totalAmountKes, currency)}</span>
                   </div>
                 </div>
               </div>
@@ -483,7 +475,6 @@ export function BookingWizardModal() {
             </div>
           )}
 
-          {/* Step 6: Submitted confirmation */}
           {step === 5 && createdBooking && (
             <div className="py-6 text-center space-y-5 max-w-md mx-auto">
               <div className="w-14 h-14 rounded-full bg-[#FCE7EF] text-[#D91F55] flex items-center justify-center mx-auto">
@@ -491,19 +482,14 @@ export function BookingWizardModal() {
               </div>
               <div>
                 <p className="text-xs font-semibold text-amber-700 mb-1">
-                  Status: Pending provider review · {createdBooking.referenceCode}
+                  Status: Pending companion review · {createdBooking.referenceCode}
                 </p>
                 <h4 className="font-display text-3xl font-semibold text-[#25131F]">
                   Request submitted
                 </h4>
                 <p className="text-sm text-[#6B5362] mt-2 leading-relaxed">
-                  Your booking request for <strong className="text-[#25131F]">{createdBooking.serviceTitle}</strong> has been sent to {provider.displayName}. You will receive a notification as soon as she responds.
+                  Your booking request for <strong className="text-[#25131F]">{createdBooking.serviceTitle}</strong> has been sent to {provider.displayName}. You will receive an in-app notification as soon as she responds.
                 </p>
-              </div>
-
-              <div className="rounded-xl bg-[#FFF8FB] border border-[#EFE0E7] p-4 text-xs text-[#6B5362] leading-relaxed">
-                <strong className="text-[#25131F]">Demo tip:</strong> Switch directly into{' '}
-                {provider.displayName}’s Provider portal right now to accept or decline this exact request and watch both screens synchronize.
               </div>
 
               <div className="flex flex-col sm:flex-row gap-3 pt-1">
@@ -522,18 +508,20 @@ export function BookingWizardModal() {
                   onClick={() => {
                     const pid = provider.id;
                     handleResetAndClose();
-                    switchRole('provider', pid);
+                    void startOrOpenConversation(
+                      pid,
+                      `Hi ${provider.displayName.split(' ')[0]}, I just sent booking request ${createdBooking.referenceCode}.`
+                    );
                   }}
                   className="flex-1 h-11 px-4 rounded-xl bg-[#25131F] text-white text-sm font-medium hover:bg-[#3a1f31]"
                 >
-                  Open as {provider.displayName.split(' ')[0]}
+                  Message {provider.displayName.split(' ')[0]}
                 </button>
               </div>
             </div>
           )}
         </div>
 
-        {/* Footer controls (Steps 1–5) */}
         {step < 5 && (
           <div className="px-6 py-4 border-t border-[#EFE0E7] bg-white flex items-center justify-between gap-4 shrink-0">
             <div>
@@ -548,7 +536,10 @@ export function BookingWizardModal() {
                 </button>
               ) : (
                 <div className="text-xs text-[#6B5362] tabular-nums">
-                  From <span className="font-semibold text-[#25131F]">{formatCurrency(subtotal)}</span>
+                  From{' '}
+                  <span className="font-semibold text-[#25131F]">
+                    {formatCurrency(subtotalKes, currency)}
+                  </span>
                 </div>
               )}
             </div>
@@ -565,11 +556,11 @@ export function BookingWizardModal() {
             ) : (
               <button
                 type="button"
-                disabled={!policyAccepted}
+                disabled={!policyAccepted || submitting}
                 onClick={handleSubmit}
                 className="h-11 px-6 rounded-xl bg-[#F42E85] hover:bg-[#D91F55] disabled:opacity-45 text-white text-sm font-semibold transition-colors"
               >
-                Submit booking request
+                {submitting ? 'Submitting...' : 'Submit booking request'}
               </button>
             )}
           </div>

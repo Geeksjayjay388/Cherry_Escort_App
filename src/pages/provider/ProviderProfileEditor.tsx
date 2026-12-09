@@ -9,7 +9,11 @@ import {
   X,
 } from 'lucide-react';
 import { useCherry } from '../../hooks/useCherry';
-import { MIAMI_NEIGHBORHOODS, SERVICE_CATEGORIES } from '../../services/seedData';
+import {
+  NAIROBI_HUB_COORDS,
+  NAIROBI_NEIGHBORHOODS,
+  SERVICE_CATEGORIES,
+} from '../../services/seedData';
 import { SafeImage } from '../../components/SafeImage';
 import { compressImageToDataUrl, formatCurrency, formatTime12h } from '../../utils/format';
 
@@ -21,6 +25,7 @@ const COMMON_SLOTS = ['11:00', '13:00', '15:00', '17:00', '18:30', '19:30', '20:
 export function ProviderProfileEditor() {
   const {
     activeProvider,
+    currency,
     updateProviderProfile,
     addProviderPhoto,
     removeProviderPhoto,
@@ -33,29 +38,29 @@ export function ProviderProfileEditor() {
 
   const [tab, setTab] = useState<EditorTab>('photos');
 
-  // Basic details form synced when activeProvider switches
-  const [displayName, setDisplayName] = useState(activeProvider.displayName);
-  const [age, setAge] = useState(String(activeProvider.age));
-  const [headline, setHeadline] = useState(activeProvider.headline);
-  const [shortBio, setShortBio] = useState(activeProvider.shortBio);
-  const [fullBio, setFullBio] = useState(activeProvider.fullBio);
-  const [neighborhood, setNeighborhood] = useState(activeProvider.neighborhood);
-  const [cancellationPolicy, setCancellationPolicy] = useState(activeProvider.cancellationPolicy);
+  const [displayName, setDisplayName] = useState(activeProvider?.displayName ?? '');
+  const [age, setAge] = useState(String(activeProvider?.age ?? 25));
+  const [headline, setHeadline] = useState(activeProvider?.headline ?? '');
+  const [shortBio, setShortBio] = useState(activeProvider?.shortBio ?? '');
+  const [fullBio, setFullBio] = useState(activeProvider?.fullBio ?? '');
+  const [neighborhood, setNeighborhood] = useState(activeProvider?.neighborhood ?? 'Westlands');
+  const [cancellationPolicy, setCancellationPolicy] = useState(
+    activeProvider?.cancellationPolicy ?? ''
+  );
   const [newLanguage, setNewLanguage] = useState('');
   const [newBoundary, setNewBoundary] = useState('');
 
-  // New photo upload state
   const [uploading, setUploading] = useState(false);
   const [photoCaption, setPhotoCaption] = useState('');
 
-  // New/Edit service form
   const [srvTitle, setSrvTitle] = useState('');
   const [srvCategory, setSrvCategory] = useState<string>(SERVICE_CATEGORIES[0]);
-  const [srvRate, setSrvRate] = useState('450');
+  const [srvRateKes, setSrvRateKes] = useState('15000');
   const [srvMinHours, setSrvMinHours] = useState('2');
   const [srvDesc, setSrvDesc] = useState('');
 
   useEffect(() => {
+    if (!activeProvider) return;
     setDisplayName(activeProvider.displayName);
     setAge(String(activeProvider.age));
     setHeadline(activeProvider.headline);
@@ -65,6 +70,16 @@ export function ProviderProfileEditor() {
     setCancellationPolicy(activeProvider.cancellationPolicy);
   }, [activeProvider]);
 
+  if (!activeProvider) {
+    return (
+      <div className="bg-white border border-[#EFE0E7] rounded-2xl p-10 text-center">
+        <p className="font-display text-2xl font-semibold text-[#25131F]">
+          Loading companion profile...
+        </p>
+      </div>
+    );
+  }
+
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
@@ -72,8 +87,8 @@ export function ProviderProfileEditor() {
     try {
       for (const file of Array.from(files)) {
         if (!file.type.startsWith('image/')) continue;
-        const dataUrl = await compressImageToDataUrl(file, 960, 0.8);
-        addProviderPhoto({
+        const dataUrl = await compressImageToDataUrl(file, 640, 0.72);
+        await addProviderPhoto({
           url: dataUrl,
           caption: photoCaption.trim() || file.name.replace(/\.[^/.]+$/, ''),
           isPrimary: activeProvider.photos.length === 0,
@@ -92,62 +107,65 @@ export function ProviderProfileEditor() {
     }
   };
 
-  const handleSaveDetails = (e: React.FormEvent) => {
+  const handleSaveDetails = async (e: React.FormEvent) => {
     e.preventDefault();
     const numericAge = Math.max(18, Math.min(85, Number(age) || activeProvider.age));
-    updateProviderProfile({
+    const coords = NAIROBI_HUB_COORDS[neighborhood] ?? { lat: activeProvider.lat, lng: activeProvider.lng };
+    await updateProviderProfile({
       displayName: displayName.trim() || activeProvider.displayName,
       age: numericAge,
       headline: headline.trim(),
       shortBio: shortBio.trim(),
       fullBio: fullBio.trim(),
       neighborhood,
+      lat: coords.lat,
+      lng: coords.lng,
       cancellationPolicy: cancellationPolicy.trim(),
     });
   };
 
-  const handleAddLanguage = (e: React.FormEvent) => {
+  const handleAddLanguage = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleaned = newLanguage.trim();
     if (!cleaned || activeProvider.languages.includes(cleaned)) return;
-    updateProviderProfile({ languages: [...activeProvider.languages, cleaned] });
+    await updateProviderProfile({ languages: [...activeProvider.languages, cleaned] });
     setNewLanguage('');
   };
 
-  const handleToggleArea = (area: string) => {
+  const handleToggleArea = async (area: string) => {
     const exists = activeProvider.serviceAreas.includes(area);
     const next = exists
       ? activeProvider.serviceAreas.filter((a) => a !== area)
       : [...activeProvider.serviceAreas, area];
     if (next.length === 0) return;
-    updateProviderProfile({ serviceAreas: next });
+    await updateProviderProfile({ serviceAreas: next });
   };
 
-  const handleToggleDuration = (hrs: number) => {
+  const handleToggleDuration = async (hrs: number) => {
     const exists = activeProvider.durations.includes(hrs);
     const next = exists
       ? activeProvider.durations.filter((d) => d !== hrs)
       : [...activeProvider.durations, hrs].sort((a, b) => a - b);
     if (next.length === 0) return;
-    updateProviderProfile({ durations: next });
+    await updateProviderProfile({ durations: next });
   };
 
-  const handleAddService = (e: React.FormEvent) => {
+  const handleAddService = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!srvTitle.trim()) return;
-    upsertProviderService({
+    await upsertProviderService({
       title: srvTitle.trim(),
       category: srvCategory,
-      hourlyRate: Math.max(100, Number(srvRate) || 400),
+      hourlyRateKes: Math.max(3000, Number(srvRateKes) || 15000),
       minHours: Math.max(1, Number(srvMinHours) || 2),
       description:
-        srvDesc.trim() || 'Curated, respectful Miami companionship tailored to your evening.',
+        srvDesc.trim() || 'Curated, respectful Nairobi companionship tailored to your evening.',
     });
     setSrvTitle('');
     setSrvDesc('');
   };
 
-  const handleToggleDay = (dayName: string) => {
+  const handleToggleDay = async (dayName: string) => {
     const next = activeProvider.availability.map((a) =>
       a.day === dayName
         ? {
@@ -157,10 +175,10 @@ export function ProviderProfileEditor() {
           }
         : a
     );
-    updateProviderAvailability(next);
+    await updateProviderAvailability(next);
   };
 
-  const handleToggleSlot = (dayName: string, slot: string) => {
+  const handleToggleSlot = async (dayName: string, slot: string) => {
     const next = activeProvider.availability.map((a) => {
       if (a.day !== dayName) return a;
       const exists = a.slots.includes(slot);
@@ -169,14 +187,14 @@ export function ProviderProfileEditor() {
         : [...a.slots, slot].sort();
       return { ...a, enabled: nextSlots.length > 0 ? true : a.enabled, slots: nextSlots };
     });
-    updateProviderAvailability(next);
+    await updateProviderAvailability(next);
   };
 
-  const handleAddBoundary = (e: React.FormEvent) => {
+  const handleAddBoundary = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleaned = newBoundary.trim();
     if (!cleaned) return;
-    updateProviderProfile({ boundaries: [...activeProvider.boundaries, cleaned] });
+    await updateProviderProfile({ boundaries: [...activeProvider.boundaries, cleaned] });
     setNewBoundary('');
   };
 
@@ -187,7 +205,7 @@ export function ProviderProfileEditor() {
           Profile &amp; gallery
         </h1>
         <p className="text-sm text-[#6B5362] mt-1">
-          Every change you save updates <strong className="text-[#25131F]">{activeProvider.displayName}</strong>’s public card and detail screen in Client view immediately.
+          Changes save directly to your Nairobi profile and update across discovery and swipe cards immediately.
         </p>
       </div>
 
@@ -225,7 +243,7 @@ export function ProviderProfileEditor() {
                   Upload gallery photos
                 </h2>
                 <p className="text-xs text-[#6B5362] mt-0.5">
-                  Upload real images from your device. Photos are automatically compressed and persisted in your browser’s localStorage.
+                  Upload portraits from your phone or laptop. Photos are optimized and saved to your cloud gallery.
                 </p>
               </div>
               <Camera className="w-5 h-5 text-[#F42E85] hidden sm:block shrink-0" />
@@ -236,7 +254,7 @@ export function ProviderProfileEditor() {
                 type="text"
                 value={photoCaption}
                 onChange={(e) => setPhotoCaption(e.target.value)}
-                placeholder="Optional photo caption (e.g. Evening terrace in Brickell)"
+                placeholder="Optional photo caption (e.g. Evening terrace in Westlands)"
                 className="sm:col-span-8 h-11 px-4 rounded-xl border border-[#EFE0E7] text-sm focus:border-[#F42E85] focus:outline-none"
               />
               <label className="sm:col-span-4 h-11 px-4 rounded-xl bg-[#F42E85] hover:bg-[#D91F55] text-white text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors">
@@ -260,7 +278,7 @@ export function ProviderProfileEditor() {
                 No public photos uploaded yet
               </p>
               <p className="text-xs text-[#6B5362]">
-                Select one or more tasteful editorial portraits above to preview and set your primary cover.
+                Select one or more tasteful portraits above to preview and set your primary cover.
               </p>
             </div>
           ) : (
@@ -292,7 +310,7 @@ export function ProviderProfileEditor() {
                       {!ph.isPrimary ? (
                         <button
                           type="button"
-                          onClick={() => setPrimaryProviderPhoto(ph.id)}
+                          onClick={() => void setPrimaryProviderPhoto(ph.id)}
                           className="h-8 px-3 rounded-lg bg-[#FCE7EF] text-[#D91F55] text-xs font-semibold hover:bg-[#f9d4e3]"
                         >
                           Set as primary
@@ -304,7 +322,7 @@ export function ProviderProfileEditor() {
                       )}
                       <button
                         type="button"
-                        onClick={() => removeProviderPhoto(ph.id)}
+                        onClick={() => void removeProviderPhoto(ph.id)}
                         className="h-8 px-2.5 rounded-lg text-xs text-[#6B5362] hover:text-[#D91F55] hover:bg-rose-50 inline-flex items-center gap-1"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -359,14 +377,14 @@ export function ProviderProfileEditor() {
 
             <div>
               <label className="block text-xs font-medium text-[#25131F] mb-1.5">
-                Primary neighborhood
+                Primary Nairobi neighborhood
               </label>
               <select
                 value={neighborhood}
                 onChange={(e) => setNeighborhood(e.target.value)}
                 className="w-full h-11 px-3.5 rounded-xl border border-[#EFE0E7] bg-white text-sm focus:border-[#F42E85] focus:outline-none"
               >
-                {MIAMI_NEIGHBORHOODS.filter((n) => n !== 'All Miami').map((n) => (
+                {NAIROBI_NEIGHBORHOODS.filter((n) => n !== 'All Nairobi').map((n) => (
                   <option key={n} value={n}>
                     {n}
                   </option>
@@ -388,7 +406,7 @@ export function ProviderProfileEditor() {
 
             <div>
               <label className="block text-xs font-medium text-[#25131F] mb-1.5">
-                Short card summary
+                Short card &amp; swipe summary
               </label>
               <textarea
                 rows={2}
@@ -433,22 +451,21 @@ export function ProviderProfileEditor() {
           </form>
 
           <div className="lg:col-span-5 space-y-6">
-            {/* Service Areas */}
             <div className="bg-white border border-[#EFE0E7] rounded-2xl p-6 space-y-3">
               <h2 className="font-display text-xl font-semibold text-[#25131F]">
-                Service areas
+                Nairobi service areas
               </h2>
               <p className="text-xs text-[#6B5362]">
-                Choose the Miami neighborhoods where you accept verified public venue bookings.
+                Choose the Nairobi neighborhoods where you accept verified public venue bookings.
               </p>
               <div className="flex flex-wrap gap-2 pt-1">
-                {MIAMI_NEIGHBORHOODS.filter((n) => n !== 'All Miami').map((area) => {
+                {NAIROBI_NEIGHBORHOODS.filter((n) => n !== 'All Nairobi').map((area) => {
                   const selected = activeProvider.serviceAreas.includes(area);
                   return (
                     <button
                       key={area}
                       type="button"
-                      onClick={() => handleToggleArea(area)}
+                      onClick={() => void handleToggleArea(area)}
                       className={`h-9 px-3 rounded-lg border text-xs font-medium transition-colors ${
                         selected
                           ? 'bg-[#25131F] text-white border-[#25131F]'
@@ -462,7 +479,6 @@ export function ProviderProfileEditor() {
               </div>
             </div>
 
-            {/* Languages Spoken */}
             <div className="bg-white border border-[#EFE0E7] rounded-2xl p-6 space-y-3">
               <h2 className="font-display text-xl font-semibold text-[#25131F]">
                 Languages spoken
@@ -474,7 +490,7 @@ export function ProviderProfileEditor() {
                     type="button"
                     onClick={() => {
                       if (activeProvider.languages.length <= 1) return;
-                      updateProviderProfile({
+                      void updateProviderProfile({
                         languages: activeProvider.languages.filter((l) => l !== lang),
                       });
                     }}
@@ -491,7 +507,7 @@ export function ProviderProfileEditor() {
                   type="text"
                   value={newLanguage}
                   onChange={(e) => setNewLanguage(e.target.value)}
-                  placeholder="Add language (e.g. French)"
+                  placeholder="Add language (e.g. Swahili)"
                   className="flex-1 h-10 px-3 rounded-xl border border-[#EFE0E7] text-xs focus:border-[#F42E85] focus:outline-none"
                 />
                 <button
@@ -521,7 +537,7 @@ export function ProviderProfileEditor() {
                     <button
                       key={hrs}
                       type="button"
-                      onClick={() => handleToggleDuration(hrs)}
+                      onClick={() => void handleToggleDuration(hrs)}
                       className={`h-10 px-4 rounded-xl border text-xs font-semibold tabular-nums transition-colors ${
                         selected
                           ? 'bg-[#F42E85] text-white border-[#F42E85]'
@@ -543,7 +559,7 @@ export function ProviderProfileEditor() {
                     <p className="text-xs text-[#6B5362]">
                       {srv.category} · Min {srv.minHours} hrs ·{' '}
                       <span className="font-mono font-semibold text-[#25131F] tabular-nums">
-                        {formatCurrency(srv.hourlyRate)}/hr
+                        {formatCurrency(srv.hourlyRateKes, currency)}/hr
                       </span>
                     </p>
                     <p className="text-xs text-[#6B5362] leading-relaxed pt-1">{srv.description}</p>
@@ -551,7 +567,7 @@ export function ProviderProfileEditor() {
                   {activeProvider.services.length > 1 && (
                     <button
                       type="button"
-                      onClick={() => removeProviderService(srv.id)}
+                      onClick={() => void removeProviderService(srv.id)}
                       className="p-2 text-[#6B5362] hover:text-[#D91F55] shrink-0"
                       aria-label={`Remove ${srv.title}`}
                     >
@@ -579,7 +595,7 @@ export function ProviderProfileEditor() {
                 required
                 value={srvTitle}
                 onChange={(e) => setSrvTitle(e.target.value)}
-                placeholder="e.g. Wynwood Art Walk & Aperitivo"
+                placeholder="e.g. Westlands Rooftop Dinner"
                 className="w-full h-11 px-3.5 rounded-xl border border-[#EFE0E7] text-sm focus:border-[#F42E85] focus:outline-none"
               />
             </div>
@@ -604,16 +620,16 @@ export function ProviderProfileEditor() {
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-medium text-[#25131F] mb-1.5">
-                  Hourly rate ($ USD)
+                  Hourly rate (KES)
                 </label>
                 <input
                   type="number"
-                  min={100}
-                  max={3000}
-                  step={10}
+                  min={3000}
+                  max={100000}
+                  step={500}
                   required
-                  value={srvRate}
-                  onChange={(e) => setSrvRate(e.target.value)}
+                  value={srvRateKes}
+                  onChange={(e) => setSrvRateKes(e.target.value)}
                   className="w-full h-11 px-3.5 rounded-xl border border-[#EFE0E7] text-sm tabular-nums"
                 />
               </div>
@@ -669,7 +685,7 @@ export function ProviderProfileEditor() {
                 <input
                   type="checkbox"
                   checked={day.enabled}
-                  onChange={() => handleToggleDay(day.day)}
+                  onChange={() => void handleToggleDay(day.day)}
                   className="h-4.5 w-4.5 accent-[#F42E85]"
                 />
                 <span className="text-sm font-semibold text-[#25131F]">{day.day}</span>
@@ -685,7 +701,7 @@ export function ProviderProfileEditor() {
                     <button
                       key={slot}
                       type="button"
-                      onClick={() => handleToggleSlot(day.day, slot)}
+                      onClick={() => void handleToggleSlot(day.day, slot)}
                       className={`h-8 px-2.5 rounded-lg border text-[11px] font-medium tabular-nums transition-colors ${
                         active
                           ? 'bg-[#FCE7EF] border-[#F42E85] text-[#D91F55] font-semibold'
@@ -710,7 +726,7 @@ export function ProviderProfileEditor() {
               Service boundaries
             </h2>
             <p className="text-xs text-[#6B5362] mt-1">
-              Clients must acknowledge your boundaries during the booking review step before submitting any request.
+              Clients must acknowledge your boundaries during booking review before submitting any request.
             </p>
           </div>
 
@@ -730,7 +746,7 @@ export function ProviderProfileEditor() {
                   <button
                     type="button"
                     onClick={() =>
-                      updateProviderProfile({
+                      void updateProviderProfile({
                         boundaries: activeProvider.boundaries.filter((_, i) => i !== idx),
                       })
                     }

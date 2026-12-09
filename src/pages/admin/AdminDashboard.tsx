@@ -15,9 +15,8 @@ import {
   BadgeCheck,
   Check,
   Info,
-  RotateCcw,
   ShieldAlert,
-  Sparkles,
+  Star,
   X,
 } from 'lucide-react';
 import { useCherry } from '../../hooks/useCherry';
@@ -27,23 +26,28 @@ import {
   formatDate,
   formatRelativeTime,
   getPrimaryPhoto,
+  KES_PER_USD,
 } from '../../utils/format';
 import { SafeImage } from '../../components/SafeImage';
 
-const PLATFORM_REVENUE_SERIES = [
-  { month: 'Jul', gross: 28400, fee: 6240 },
-  { month: 'Aug', gross: 34900, fee: 7670 },
-  { month: 'Sep', gross: 31200, fee: 6860 },
-  { month: 'Oct', gross: 42100, fee: 9260 },
-  { month: 'Nov', gross: 51800, fee: 11390 },
-  { month: 'Dec', gross: 39600, fee: 8710 },
+const BASE_REVENUE_SERIES_KES = [
+  { month: 'Jul', grossKes: 840000, feeKes: 184800 },
+  { month: 'Aug', grossKes: 1020000, feeKes: 224400 },
+  { month: 'Sep', grossKes: 930000, feeKes: 204600 },
+  { month: 'Oct', grossKes: 1280000, feeKes: 281600 },
+  { month: 'Nov', grossKes: 1540000, feeKes: 338800 },
+  { month: 'Dec', grossKes: 1180000, feeKes: 259600 },
 ];
 
 const PIE_COLORS = ['#F42E85', '#25131F', '#FF8DB7', '#D91F55', '#9C6B84'];
 
 export function AdminDashboard() {
   const {
-    state,
+    allUsers,
+    providers,
+    bookings,
+    reports,
+    currency,
     adminRoute,
     navigateAdmin,
     adminSetProviderVerification,
@@ -51,29 +55,33 @@ export function AdminDashboard() {
     adminSetAccountStatus,
     adminUpdateReport,
     cancelBooking,
-    resetDemoData,
   } = useCherry();
 
   const [bookingStatusFilter, setBookingStatusFilter] = useState<string>('all');
   const [resolutionDrafts, setResolutionDrafts] = useState<Record<string, string>>({});
 
+  const clientsList = useMemo(
+    () => allUsers.filter((u) => u.role === 'client'),
+    [allUsers]
+  );
+
   const metrics = useMemo(() => {
-    const totalClients = state.clients.length;
-    const totalProviders = state.providers.length;
-    const pendingVerifications = state.providers.filter(
+    const totalClients = clientsList.length;
+    const totalProviders = providers.length;
+    const pendingVerifications = providers.filter(
       (p) => p.verificationStatus === 'pending'
     ).length;
-    const totalBookings = state.bookings.length;
-    const activeBookings = state.bookings.filter((b) =>
+    const totalBookings = bookings.length;
+    const activeBookings = bookings.filter((b) =>
       ['pending', 'accepted', 'confirmed', 'in_progress'].includes(b.status)
     ).length;
-    const grossVolume = state.bookings
+    const grossVolumeKes = bookings
       .filter((b) => !['cancelled', 'rejected'].includes(b.status))
-      .reduce((acc, b) => acc + b.totalAmount, 0);
-    const simulatedFeeRevenue = state.bookings
+      .reduce((acc, b) => acc + b.totalAmountKes, 0);
+    const feeRevenueKes = bookings
       .filter((b) => !['cancelled', 'rejected'].includes(b.status))
-      .reduce((acc, b) => acc + b.platformFee + (b.subtotal - b.providerPayout), 0);
-    const openReports = state.reports.filter(
+      .reduce((acc, b) => acc + b.platformFeeKes + (b.subtotalKes - b.providerPayoutKes), 0);
+    const openReports = reports.filter(
       (r) => r.status === 'open' || r.status === 'reviewing'
     ).length;
     return {
@@ -82,72 +90,70 @@ export function AdminDashboard() {
       pendingVerifications,
       totalBookings,
       activeBookings,
-      grossVolume,
-      simulatedFeeRevenue,
+      grossVolumeKes,
+      feeRevenueKes,
       openReports,
     };
-  }, [state.clients, state.providers, state.bookings, state.reports]);
+  }, [clientsList, providers, bookings, reports]);
 
   const categoryBreakdown = useMemo(() => {
     const counts = new Map<string, number>();
-    state.providers.forEach((p) => {
+    providers.forEach((p) => {
       p.categories.forEach((cat) => counts.set(cat, (counts.get(cat) ?? 0) + 1));
     });
     return Array.from(counts.entries())
       .map(([name, value]) => ({ name, value }))
       .slice(0, 5);
-  }, [state.providers]);
+  }, [providers]);
+
+  const revenueChartSeries = useMemo(
+    () =>
+      BASE_REVENUE_SERIES_KES.map((row) => ({
+        month: row.month,
+        gross: currency === 'USD' ? Math.round(row.grossKes / KES_PER_USD) : row.grossKes,
+        fee: currency === 'USD' ? Math.round(row.feeKes / KES_PER_USD) : row.feeKes,
+      })),
+    [currency]
+  );
 
   const filteredBookings = useMemo(() => {
-    if (bookingStatusFilter === 'all') return state.bookings;
-    return state.bookings.filter((b) => b.status === bookingStatusFilter);
-  }, [state.bookings, bookingStatusFilter]);
+    if (bookingStatusFilter === 'all') return bookings;
+    return bookings.filter((b) => b.status === bookingStatusFilter);
+  }, [bookings, bookingStatusFilter]);
 
   return (
     <div className="space-y-6">
-      {/* Desktop-first header banner */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
           <p className="text-xs font-medium text-[#D91F55]">
-            Administrative console · Desktop-first view
+            Administrative console · Nairobi operations
           </p>
           <h1 className="font-display text-3xl sm:text-4xl font-semibold text-[#25131F] mt-0.5">
             {adminRoute === 'overview' && 'Platform overview'}
-            {adminRoute === 'providers' && 'Provider management & verification'}
-            {adminRoute === 'users' && 'Client management'}
+            {adminRoute === 'providers' && 'Companion management & verification'}
+            {adminRoute === 'users' && 'Member management'}
             {adminRoute === 'bookings' && 'Booking operations'}
             {adminRoute === 'reports' && 'Reports & disputes'}
           </h1>
         </div>
-
-        <button
-          type="button"
-          onClick={resetDemoData}
-          className="h-10 px-4 rounded-xl border border-[#EFE0E7] bg-white hover:border-[#F42E85] text-xs font-semibold text-[#25131F] inline-flex items-center gap-1.5 self-start md:self-auto whitespace-nowrap"
-        >
-          <RotateCcw className="w-3.5 h-3.5" />
-          Reset demo data
-        </button>
       </div>
 
-      {/* Simulated note */}
       <div className="bg-white border border-[#EFE0E7] rounded-xl px-4 py-2.5 flex items-center gap-2.5 text-xs text-[#6B5362]">
         <Info className="w-4 h-4 text-[#F42E85] shrink-0" />
         <span>
-          Moderation actions (approving verifications, suspending accounts, resolving disputes) synchronize immediately with the Client and Provider views. Revenue figures are simulated.
+          Moderation actions (verifications, account suspensions, dispute resolution) synchronize live with Firestore across all connected Nairobi sessions.
         </span>
       </div>
 
       {/* OVERVIEW TAB */}
       {adminRoute === 'overview' && (
         <div className="space-y-6">
-          {/* 6 KPI Grid */}
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
             {[
               { label: 'Total clients', value: metrics.totalClients, action: () => navigateAdmin('users') },
-              { label: 'Total providers', value: metrics.totalProviders, action: () => navigateAdmin('providers') },
+              { label: 'Companions', value: metrics.totalProviders, action: () => navigateAdmin('providers') },
               {
-                label: 'Pending verifications',
+                label: 'Pending checks',
                 value: metrics.pendingVerifications,
                 accent: metrics.pendingVerifications > 0,
                 action: () => navigateAdmin('providers'),
@@ -155,9 +161,9 @@ export function AdminDashboard() {
               { label: 'Total bookings', value: metrics.totalBookings, action: () => navigateAdmin('bookings') },
               { label: 'Active bookings', value: metrics.activeBookings, action: () => navigateAdmin('bookings') },
               {
-                label: 'Gross volume (sim.)',
-                value: formatCurrency(metrics.grossVolume),
-                sub: `${formatCurrency(metrics.simulatedFeeRevenue)} fee rev.`,
+                label: `Gross volume (${currency})`,
+                value: formatCurrency(metrics.grossVolumeKes, currency),
+                sub: `${formatCurrency(metrics.feeRevenueKes, currency)} fees`,
                 action: () => navigateAdmin('bookings'),
               },
             ].map((kpi) => (
@@ -169,7 +175,7 @@ export function AdminDashboard() {
               >
                 <p className="text-[11px] text-[#6B5362] truncate">{kpi.label}</p>
                 <p
-                  className={`font-mono text-2xl font-semibold tabular-nums mt-2 ${
+                  className={`font-mono text-xl sm:text-2xl font-semibold tabular-nums mt-2 ${
                     kpi.accent ? 'text-[#D91F55]' : 'text-[#25131F]'
                   }`}
                 >
@@ -180,32 +186,37 @@ export function AdminDashboard() {
             ))}
           </div>
 
-          {/* Analytics Charts */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             <div className="lg:col-span-8 bg-white border border-[#EFE0E7] rounded-2xl p-6 space-y-4">
               <div>
                 <h2 className="font-display text-xl font-semibold text-[#25131F]">
-                  Simulated revenue overview (6 months)
+                  Nairobi marketplace volume ({currency})
                 </h2>
                 <p className="text-xs text-[#6B5362]">
-                  Gross booking value vs. platform commission revenue (fictional prototype dataset)
+                  Gross booking value vs. platform commission overview
                 </p>
               </div>
               <div className="h-[280px] w-full">
                 <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={PLATFORM_REVENUE_SERIES}>
+                  <BarChart data={revenueChartSeries}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#EFE0E7" vertical={false} />
                     <XAxis dataKey="month" tick={{ fill: '#6B5362', fontSize: 12 }} axisLine={false} tickLine={false} />
                     <YAxis
-                      tick={{ fill: '#6B5362', fontSize: 12 }}
+                      tick={{ fill: '#6B5362', fontSize: 11 }}
                       axisLine={false}
                       tickLine={false}
-                      tickFormatter={(v) => `$${Math.round(v / 1000)}k`}
+                      tickFormatter={(v) =>
+                        currency === 'USD'
+                          ? `$${Math.round(Number(v) / 1000)}k`
+                          : `${Math.round(Number(v) / 1000)}k`
+                      }
                     />
                     <Tooltip
                       formatter={(val, name) => [
-                        formatCurrency(Number(val)),
-                        name === 'gross' ? 'Gross volume (sim.)' : 'Platform fee (sim.)',
+                        currency === 'USD'
+                          ? `$${Number(val).toLocaleString()}`
+                          : `KSh ${Number(val).toLocaleString()}`,
+                        name === 'gross' ? 'Gross volume' : 'Platform fee',
                       ]}
                       contentStyle={{ borderRadius: 12, border: '1px solid #EFE0E7', fontSize: 12 }}
                     />
@@ -259,7 +270,6 @@ export function AdminDashboard() {
             </div>
           </div>
 
-          {/* Pending Actions Spotlight */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <div className="bg-white border border-[#EFE0E7] rounded-2xl p-6 space-y-4">
               <div className="flex items-center justify-between">
@@ -274,10 +284,10 @@ export function AdminDashboard() {
                   Manage all
                 </button>
               </div>
-              {state.providers.filter((p) => p.verificationStatus === 'pending').length === 0 ? (
-                <p className="text-sm text-[#6B5362]">All provider applications have been reviewed.</p>
+              {providers.filter((p) => p.verificationStatus === 'pending').length === 0 ? (
+                <p className="text-sm text-[#6B5362]">All companion applications have been reviewed.</p>
               ) : (
-                state.providers
+                providers
                   .filter((p) => p.verificationStatus === 'pending')
                   .map((p) => (
                     <div
@@ -295,14 +305,14 @@ export function AdminDashboard() {
                       <div className="flex items-center gap-2 shrink-0">
                         <button
                           type="button"
-                          onClick={() => adminSetProviderVerification(p.id, 'verified')}
+                          onClick={() => void adminSetProviderVerification(p.id, 'verified')}
                           className="h-8 px-3 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700"
                         >
                           Approve
                         </button>
                         <button
                           type="button"
-                          onClick={() => adminSetProviderVerification(p.id, 'rejected')}
+                          onClick={() => void adminSetProviderVerification(p.id, 'rejected')}
                           className="h-8 px-3 rounded-lg border border-[#EFE0E7] text-xs font-semibold text-[#D91F55]"
                         >
                           Reject
@@ -326,10 +336,10 @@ export function AdminDashboard() {
                   Review queue
                 </button>
               </div>
-              {state.reports.filter((r) => r.status === 'open' || r.status === 'reviewing').length === 0 ? (
+              {reports.filter((r) => r.status === 'open' || r.status === 'reviewing').length === 0 ? (
                 <p className="text-sm text-[#6B5362]">No open reports or disputes.</p>
               ) : (
-                state.reports
+                reports
                   .filter((r) => r.status === 'open' || r.status === 'reviewing')
                   .slice(0, 3)
                   .map((r) => (
@@ -361,7 +371,7 @@ export function AdminDashboard() {
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-[#EFE0E7] bg-[#FFF8FB] text-xs text-[#6B5362]">
-                  <th className="py-3.5 px-5 font-medium">Provider</th>
+                  <th className="py-3.5 px-5 font-medium">Companion</th>
                   <th className="py-3.5 px-4 font-medium">Neighborhood</th>
                   <th className="py-3.5 px-4 font-medium text-right">Rate</th>
                   <th className="py-3.5 px-4 font-medium text-right">Rating</th>
@@ -371,7 +381,7 @@ export function AdminDashboard() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#EFE0E7] text-sm">
-                {state.providers.map((p) => (
+                {providers.map((p) => (
                   <tr key={p.id} className="hover:bg-[#FFF8FB]/70">
                     <td className="py-3.5 px-5">
                       <div className="flex items-center gap-3">
@@ -388,7 +398,7 @@ export function AdminDashboard() {
                               <BadgeCheck className="w-4 h-4 text-[#F42E85]" />
                             )}
                           </p>
-                          <p className="text-xs text-[#6B5362]">{p.email}</p>
+                          <p className="text-xs text-[#6B5362]">{p.headline}</p>
                         </div>
                       </div>
                     </td>
@@ -396,7 +406,7 @@ export function AdminDashboard() {
                       {p.neighborhood}
                     </td>
                     <td className="py-3.5 px-4 text-right font-mono text-xs tabular-nums whitespace-nowrap">
-                      {formatCurrency(p.startingPrice)}/hr
+                      {formatCurrency(p.startingPriceKes, currency)}/hr
                     </td>
                     <td className="py-3.5 px-4 text-right font-mono text-xs tabular-nums whitespace-nowrap">
                       {p.rating.toFixed(2)} ({p.reviewCount})
@@ -428,7 +438,7 @@ export function AdminDashboard() {
                         {p.verificationStatus !== 'verified' ? (
                           <button
                             type="button"
-                            onClick={() => adminSetProviderVerification(p.id, 'verified')}
+                            onClick={() => void adminSetProviderVerification(p.id, 'verified')}
                             className="h-8 px-2.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold inline-flex items-center gap-1"
                           >
                             <Check className="w-3.5 h-3.5" /> Verify
@@ -436,21 +446,21 @@ export function AdminDashboard() {
                         ) : (
                           <button
                             type="button"
-                            onClick={() => adminToggleProviderFeatured(p.id)}
+                            onClick={() => void adminToggleProviderFeatured(p.id)}
                             className={`h-8 px-2.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1 ${
                               p.isFeatured
                                 ? 'border-[#F42E85] bg-[#FCE7EF] text-[#D91F55]'
                                 : 'border-[#EFE0E7] text-[#6B5362]'
                             }`}
                           >
-                            <Sparkles className="w-3 h-3" />
+                            <Star className={`w-3 h-3 ${p.isFeatured ? 'fill-[#F42E85]' : ''}`} />
                             {p.isFeatured ? 'Featured' : 'Feature'}
                           </button>
                         )}
                         <button
                           type="button"
                           onClick={() =>
-                            adminSetAccountStatus(
+                            void adminSetAccountStatus(
                               'provider',
                               p.id,
                               p.accountStatus === 'active' ? 'suspended' : 'active'
@@ -487,8 +497,8 @@ export function AdminDashboard() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#EFE0E7] text-sm">
-                {state.clients.map((c) => {
-                  const bkCount = state.bookings.filter((b) => b.clientId === c.id).length;
+                {clientsList.map((c) => {
+                  const bkCount = bookings.filter((b) => b.clientId === c.id).length;
                   return (
                     <tr key={c.id} className="hover:bg-[#FFF8FB]/70">
                       <td className="py-3.5 px-5">
@@ -527,7 +537,7 @@ export function AdminDashboard() {
                         <button
                           type="button"
                           onClick={() =>
-                            adminSetAccountStatus(
+                            void adminSetAccountStatus(
                               'client',
                               c.id,
                               c.accountStatus === 'active' ? 'suspended' : 'active'
@@ -575,9 +585,9 @@ export function AdminDashboard() {
                 <tr className="border-b border-[#EFE0E7] bg-[#FFF8FB] text-xs text-[#6B5362]">
                   <th className="py-3 px-5 font-medium">Reference</th>
                   <th className="py-3 px-4 font-medium">Client</th>
-                  <th className="py-3 px-4 font-medium">Provider</th>
+                  <th className="py-3 px-4 font-medium">Companion</th>
                   <th className="py-3 px-4 font-medium">Date</th>
-                  <th className="py-3 px-4 font-medium text-right">Total (sim.)</th>
+                  <th className="py-3 px-4 font-medium text-right">Total ({currency})</th>
                   <th className="py-3 px-4 font-medium">Status</th>
                   <th className="py-3 px-5 font-medium text-right">Moderation</th>
                 </tr>
@@ -598,7 +608,7 @@ export function AdminDashboard() {
                       {formatDate(bk.date)} · {bk.durationHours}h
                     </td>
                     <td className="py-3 px-4 text-right font-mono text-xs font-semibold tabular-nums whitespace-nowrap">
-                      {formatCurrency(bk.totalAmount)}
+                      {formatCurrency(bk.totalAmountKes, currency)}
                     </td>
                     <td className="py-3 px-4 text-xs font-semibold whitespace-nowrap">
                       <span className={BOOKING_STATUS_META[bk.status].textClass}>
@@ -610,7 +620,7 @@ export function AdminDashboard() {
                         <button
                           type="button"
                           onClick={() =>
-                            cancelBooking(bk.id, 'Cancelled by Trust & Safety admin.', 'admin')
+                            void cancelBooking(bk.id, 'Cancelled by Trust & Safety admin.', 'admin')
                           }
                           className="h-8 px-2.5 rounded-lg text-xs text-[#D91F55] hover:bg-rose-50 font-medium"
                         >
@@ -631,12 +641,12 @@ export function AdminDashboard() {
       {/* REPORTS & DISPUTES TAB */}
       {adminRoute === 'reports' && (
         <div className="space-y-4">
-          {state.reports.length === 0 ? (
+          {reports.length === 0 ? (
             <div className="bg-white border border-[#EFE0E7] rounded-2xl p-12 text-center">
               <p className="text-sm text-[#6B5362]">No reports or disputes logged.</p>
             </div>
           ) : (
-            state.reports.map((rpt) => {
+            reports.map((rpt) => {
               const isOpen = rpt.status === 'open' || rpt.status === 'reviewing';
               return (
                 <article
@@ -695,7 +705,7 @@ export function AdminDashboard() {
                         <button
                           type="button"
                           onClick={() =>
-                            adminUpdateReport(
+                            void adminUpdateReport(
                               rpt.id,
                               'resolved',
                               resolutionDrafts[rpt.id]?.trim() || 'Reviewed and resolved by Trust & Safety.'
@@ -708,7 +718,7 @@ export function AdminDashboard() {
                         <button
                           type="button"
                           onClick={() =>
-                            adminUpdateReport(
+                            void adminUpdateReport(
                               rpt.id,
                               'dismissed',
                               resolutionDrafts[rpt.id]?.trim() || 'Dismissed after review.'

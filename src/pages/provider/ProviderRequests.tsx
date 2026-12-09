@@ -14,47 +14,54 @@ import {
   formatRelativeTime,
   formatTime12h,
 } from '../../utils/format';
-import { SafeImage } from '../../components/SafeImage';
 
 const QUICK_DECLINE_REASONS = [
   'Unavailable for the requested date and time.',
   'Prefer a longer advance notice window for this engagement.',
-  'Outside my listed Miami service areas.',
+  'Outside my listed Nairobi service areas.',
   'Schedule already fully booked this week.',
 ];
 
 export function ProviderRequests() {
   const {
-    state,
+    firebaseUser,
     activeProvider,
+    bookings,
+    conversations,
+    currency,
     acceptBookingRequest,
     rejectBookingRequest,
     navigateProvider,
-    switchRole,
   } = useCherry();
 
   const [rejectModalId, setRejectModalId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState('');
 
+  const uid = firebaseUser?.uid ?? '';
+
   const pendingRequests = useMemo(
     () =>
-      state.bookings.filter(
-        (b) => b.providerId === activeProvider.id && b.status === 'pending'
+      bookings.filter(
+        (b) =>
+          (b.providerOwnerUid === uid || (activeProvider ? b.providerId === activeProvider.id : false)) &&
+          b.status === 'pending'
       ),
-    [state.bookings, activeProvider.id]
+    [bookings, uid, activeProvider]
   );
 
-  const handleConfirmReject = (e: React.FormEvent) => {
+  const handleConfirmReject = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!rejectModalId) return;
-    rejectBookingRequest(rejectModalId, rejectReason);
+    await rejectBookingRequest(rejectModalId, rejectReason);
     setRejectModalId(null);
     setRejectReason('');
   };
 
   const openChatForClient = (clientId: string) => {
-    const conv = state.conversations.find(
-      (c) => c.clientId === clientId && c.providerId === activeProvider.id
+    const conv = conversations.find(
+      (c) =>
+        c.clientId === clientId &&
+        (c.providerOwnerUid === uid || (activeProvider ? c.providerId === activeProvider.id : false))
     );
     navigateProvider('messages', { conversationId: conv?.id });
   };
@@ -67,7 +74,8 @@ export function ProviderRequests() {
             Incoming requests
           </h1>
           <p className="text-sm text-[#6B5362] mt-1">
-            Reviewing requests for <strong className="text-[#25131F]">{activeProvider.displayName}</strong> · Accepting or declining updates the client’s dashboard and notifications immediately.
+            Reviewing requests for{' '}
+            <strong className="text-[#25131F]">{activeProvider?.displayName || 'Companion'}</strong> · Responses notify the client in real time.
           </p>
         </div>
         <span className="text-xs font-semibold text-[#D91F55] tabular-nums">
@@ -81,22 +89,22 @@ export function ProviderRequests() {
             Queue is clear
           </h2>
           <p className="text-sm text-[#6B5362] max-w-md mx-auto">
-            No pending requests right now for {activeProvider.displayName}. Want to test the synchronized booking workflow? Switch to Client view and submit a booking request.
+            No pending requests right now. New Nairobi inquiries appear automatically as soon as they arrive.
           </p>
           <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
             <button
               type="button"
-              onClick={() => switchRole('client')}
+              onClick={() => navigateProvider('bookings')}
               className="h-11 px-5 rounded-xl bg-[#F42E85] hover:bg-[#D91F55] text-white text-sm font-semibold transition-colors"
             >
-              Switch to Client view
+              View upcoming bookings
             </button>
             <button
               type="button"
-              onClick={() => navigateProvider('bookings')}
+              onClick={() => navigateProvider('profile')}
               className="h-11 px-5 rounded-xl border border-[#EFE0E7] text-sm font-medium text-[#25131F] hover:bg-[#FFF8FB]"
             >
-              View upcoming bookings
+              Edit availability
             </button>
           </div>
         </div>
@@ -109,18 +117,9 @@ export function ProviderRequests() {
             >
               <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
                 <div className="flex items-start gap-4 min-w-0">
-                  {req.clientAvatar ? (
-                    <SafeImage
-                      src={req.clientAvatar}
-                      alt={req.clientName}
-                      fallbackName={req.clientName}
-                      className="w-14 h-14 rounded-2xl shrink-0"
-                    />
-                  ) : (
-                    <div className="w-14 h-14 rounded-2xl bg-[#25131F] text-white font-display text-xl font-semibold flex items-center justify-center shrink-0">
-                      {req.clientInitials}
-                    </div>
-                  )}
+                  <div className="w-14 h-14 rounded-2xl bg-[#25131F] text-white font-display text-xl font-semibold flex items-center justify-center shrink-0">
+                    {req.clientInitials}
+                  </div>
                   <div className="min-w-0">
                     <p className="text-xs text-[#6B5362] tabular-nums">
                       <span className="font-semibold text-amber-700">Pending</span> ·{' '}
@@ -138,10 +137,10 @@ export function ProviderRequests() {
                 <div className="sm:text-right shrink-0 bg-[#FFF8FB] border border-[#EFE0E7] rounded-xl px-4 py-3">
                   <p className="text-[11px] text-[#6B5362]">Expected net earnings</p>
                   <p className="font-mono text-2xl font-semibold text-[#25131F] tabular-nums">
-                    {formatCurrency(req.providerPayout)}
+                    {formatCurrency(req.providerPayoutKes, currency)}
                   </p>
                   <p className="text-[11px] text-[#6B5362] tabular-nums">
-                    Gross {formatCurrency(req.subtotal)} · Simulated
+                    Gross {formatCurrency(req.subtotalKes, currency)}
                   </p>
                 </div>
               </div>
@@ -209,7 +208,7 @@ export function ProviderRequests() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => acceptBookingRequest(req.id)}
+                    onClick={() => void acceptBookingRequest(req.id)}
                     className="flex-1 sm:flex-none h-11 px-6 rounded-xl bg-[#F42E85] hover:bg-[#D91F55] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
                   >
                     <Check className="w-4 h-4" />

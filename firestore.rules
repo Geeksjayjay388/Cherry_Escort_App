@@ -1,0 +1,740 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny all reads and writes by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        request.auth.token.email == 'jacegeeks@gmail.com'
+      );
+    }
+
+    function isValidOptionalString(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidBoundedStringList(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || arr[0] is string);
+    }
+
+    // Validation helpers
+    function isValidMetaSeed(data) {
+      return data.keys().hasAll(['seededBy', 'version', 'createdAt']) &&
+        data.keys().hasOnly(['seededBy', 'version', 'createdAt']) &&
+        isValidId(data.seededBy) &&
+        data.version is number &&
+        data.createdAt == request.time;
+    }
+
+    function isValidUser(data) {
+      return data.keys().hasAll([
+          'uid', 'role', 'displayName', 'email', 'initials', 'neighborhood',
+          'city', 'ageConfirmed', 'isVerified', 'accountStatus',
+          'preferredCurrency', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'role', 'displayName', 'email', 'phone', 'initials', 'avatarUrl',
+          'neighborhood', 'city', 'bio', 'ageConfirmed', 'isVerified',
+          'accountStatus', 'preferredCurrency', 'savedProviderIds',
+          'recentlyViewedIds', 'blockedIds', 'privacy', 'security',
+          'trustedContact', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.role in ['client', 'provider'] &&
+        isValidString(data.displayName, 1, 80) &&
+        isValidString(data.email, 3, 160) &&
+        (!('phone' in data) || isValidOptionalString(data.phone, 40)) &&
+        isValidString(data.initials, 1, 4) &&
+        (!('avatarUrl' in data) || isValidOptionalString(data.avatarUrl, 200000)) &&
+        isValidString(data.neighborhood, 1, 80) &&
+        isValidString(data.city, 1, 80) &&
+        (!('bio' in data) || isValidOptionalString(data.bio, 600)) &&
+        data.ageConfirmed is bool && data.ageConfirmed == true &&
+        data.isVerified is bool &&
+        data.accountStatus in ['active', 'suspended'] &&
+        data.preferredCurrency in ['KES', 'USD'] &&
+        (!('savedProviderIds' in data) || isValidBoundedStringList(data.savedProviderIds, 100)) &&
+        (!('recentlyViewedIds' in data) || isValidBoundedStringList(data.recentlyViewedIds, 30)) &&
+        (!('blockedIds' in data) || isValidBoundedStringList(data.blockedIds, 100)) &&
+        (!('privacy' in data) || (
+          data.privacy is map &&
+          data.privacy.keys().hasOnly(['discreetBillingDescriptor', 'hideLastSeen', 'requireMutualLocationConsent', 'allowProfilePreviewToProviders'])
+        )) &&
+        (!('security' in data) || (
+          data.security is map &&
+          data.security.keys().hasOnly(['twoFactorEnabled', 'loginAlerts', 'autoLockMinutes'])
+        )) &&
+        (!('trustedContact' in data) || (
+          data.trustedContact is map &&
+          data.trustedContact.keys().hasOnly(['name', 'phone']) &&
+          (!('name' in data.trustedContact) || isValidOptionalString(data.trustedContact.name, 80)) &&
+          (!('phone' in data.trustedContact) || isValidOptionalString(data.trustedContact.phone, 40))
+        )) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidProvider(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'displayName', 'age', 'headline', 'shortBio', 'fullBio',
+          'neighborhood', 'city', 'lat', 'lng', 'startingPriceKes', 'rating',
+          'reviewCount', 'profileViews', 'isOnline', 'availabilityLabel',
+          'isFeatured', 'isDemoSample', 'verificationStatus', 'accountStatus',
+          'cancellationPolicy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerUid', 'displayName', 'age', 'headline', 'shortBio', 'fullBio',
+          'neighborhood', 'city', 'lat', 'lng', 'startingPriceKes', 'rating',
+          'reviewCount', 'profileViews', 'isOnline', 'availabilityLabel',
+          'isFeatured', 'isDiscreetPortfolio', 'isDemoSample',
+          'verificationStatus', 'accountStatus', 'joinedDate', 'responseTime',
+          'languages', 'serviceAreas', 'durations', 'boundaries', 'categories',
+          'photos', 'services', 'availability', 'cancellationPolicy',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerUid) &&
+        isValidString(data.displayName, 1, 80) &&
+        data.age is number && data.age >= 18 && data.age <= 99 &&
+        isValidString(data.headline, 1, 160) &&
+        isValidOptionalString(data.shortBio, 320) &&
+        isValidOptionalString(data.fullBio, 2000) &&
+        isValidString(data.neighborhood, 1, 80) &&
+        isValidString(data.city, 1, 80) &&
+        data.lat is number && data.lat >= -90 && data.lat <= 90 &&
+        data.lng is number && data.lng >= -180 && data.lng <= 180 &&
+        data.startingPriceKes is number && data.startingPriceKes >= 0 && data.startingPriceKes <= 10000000 &&
+        data.rating is number && data.rating >= 0 && data.rating <= 5 &&
+        data.reviewCount is number && data.reviewCount >= 0 &&
+        data.profileViews is number && data.profileViews >= 0 &&
+        data.isOnline is bool &&
+        isValidOptionalString(data.availabilityLabel, 60) &&
+        data.isFeatured is bool &&
+        (!('isDiscreetPortfolio' in data) || data.isDiscreetPortfolio is bool) &&
+        data.isDemoSample is bool &&
+        data.verificationStatus in ['verified', 'pending', 'unverified', 'rejected'] &&
+        data.accountStatus in ['active', 'suspended'] &&
+        (!('joinedDate' in data) || isValidOptionalString(data.joinedDate, 30)) &&
+        (!('responseTime' in data) || isValidOptionalString(data.responseTime, 60)) &&
+        (!('languages' in data) || isValidBoundedStringList(data.languages, 15)) &&
+        (!('serviceAreas' in data) || isValidBoundedStringList(data.serviceAreas, 20)) &&
+        (!('durations' in data) || (data.durations is list && data.durations.size() <= 10)) &&
+        (!('boundaries' in data) || isValidBoundedStringList(data.boundaries, 15)) &&
+        (!('categories' in data) || isValidBoundedStringList(data.categories, 12)) &&
+        (!('photos' in data) || (data.photos is list && data.photos.size() <= 6)) &&
+        (!('services' in data) || (data.services is list && data.services.size() <= 12)) &&
+        (!('availability' in data) || (data.availability is list && data.availability.size() <= 7)) &&
+        isValidOptionalString(data.cancellationPolicy, 400) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidReview(data) {
+      return data.keys().hasAll([
+          'clientId', 'providerId', 'clientName', 'rating', 'comment',
+          'serviceTitle', 'verifiedBooking', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'clientId', 'providerId', 'clientName', 'rating', 'comment',
+          'serviceTitle', 'verifiedBooking', 'createdAt'
+        ]) &&
+        isValidId(data.clientId) &&
+        isValidId(data.providerId) &&
+        isValidString(data.clientName, 1, 60) &&
+        data.rating is number && data.rating >= 1 && data.rating <= 5 &&
+        isValidString(data.comment, 1, 800) &&
+        isValidString(data.serviceTitle, 1, 100) &&
+        data.verifiedBooking is bool && data.verifiedBooking == true &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidBooking(data) {
+      return data.keys().hasAll([
+          'referenceCode', 'clientId', 'clientName', 'clientInitials',
+          'providerId', 'providerOwnerUid', 'providerName', 'providerNeighborhood',
+          'serviceId', 'serviceTitle', 'date', 'time', 'durationHours',
+          'hourlyRateKes', 'subtotalKes', 'platformFeeKes', 'totalAmountKes',
+          'providerPayoutKes', 'meetingArrangement', 'status', 'locationSharing',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'referenceCode', 'clientId', 'clientName', 'clientInitials',
+          'providerId', 'providerOwnerUid', 'providerName', 'providerPhoto',
+          'providerNeighborhood', 'serviceId', 'serviceTitle', 'date', 'time',
+          'durationHours', 'hourlyRateKes', 'subtotalKes', 'platformFeeKes',
+          'totalAmountKes', 'providerPayoutKes', 'meetingArrangement', 'venueNotes',
+          'clientNotes', 'status', 'rejectionReason', 'cancellationReason',
+          'cancelledBy', 'locationSharing', 'reviewSubmitted', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidString(data.referenceCode, 4, 20) &&
+        isValidId(data.clientId) &&
+        isValidString(data.clientName, 1, 80) &&
+        isValidString(data.clientInitials, 1, 4) &&
+        isValidId(data.providerId) &&
+        isValidId(data.providerOwnerUid) &&
+        isValidString(data.providerName, 1, 80) &&
+        (!('providerPhoto' in data) || isValidOptionalString(data.providerPhoto, 200000)) &&
+        isValidString(data.providerNeighborhood, 1, 80) &&
+        isValidString(data.serviceId, 1, 128) &&
+        isValidString(data.serviceTitle, 1, 100) &&
+        isValidString(data.date, 8, 20) &&
+        isValidString(data.time, 4, 10) &&
+        data.durationHours is number && data.durationHours >= 1 && data.durationHours <= 48 &&
+        data.hourlyRateKes is number && data.hourlyRateKes >= 0 &&
+        data.subtotalKes is number && data.subtotalKes >= 0 &&
+        data.platformFeeKes is number && data.platformFeeKes >= 0 &&
+        data.totalAmountKes is number && data.totalAmountKes >= 0 &&
+        data.providerPayoutKes is number && data.providerPayoutKes >= 0 &&
+        isValidString(data.meetingArrangement, 1, 60) &&
+        (!('venueNotes' in data) || isValidOptionalString(data.venueNotes, 300)) &&
+        (!('clientNotes' in data) || isValidOptionalString(data.clientNotes, 500)) &&
+        data.status in ['pending', 'accepted', 'rejected', 'confirmed', 'in_progress', 'completed', 'cancelled'] &&
+        (!('rejectionReason' in data) || isValidOptionalString(data.rejectionReason, 300)) &&
+        (!('cancellationReason' in data) || isValidOptionalString(data.cancellationReason, 300)) &&
+        (!('cancelledBy' in data) || data.cancelledBy in ['client', 'provider', 'admin']) &&
+        data.locationSharing is map &&
+        data.locationSharing.keys().hasAll(['clientConsent', 'providerConsent']) &&
+        data.locationSharing.keys().hasOnly(['clientConsent', 'providerConsent', 'lastUpdated']) &&
+        data.locationSharing.clientConsent is bool &&
+        data.locationSharing.providerConsent is bool &&
+        (!('reviewSubmitted' in data) || data.reviewSubmitted is bool) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidConversation(data) {
+      return data.keys().hasAll([
+          'clientId', 'clientName', 'clientInitials', 'providerId',
+          'providerOwnerUid', 'providerName', 'providerNeighborhood',
+          'lastMessageText', 'unreadByClient', 'unreadByProvider',
+          'isBlocked', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'clientId', 'clientName', 'clientInitials', 'providerId',
+          'providerOwnerUid', 'providerName', 'providerPhoto',
+          'providerNeighborhood', 'lastMessageText', 'lastMessageSenderId',
+          'unreadByClient', 'unreadByProvider', 'isBlocked', 'blockedBy',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.clientId) &&
+        isValidString(data.clientName, 1, 80) &&
+        isValidString(data.clientInitials, 1, 4) &&
+        isValidId(data.providerId) &&
+        isValidId(data.providerOwnerUid) &&
+        isValidString(data.providerName, 1, 80) &&
+        (!('providerPhoto' in data) || isValidOptionalString(data.providerPhoto, 200000)) &&
+        isValidString(data.providerNeighborhood, 1, 80) &&
+        isValidOptionalString(data.lastMessageText, 600) &&
+        (!('lastMessageSenderId' in data) || isValidOptionalString(data.lastMessageSenderId, 128)) &&
+        data.unreadByClient is number && data.unreadByClient >= 0 &&
+        data.unreadByProvider is number && data.unreadByProvider >= 0 &&
+        data.isBlocked is bool &&
+        (!('blockedBy' in data) || data.blockedBy in ['client', 'provider']) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidChatMessage(data) {
+      return data.keys().hasAll(['senderId', 'senderRole', 'text', 'read', 'createdAt']) &&
+        data.keys().hasOnly(['senderId', 'senderRole', 'text', 'read', 'bookingRef', 'createdAt']) &&
+        isValidId(data.senderId) &&
+        data.senderRole in ['client', 'provider', 'system'] &&
+        isValidString(data.text, 1, 1200) &&
+        data.read is bool &&
+        (!('bookingRef' in data) || isValidOptionalString(data.bookingRef, 30)) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll([
+          'senderId', 'recipientId', 'recipientRole', 'type', 'title',
+          'body', 'read', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'senderId', 'recipientId', 'recipientRole', 'type', 'title',
+          'body', 'read', 'relatedBookingId', 'relatedConversationId',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.senderId) &&
+        isValidId(data.recipientId) &&
+        data.recipientRole in ['client', 'provider'] &&
+        data.type in [
+          'booking_request', 'booking_accepted', 'booking_rejected',
+          'booking_confirmed', 'booking_cancelled', 'booking_completed',
+          'booking_reminder', 'message', 'payment', 'verification'
+        ] &&
+        isValidString(data.title, 1, 140) &&
+        isValidString(data.body, 1, 400) &&
+        data.read is bool &&
+        (!('relatedBookingId' in data) || isValidOptionalString(data.relatedBookingId, 128)) &&
+        (!('relatedConversationId' in data) || isValidOptionalString(data.relatedConversationId, 128)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSwipe(data) {
+      return data.keys().hasAll(['clientId', 'providerId', 'direction', 'createdAt']) &&
+        data.keys().hasOnly(['clientId', 'providerId', 'direction', 'createdAt']) &&
+        isValidId(data.clientId) &&
+        isValidId(data.providerId) &&
+        data.direction in ['left', 'right'] &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidReport(data) {
+      return data.keys().hasAll([
+          'reporterId', 'reporterRole', 'reporterName', 'targetType',
+          'targetId', 'targetName', 'reason', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'reporterId', 'reporterRole', 'reporterName', 'targetType',
+          'targetId', 'targetName', 'reason', 'details', 'status',
+          'resolutionNote', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.reporterId) &&
+        data.reporterRole in ['client', 'provider'] &&
+        isValidString(data.reporterName, 1, 80) &&
+        data.targetType in ['provider', 'client', 'booking', 'message'] &&
+        isValidId(data.targetId) &&
+        isValidString(data.targetName, 1, 120) &&
+        isValidString(data.reason, 1, 160) &&
+        (!('details' in data) || isValidOptionalString(data.details, 1000)) &&
+        data.status in ['open', 'reviewing', 'resolved', 'dismissed'] &&
+        (!('resolutionNote' in data) || isValidOptionalString(data.resolutionNote, 500)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // 1. Admins collection
+    match /admins/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow create, update, delete: if isAdmin();
+    }
+
+    // 2. Meta sentinel docs for one-time Nairobi demo seeding
+    match /meta/{docId} {
+      allow get: if isSignedIn() && isValidId(docId);
+      allow create: if isVerifiedUser() &&
+        isValidId(docId) &&
+        docId == 'seed_nairobi_v1' &&
+        isValidMetaSeed(incoming()) &&
+        incoming().seededBy == request.auth.uid;
+      allow update, delete: if isAdmin();
+    }
+
+    // 3. Users collection (Strict PII isolation)
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin() || (isSignedIn() && existing().uid == request.auth.uid);
+
+      allow create: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isValidUser(incoming()) &&
+        request.auth.uid == userId &&
+        incoming().uid == request.auth.uid &&
+        incoming().role in ['client', 'provider'] &&
+        incoming().accountStatus == 'active' &&
+        incoming().isVerified == false &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isValidUser(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() || (
+            request.auth.uid == userId &&
+            incoming().role == existing().role &&
+            incoming().accountStatus == existing().accountStatus &&
+            incoming().isVerified == existing().isVerified &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'phone', 'initials', 'avatarUrl', 'neighborhood',
+              'city', 'bio', 'preferredCurrency', 'savedProviderIds',
+              'recentlyViewedIds', 'blockedIds', 'privacy', 'security',
+              'trustedContact', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isAdmin();
+    }
+
+    // 4. Providers collection (Public companion discovery, zero email/phone PII)
+    match /providers/{providerId} {
+      allow get: if isSignedIn() && isValidId(providerId) && (
+        existing().accountStatus == 'active' ||
+        existing().ownerUid == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().accountStatus == 'active' ||
+        existing().ownerUid == request.auth.uid ||
+        isAdmin()
+      );
+
+      allow create: if isVerifiedUser() &&
+        isValidId(providerId) &&
+        isValidProvider(incoming()) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().accountStatus == 'active' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            incoming().isDemoSample == false &&
+            incoming().verificationStatus == 'pending' &&
+            incoming().isFeatured == false
+          ) ||
+          (
+            incoming().isDemoSample == true &&
+            !exists(/databases/$(database)/documents/meta/seed_nairobi_v1) &&
+            existsAfter(/databases/$(database)/documents/meta/seed_nairobi_v1)
+          )
+        );
+
+      allow update: if isVerifiedUser() &&
+        isValidId(providerId) &&
+        isValidProvider(incoming()) &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().isDemoSample == existing().isDemoSample &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          // Action: Provider edits own profile
+          (
+            existing().ownerUid == request.auth.uid &&
+            incoming().verificationStatus == existing().verificationStatus &&
+            incoming().isFeatured == existing().isFeatured &&
+            incoming().accountStatus == existing().accountStatus &&
+            incoming().rating == existing().rating &&
+            incoming().reviewCount == existing().reviewCount &&
+            incoming().profileViews == existing().profileViews &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'age', 'headline', 'shortBio', 'fullBio',
+              'neighborhood', 'city', 'lat', 'lng', 'startingPriceKes',
+              'isOnline', 'availabilityLabel', 'isDiscreetPortfolio',
+              'responseTime', 'languages', 'serviceAreas', 'durations',
+              'boundaries', 'categories', 'photos', 'services', 'availability',
+              'cancellationPolicy', 'updatedAt'
+            ])
+          ) ||
+          // Action: Client increments profile view counter
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['profileViews', 'updatedAt']) &&
+            incoming().profileViews == existing().profileViews + 1
+          ) ||
+          // Action: Verified review published increments reviewCount & recalculates rating
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['rating', 'reviewCount', 'updatedAt']) &&
+            incoming().reviewCount == existing().reviewCount + 1
+          )
+        );
+
+      allow delete: if isAdmin();
+
+      // Reviews subcollection (Master Gate)
+      match /reviews/{reviewId} {
+        allow get: if isSignedIn() && isValidId(providerId) && isValidId(reviewId) && existing().verifiedBooking == true;
+        allow list: if isSignedIn() && existing().verifiedBooking == true;
+        allow create: if isVerifiedUser() &&
+          isValidId(providerId) &&
+          isValidId(reviewId) &&
+          isValidReview(incoming()) &&
+          incoming().clientId == request.auth.uid &&
+          incoming().providerId == providerId &&
+          incoming().createdAt == request.time &&
+          exists(/databases/$(database)/documents/providers/$(providerId));
+        allow update, delete: if isAdmin();
+      }
+    }
+
+    // 5. Bookings collection (Action-based transitions + Terminal State Locking)
+    match /bookings/{bookingId} {
+      allow get: if isSignedIn() && isValidId(bookingId) && (
+        existing().clientId == request.auth.uid ||
+        existing().providerOwnerUid == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().clientId == request.auth.uid ||
+        existing().providerOwnerUid == request.auth.uid ||
+        isAdmin()
+      );
+
+      allow create: if isVerifiedUser() &&
+        isValidId(bookingId) &&
+        isValidBooking(incoming()) &&
+        incoming().clientId == request.auth.uid &&
+        incoming().status == 'pending' &&
+        incoming().locationSharing.clientConsent == false &&
+        incoming().locationSharing.providerConsent == false &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/providers/$(incoming().providerId)) &&
+        get(/databases/$(database)/documents/providers/$(incoming().providerId)).data.ownerUid == incoming().providerOwnerUid;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(bookingId) &&
+        isValidBooking(incoming()) &&
+        incoming().clientId == existing().clientId &&
+        incoming().providerId == existing().providerId &&
+        incoming().providerOwnerUid == existing().providerOwnerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          // Action: Provider accepts or rejects a pending booking
+          (
+            existing().providerOwnerUid == request.auth.uid &&
+            existing().status == 'pending' &&
+            incoming().status in ['confirmed', 'rejected'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'rejectionReason', 'updatedAt'])
+          ) ||
+          // Action: Provider progresses confirmed/in_progress booking
+          (
+            existing().providerOwnerUid == request.auth.uid &&
+            existing().status in ['confirmed', 'in_progress'] &&
+            incoming().status in ['in_progress', 'completed'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          ) ||
+          // Action: Client or Provider cancels an active non-terminal booking
+          (
+            (existing().clientId == request.auth.uid || existing().providerOwnerUid == request.auth.uid) &&
+            existing().status in ['pending', 'accepted', 'confirmed'] &&
+            incoming().status == 'cancelled' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'cancellationReason', 'cancelledBy', 'locationSharing', 'updatedAt'])
+          ) ||
+          // Action: Mutual location sharing toggle during confirmed/in_progress booking
+          (
+            (existing().clientId == request.auth.uid || existing().providerOwnerUid == request.auth.uid) &&
+            existing().status in ['confirmed', 'in_progress'] &&
+            incoming().status == existing().status &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['locationSharing', 'updatedAt'])
+          ) ||
+          // Action: Client marks review submitted on completed booking
+          (
+            existing().clientId == request.auth.uid &&
+            existing().status == 'completed' &&
+            incoming().status == existing().status &&
+            incoming().reviewSubmitted == true &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['reviewSubmitted', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isAdmin();
+    }
+
+    // 6. Conversations & Messages subcollection
+    match /conversations/{conversationId} {
+      allow get: if isSignedIn() && isValidId(conversationId) && (
+        existing().clientId == request.auth.uid ||
+        existing().providerOwnerUid == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().clientId == request.auth.uid ||
+        existing().providerOwnerUid == request.auth.uid ||
+        isAdmin()
+      );
+
+      allow create: if isVerifiedUser() &&
+        isValidId(conversationId) &&
+        isValidConversation(incoming()) &&
+        (incoming().clientId == request.auth.uid || incoming().providerOwnerUid == request.auth.uid) &&
+        incoming().isBlocked == false &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/providers/$(incoming().providerId));
+
+      allow update: if isVerifiedUser() &&
+        isValidId(conversationId) &&
+        isValidConversation(incoming()) &&
+        incoming().clientId == existing().clientId &&
+        incoming().providerId == existing().providerId &&
+        incoming().providerOwnerUid == existing().providerOwnerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          // Action: Send message updates preview & unread counter
+          (
+            (existing().clientId == request.auth.uid || existing().providerOwnerUid == request.auth.uid) &&
+            existing().isBlocked == false &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'lastMessageText', 'lastMessageSenderId', 'unreadByClient', 'unreadByProvider', 'updatedAt'
+            ])
+          ) ||
+          // Action: Mark read resets participant unread counter
+          (
+            (existing().clientId == request.auth.uid || existing().providerOwnerUid == request.auth.uid) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['unreadByClient', 'unreadByProvider', 'updatedAt'])
+          ) ||
+          // Action: Block or unblock conversation
+          (
+            (existing().clientId == request.auth.uid || existing().providerOwnerUid == request.auth.uid) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['isBlocked', 'blockedBy', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isAdmin();
+
+      match /messages/{messageId} {
+        allow get: if isSignedIn() && isValidId(conversationId) && isValidId(messageId) && (
+          get(/databases/$(database)/documents/conversations/$(conversationId)).data.clientId == request.auth.uid ||
+          get(/databases/$(database)/documents/conversations/$(conversationId)).data.providerOwnerUid == request.auth.uid ||
+          isAdmin()
+        );
+        allow list: if isSignedIn() && isValidId(conversationId) && (
+          get(/databases/$(database)/documents/conversations/$(conversationId)).data.clientId == request.auth.uid ||
+          get(/databases/$(database)/documents/conversations/$(conversationId)).data.providerOwnerUid == request.auth.uid ||
+          isAdmin()
+        );
+
+        allow create: if isVerifiedUser() &&
+          isValidId(conversationId) &&
+          isValidId(messageId) &&
+          isValidChatMessage(incoming()) &&
+          incoming().senderId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          get(/databases/$(database)/documents/conversations/$(conversationId)).data.isBlocked == false &&
+          (
+            get(/databases/$(database)/documents/conversations/$(conversationId)).data.clientId == request.auth.uid ||
+            get(/databases/$(database)/documents/conversations/$(conversationId)).data.providerOwnerUid == request.auth.uid
+          );
+
+        allow update: if isVerifiedUser() &&
+          isValidId(conversationId) &&
+          isValidId(messageId) &&
+          isValidChatMessage(incoming()) &&
+          incoming().senderId == existing().senderId &&
+          incoming().senderRole == existing().senderRole &&
+          incoming().text == existing().text &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['read']) &&
+          (
+            get(/databases/$(database)/documents/conversations/$(conversationId)).data.clientId == request.auth.uid ||
+            get(/databases/$(database)/documents/conversations/$(conversationId)).data.providerOwnerUid == request.auth.uid
+          );
+
+        allow delete: if isAdmin();
+      }
+    }
+
+    // 7. Notifications collection
+    match /notifications/{notificationId} {
+      allow get: if isSignedIn() && isValidId(notificationId) && (
+        existing().recipientId == request.auth.uid || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().recipientId == request.auth.uid || isAdmin()
+      );
+
+      allow create: if isVerifiedUser() &&
+        isValidId(notificationId) &&
+        isValidNotification(incoming()) &&
+        incoming().senderId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(notificationId) &&
+        isValidNotification(incoming()) &&
+        incoming().senderId == existing().senderId &&
+        incoming().recipientId == existing().recipientId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() || (
+            existing().recipientId == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['read', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isAdmin();
+    }
+
+    // 8. Swipes interaction collection (Tinder-style discovery)
+    match /swipes/{swipeId} {
+      allow get: if isSignedIn() && isValidId(swipeId) && (
+        existing().clientId == request.auth.uid || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().clientId == request.auth.uid || isAdmin()
+      );
+
+      allow create: if isVerifiedUser() &&
+        isValidId(swipeId) &&
+        isValidSwipe(incoming()) &&
+        incoming().clientId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        exists(/databases/$(database)/documents/providers/$(incoming().providerId));
+
+      allow update: if isVerifiedUser() &&
+        isValidId(swipeId) &&
+        isValidSwipe(incoming()) &&
+        existing().clientId == request.auth.uid &&
+        incoming().clientId == existing().clientId &&
+        incoming().providerId == existing().providerId &&
+        incoming().createdAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['direction', 'createdAt']);
+
+      allow delete: if isAdmin();
+    }
+
+    // 9. Trust & Safety Reports
+    match /reports/{reportId} {
+      allow get: if isSignedIn() && isValidId(reportId) && (
+        existing().reporterId == request.auth.uid || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().reporterId == request.auth.uid || isAdmin()
+      );
+
+      allow create: if isVerifiedUser() &&
+        isValidId(reportId) &&
+        isValidReport(incoming()) &&
+        incoming().reporterId == request.auth.uid &&
+        incoming().status == 'open' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isAdmin() &&
+        isValidId(reportId) &&
+        isValidReport(incoming()) &&
+        incoming().reporterId == existing().reporterId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+
+      allow delete: if isAdmin();
+    }
+  }
+}

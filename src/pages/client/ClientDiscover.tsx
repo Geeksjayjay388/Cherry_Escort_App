@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  Flame,
   LayoutGrid,
   List,
   Map as MapIcon,
@@ -8,43 +9,51 @@ import {
   SlidersHorizontal,
 } from 'lucide-react';
 import { useCherry } from '../../hooks/useCherry';
-import { MIAMI_NEIGHBORHOODS, SERVICE_CATEGORIES } from '../../services/seedData';
+import { NAIROBI_NEIGHBORHOODS, SERVICE_CATEGORIES } from '../../services/seedData';
 import { ProviderCard } from '../../components/ProviderCard';
-import { MiamiMap } from '../../components/MiamiMap';
+import { NairobiMap } from '../../components/NairobiMap';
+import { NearbySwipeDeck } from '../../components/NearbySwipeDeck';
 import { formatCurrency } from '../../utils/format';
 
 export function ClientDiscover() {
   const {
-    state,
-    activeClient,
+    providers,
+    userAccount,
+    currency,
+    selectedLocation,
+    setSelectedLocation,
+    getProviderDistanceKm,
     exploreSearchQuery,
     setExploreSearchQuery,
     exploreCategoryFilter,
     setExploreCategoryFilter,
-    setSelectedLocation,
     toggleSaveProvider,
     viewProviderProfile,
     openBookingModal,
+    startOrOpenConversation,
   } = useCherry();
 
-  const [viewMode, setViewMode] = useState<'grid' | 'list' | 'map'>('grid');
+  const [viewMode, setViewMode] = useState<'swipe' | 'grid' | 'list' | 'map'>('swipe');
   const [showFilters, setShowFilters] = useState(false);
-  const [maxPrice, setMaxPrice] = useState<number>(750);
+  const [maxPriceKes, setMaxPriceKes] = useState<number>(35000);
   const [onlyAvailable, setOnlyAvailable] = useState(false);
   const [onlyVerified, setOnlyVerified] = useState(false);
   const [minRating, setMinRating] = useState<number>(0);
-  const [sortBy, setSortBy] = useState<'featured' | 'price-asc' | 'price-desc' | 'rating' | 'distance'>('featured');
+  const [sortBy, setSortBy] = useState<'distance' | 'featured' | 'price-asc' | 'price-desc' | 'rating'>('distance');
   const [mapSelectedId, setMapSelectedId] = useState<string | null>(null);
+
+  const blockedIds = userAccount?.blockedIds ?? [];
+  const savedIds = userAccount?.savedProviderIds ?? [];
 
   const filteredProviders = useMemo(() => {
     const q = exploreSearchQuery.trim().toLowerCase();
-    const list = state.providers.filter((p) => {
+    const list = providers.filter((p) => {
       if (p.accountStatus !== 'active') return false;
-      if (activeClient.blockedIds.includes(p.id)) return false;
-      if (state.selectedLocation !== 'All Miami') {
+      if (blockedIds.includes(p.id)) return false;
+      if (selectedLocation !== 'All Nairobi') {
         if (
-          p.neighborhood !== state.selectedLocation &&
-          !p.serviceAreas.includes(state.selectedLocation)
+          p.neighborhood !== selectedLocation &&
+          !p.serviceAreas.includes(selectedLocation)
         ) {
           return false;
         }
@@ -52,7 +61,7 @@ export function ClientDiscover() {
       if (exploreCategoryFilter !== 'All' && !p.categories.includes(exploreCategoryFilter)) {
         return false;
       }
-      if (p.startingPrice > maxPrice) return false;
+      if (p.startingPriceKes > maxPriceKes) return false;
       if (onlyAvailable && !p.isOnline) return false;
       if (onlyVerified && p.verificationStatus !== 'verified') return false;
       if (p.rating < minRating) return false;
@@ -74,29 +83,30 @@ export function ClientDiscover() {
     });
 
     return [...list].sort((a, b) => {
-      if (sortBy === 'price-asc') return a.startingPrice - b.startingPrice;
-      if (sortBy === 'price-desc') return b.startingPrice - a.startingPrice;
+      if (sortBy === 'price-asc') return a.startingPriceKes - b.startingPriceKes;
+      if (sortBy === 'price-desc') return b.startingPriceKes - a.startingPriceKes;
       if (sortBy === 'rating') return b.rating - a.rating;
-      if (sortBy === 'distance') return a.distanceMiles - b.distanceMiles;
+      if (sortBy === 'distance') return getProviderDistanceKm(a) - getProviderDistanceKm(b);
       return Number(b.isFeatured) - Number(a.isFeatured) || b.rating - a.rating;
     });
   }, [
-    state.providers,
-    state.selectedLocation,
-    activeClient.blockedIds,
+    providers,
+    selectedLocation,
+    blockedIds,
     exploreSearchQuery,
     exploreCategoryFilter,
-    maxPrice,
+    maxPriceKes,
     onlyAvailable,
     onlyVerified,
     minRating,
     sortBy,
+    getProviderDistanceKm,
   ]);
 
   const activeFilterCount =
-    (state.selectedLocation !== 'All Miami' ? 1 : 0) +
+    (selectedLocation !== 'All Nairobi' ? 1 : 0) +
     (exploreCategoryFilter !== 'All' ? 1 : 0) +
-    (maxPrice < 750 ? 1 : 0) +
+    (maxPriceKes < 35000 ? 1 : 0) +
     (onlyAvailable ? 1 : 0) +
     (onlyVerified ? 1 : 0) +
     (minRating > 0 ? 1 : 0);
@@ -104,30 +114,31 @@ export function ClientDiscover() {
   const resetFilters = () => {
     setExploreSearchQuery('');
     setExploreCategoryFilter('All');
-    setSelectedLocation('All Miami');
-    setMaxPrice(750);
+    setSelectedLocation('All Nairobi');
+    setMaxPriceKes(35000);
     setOnlyAvailable(false);
     setOnlyVerified(false);
     setMinRating(0);
-    setSortBy('featured');
+    setSortBy('distance');
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {/* Page heading & view mode switcher */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
           <h1 className="font-display text-3xl sm:text-4xl font-semibold text-[#25131F]">
-            Discover companions
+            Discover nearby
           </h1>
           <p className="text-sm text-[#6B5362] mt-1 tabular-nums">
-            Showing {filteredProviders.length} of {state.providers.filter((p) => p.accountStatus === 'active').length} adult profiles in{' '}
-            {state.selectedLocation}
+            Showing {filteredProviders.length} of {providers.filter((p) => p.accountStatus === 'active').length} adult profiles in{' '}
+            {selectedLocation}
           </p>
         </div>
 
-        <div className="flex items-center gap-1 p-1 bg-white border border-[#EFE0E7] rounded-xl self-start sm:self-auto">
+        <div className="flex items-center gap-1 p-1 bg-white border border-[#EFE0E7] rounded-xl self-start sm:self-auto overflow-x-auto max-w-full">
           {[
+            { id: 'swipe' as const, label: 'Swipe', icon: Flame },
             { id: 'grid' as const, label: 'Grid', icon: LayoutGrid },
             { id: 'list' as const, label: 'List', icon: List },
             { id: 'map' as const, label: 'Map', icon: MapIcon },
@@ -162,19 +173,19 @@ export function ClientDiscover() {
               type="text"
               value={exploreSearchQuery}
               onChange={(e) => setExploreSearchQuery(e.target.value)}
-              placeholder="Search name, neighborhood, language, or service..."
+              placeholder="Search name, Westlands, language, or occasion..."
               className="w-full h-11 pl-10 pr-4 rounded-xl border border-[#EFE0E7] bg-[#FFF8FB]/60 text-sm text-[#25131F] focus:border-[#F42E85] focus:bg-white focus:outline-none"
             />
           </div>
 
           <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
             <select
-              value={state.selectedLocation}
+              value={selectedLocation}
               onChange={(e) => setSelectedLocation(e.target.value)}
-              aria-label="Filter by neighborhood"
+              aria-label="Filter by Nairobi neighborhood"
               className="h-11 px-3.5 rounded-xl border border-[#EFE0E7] bg-white text-sm text-[#25131F] focus:border-[#F42E85] focus:outline-none flex-1 sm:flex-none"
             >
-              {MIAMI_NEIGHBORHOODS.map((n) => (
+              {NAIROBI_NEIGHBORHOODS.map((n) => (
                 <option key={n} value={n}>
                   {n}
                 </option>
@@ -187,11 +198,11 @@ export function ClientDiscover() {
               aria-label="Sort companions"
               className="h-11 px-3.5 rounded-xl border border-[#EFE0E7] bg-white text-sm text-[#25131F] focus:border-[#F42E85] focus:outline-none flex-1 sm:flex-none"
             >
+              <option value="distance">Nearest first</option>
               <option value="featured">Sort: Featured</option>
               <option value="rating">Highest rated</option>
-              <option value="distance">Nearest first</option>
-              <option value="price-asc">Price: Low to high</option>
-              <option value="price-desc">Price: High to low</option>
+              <option value="price-asc">Rate: Low to high</option>
+              <option value="price-desc">Rate: High to low</option>
             </select>
 
             <button
@@ -237,16 +248,16 @@ export function ClientDiscover() {
               <div className="flex items-center justify-between text-xs mb-2">
                 <span className="font-medium text-[#25131F]">Max starting rate</span>
                 <span className="font-semibold text-[#D91F55] tabular-nums">
-                  {formatCurrency(maxPrice)}/hr
+                  {formatCurrency(maxPriceKes, currency)}/hr
                 </span>
               </div>
               <input
                 type="range"
-                min={350}
-                max={750}
-                step={25}
-                value={maxPrice}
-                onChange={(e) => setMaxPrice(Number(e.target.value))}
+                min={8000}
+                max={35000}
+                step={500}
+                value={maxPriceKes}
+                onChange={(e) => setMaxPriceKes(Number(e.target.value))}
                 className="w-full accent-[#F42E85]"
               />
             </div>
@@ -315,7 +326,7 @@ export function ClientDiscover() {
             No matching profiles
           </p>
           <p className="text-sm text-[#6B5362] max-w-md mx-auto">
-            Try widening your price range, switching neighborhoods, or clearing your search query.
+            Try widening your rate range, switching neighborhoods, or clearing your search query.
           </p>
           <button
             type="button"
@@ -325,16 +336,25 @@ export function ClientDiscover() {
             Clear all filters
           </button>
         </div>
+      ) : viewMode === 'swipe' ? (
+        <NearbySwipeDeck
+          providers={filteredProviders}
+          onViewProfile={viewProviderProfile}
+          onMessage={(id) => {
+            void startOrOpenConversation(id);
+          }}
+          onBookNow={openBookingModal}
+        />
       ) : viewMode === 'map' ? (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
           <div className="lg:col-span-8">
-            <MiamiMap
+            <NairobiMap
               providers={filteredProviders}
               selectedProviderId={mapSelectedId ?? filteredProviders[0]?.id}
               onSelectProvider={(id) => setMapSelectedId(id || null)}
               onViewProfile={viewProviderProfile}
               onBookNow={openBookingModal}
-              heightClass="h-[480px] lg:h-[600px]"
+              heightClass="h-[460px] lg:h-[600px]"
             />
           </div>
           <div className="lg:col-span-4 space-y-3 lg:max-h-[600px] lg:overflow-y-auto pr-1">
@@ -357,11 +377,11 @@ export function ClientDiscover() {
                         {p.displayName}, {p.age}
                       </p>
                       <p className="text-xs text-[#6B5362]">
-                        {p.neighborhood} · ~{p.distanceMiles} mi · {p.rating.toFixed(2)}★
+                        {p.neighborhood} · ~{getProviderDistanceKm(p)} km · {p.rating.toFixed(2)}★
                       </p>
                     </div>
                     <span className="text-sm font-semibold text-[#25131F] tabular-nums">
-                      {formatCurrency(p.startingPrice)}/hr
+                      {formatCurrency(p.startingPriceKes, currency)}/hr
                     </span>
                   </div>
                   <p className="text-xs text-[#6B5362] mt-2 line-clamp-2">{p.shortBio}</p>
@@ -391,8 +411,8 @@ export function ClientDiscover() {
               key={provider.id}
               provider={provider}
               layout="list"
-              isSaved={activeClient.savedProviderIds.includes(provider.id)}
-              onToggleSave={toggleSaveProvider}
+              isSaved={savedIds.includes(provider.id)}
+              onToggleSave={(id) => void toggleSaveProvider(id)}
               onViewProfile={viewProviderProfile}
               onBookNow={openBookingModal}
             />
@@ -405,8 +425,8 @@ export function ClientDiscover() {
               key={provider.id}
               provider={provider}
               layout="grid"
-              isSaved={activeClient.savedProviderIds.includes(provider.id)}
-              onToggleSave={toggleSaveProvider}
+              isSaved={savedIds.includes(provider.id)}
+              onToggleSave={(id) => void toggleSaveProvider(id)}
               onViewProfile={viewProviderProfile}
               onBookNow={openBookingModal}
             />

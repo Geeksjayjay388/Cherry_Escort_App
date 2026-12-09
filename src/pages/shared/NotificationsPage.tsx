@@ -4,7 +4,7 @@ import {
   Bell,
   CalendarCheck,
   CheckCheck,
-  CreditCard,
+  Coins,
   MessageCircle,
   XCircle,
 } from 'lucide-react';
@@ -14,35 +14,32 @@ import { formatRelativeTime } from '../../utils/format';
 
 export function NotificationsPage() {
   const {
-    state,
-    activeClient,
-    activeProvider,
+    firebaseUser,
+    activeRole,
+    notifications,
     markNotificationRead,
     markAllNotificationsRead,
     navigateClient,
     navigateProvider,
   } = useCherry();
 
-  const role: 'client' | 'provider' = state.activeRole === 'provider' ? 'provider' : 'client';
-  const recipientId = role === 'provider' ? activeProvider.id : activeClient.id;
+  const role: 'client' | 'provider' = activeRole === 'provider' ? 'provider' : 'client';
+  const uid = firebaseUser?.uid ?? '';
   const [filter, setFilter] = useState<'all' | 'unread'>('all');
 
   const items = useMemo(() => {
-    return state.notifications
-      .filter((n) => n.recipientRole === role && n.recipientId === recipientId)
+    return notifications
+      .filter((n) => n.recipientId === uid)
       .filter((n) => (filter === 'unread' ? !n.read : true));
-  }, [state.notifications, role, recipientId, filter]);
+  }, [notifications, uid, filter]);
 
   const unreadCount = useMemo(
-    () =>
-      state.notifications.filter(
-        (n) => n.recipientRole === role && n.recipientId === recipientId && !n.read
-      ).length,
-    [state.notifications, role, recipientId]
+    () => notifications.filter((n) => n.recipientId === uid && !n.read).length,
+    [notifications, uid]
   );
 
   const handleOpen = (n: AppNotification) => {
-    markNotificationRead(n.id);
+    void markNotificationRead(n.id);
     if (n.relatedConversationId) {
       if (role === 'client') navigateClient('messages', { conversationId: n.relatedConversationId });
       else navigateProvider('messages', { conversationId: n.relatedConversationId });
@@ -73,7 +70,7 @@ export function NotificationsPage() {
       case 'message':
         return MessageCircle;
       case 'payment':
-        return CreditCard;
+        return Coins;
       case 'verification':
         return BadgeCheck;
       default:
@@ -89,7 +86,7 @@ export function NotificationsPage() {
             Notifications
           </h1>
           <p className="text-sm text-[#6B5362] mt-1 tabular-nums">
-            {unreadCount > 0 ? `${unreadCount} unread update${unreadCount > 1 ? 's' : ''}` : 'All caught up'}
+            {unreadCount > 0 ? `${unreadCount} unread alert${unreadCount > 1 ? 's' : ''}` : 'All caught up'}
           </p>
         </div>
 
@@ -112,7 +109,7 @@ export function NotificationsPage() {
           {unreadCount > 0 && (
             <button
               type="button"
-              onClick={() => markAllNotificationsRead(role)}
+              onClick={() => void markAllNotificationsRead()}
               className="h-10 px-3.5 rounded-xl border border-[#EFE0E7] bg-white hover:border-[#F42E85] text-xs font-semibold text-[#25131F] inline-flex items-center gap-1.5 whitespace-nowrap"
             >
               <CheckCheck className="w-3.5 h-3.5 text-[#F42E85]" />
@@ -129,7 +126,7 @@ export function NotificationsPage() {
             {filter === 'unread' ? 'No unread notifications' : 'No notifications yet'}
           </p>
           <p className="text-xs text-[#6B5362]">
-            Booking status changes, messages, reminders, and simulated payment updates appear here.
+            Live booking alerts, incoming messages, and verification updates appear here automatically.
           </p>
         </div>
       ) : (
@@ -161,7 +158,11 @@ export function NotificationsPage() {
                     <Icon className="w-4.5 h-4.5" />
                   </div>
                   <div className="min-w-0 flex-1">
-                    <p className={`text-sm leading-snug ${!n.read ? 'font-semibold text-[#25131F]' : 'font-medium text-[#25131F]'}`}>
+                    <p
+                      className={`text-sm leading-snug ${
+                        !n.read ? 'font-semibold text-[#25131F]' : 'font-medium text-[#25131F]'
+                      }`}
+                    >
                       {n.title}
                     </p>
                     <p className="text-xs text-[#6B5362] mt-1 leading-relaxed">{n.body}</p>
@@ -175,7 +176,7 @@ export function NotificationsPage() {
                 {!n.read && (
                   <button
                     type="button"
-                    onClick={() => markNotificationRead(n.id)}
+                    onClick={() => void markNotificationRead(n.id)}
                     className="h-8 px-2.5 rounded-lg text-[11px] font-semibold text-[#D91F55] hover:bg-[#FCE7EF] whitespace-nowrap shrink-0"
                   >
                     Mark read

@@ -1,0 +1,369 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Private user account, PII, preferences, and safety configuration owned by an authenticated adult.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "role": { "type": "string", "enum": ["client", "provider"] },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "initials": { "type": "string", "minLength": 1, "maxLength": 4 },
+        "avatarUrl": { "type": "string", "maxLength": 200000 },
+        "neighborhood": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "city": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "bio": { "type": "string", "maxLength": 600 },
+        "ageConfirmed": { "type": "boolean" },
+        "isVerified": { "type": "boolean" },
+        "accountStatus": { "type": "string", "enum": ["active", "suspended"] },
+        "preferredCurrency": { "type": "string", "enum": ["KES", "USD"] },
+        "savedProviderIds": { "type": "array" },
+        "recentlyViewedIds": { "type": "array" },
+        "blockedIds": { "type": "array" },
+        "privacy": { "type": "object" },
+        "security": { "type": "object" },
+        "trustedContact": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "role",
+        "displayName",
+        "email",
+        "initials",
+        "neighborhood",
+        "city",
+        "ageConfirmed",
+        "isVerified",
+        "accountStatus",
+        "preferredCurrency",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ProviderProfile": {
+      "title": "ProviderProfile",
+      "description": "Public companion marketplace listing centered on Nairobi neighborhoods without PII.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "age": { "type": "number" },
+        "headline": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "shortBio": { "type": "string", "maxLength": 320 },
+        "fullBio": { "type": "string", "maxLength": 2000 },
+        "neighborhood": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "city": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "startingPriceKes": { "type": "number" },
+        "rating": { "type": "number" },
+        "reviewCount": { "type": "number" },
+        "profileViews": { "type": "number" },
+        "isOnline": { "type": "boolean" },
+        "availabilityLabel": { "type": "string", "maxLength": 60 },
+        "isFeatured": { "type": "boolean" },
+        "isDiscreetPortfolio": { "type": "boolean" },
+        "isDemoSample": { "type": "boolean" },
+        "verificationStatus": { "type": "string", "enum": ["verified", "pending", "unverified", "rejected"] },
+        "accountStatus": { "type": "string", "enum": ["active", "suspended"] },
+        "joinedDate": { "type": "string", "maxLength": 30 },
+        "responseTime": { "type": "string", "maxLength": 60 },
+        "languages": { "type": "array" },
+        "serviceAreas": { "type": "array" },
+        "durations": { "type": "array" },
+        "boundaries": { "type": "array" },
+        "categories": { "type": "array" },
+        "photos": { "type": "array" },
+        "services": { "type": "array" },
+        "availability": { "type": "array" },
+        "cancellationPolicy": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerUid",
+        "displayName",
+        "age",
+        "headline",
+        "shortBio",
+        "fullBio",
+        "neighborhood",
+        "city",
+        "lat",
+        "lng",
+        "startingPriceKes",
+        "rating",
+        "reviewCount",
+        "profileViews",
+        "isOnline",
+        "availabilityLabel",
+        "isFeatured",
+        "isDemoSample",
+        "verificationStatus",
+        "accountStatus",
+        "cancellationPolicy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ProviderReview": {
+      "title": "ProviderReview",
+      "description": "Verified client review stored under a companion profile.",
+      "type": "object",
+      "properties": {
+        "clientId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "providerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "clientName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "rating": { "type": "number" },
+        "comment": { "type": "string", "minLength": 1, "maxLength": 800 },
+        "serviceTitle": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "verifiedBooking": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clientId", "providerId", "clientName", "rating", "comment", "serviceTitle", "verifiedBooking", "createdAt"]
+    },
+    "Booking": {
+      "title": "Booking",
+      "description": "Booking request and lifecycle state between a client and companion.",
+      "type": "object",
+      "properties": {
+        "referenceCode": { "type": "string", "minLength": 4, "maxLength": 20 },
+        "clientId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "clientName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "clientInitials": { "type": "string", "minLength": 1, "maxLength": 4 },
+        "providerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "providerOwnerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "providerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "providerPhoto": { "type": "string", "maxLength": 200000 },
+        "providerNeighborhood": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "serviceId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "serviceTitle": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "date": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "time": { "type": "string", "minLength": 4, "maxLength": 10 },
+        "durationHours": { "type": "number" },
+        "hourlyRateKes": { "type": "number" },
+        "subtotalKes": { "type": "number" },
+        "platformFeeKes": { "type": "number" },
+        "totalAmountKes": { "type": "number" },
+        "providerPayoutKes": { "type": "number" },
+        "meetingArrangement": { "type": "string", "maxLength": 60 },
+        "venueNotes": { "type": "string", "maxLength": 300 },
+        "clientNotes": { "type": "string", "maxLength": 500 },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "accepted", "rejected", "confirmed", "in_progress", "completed", "cancelled"]
+        },
+        "rejectionReason": { "type": "string", "maxLength": 300 },
+        "cancellationReason": { "type": "string", "maxLength": 300 },
+        "cancelledBy": { "type": "string", "enum": ["client", "provider", "admin"] },
+        "locationSharing": { "type": "object" },
+        "reviewSubmitted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "referenceCode",
+        "clientId",
+        "clientName",
+        "clientInitials",
+        "providerId",
+        "providerOwnerUid",
+        "providerName",
+        "providerNeighborhood",
+        "serviceId",
+        "serviceTitle",
+        "date",
+        "time",
+        "durationHours",
+        "hourlyRateKes",
+        "subtotalKes",
+        "platformFeeKes",
+        "totalAmountKes",
+        "providerPayoutKes",
+        "meetingArrangement",
+        "status",
+        "locationSharing",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "Direct private chat thread between a client and companion.",
+      "type": "object",
+      "properties": {
+        "clientId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "clientName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "clientInitials": { "type": "string", "minLength": 1, "maxLength": 4 },
+        "providerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "providerOwnerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "providerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "providerPhoto": { "type": "string", "maxLength": 200000 },
+        "providerNeighborhood": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "lastMessageText": { "type": "string", "maxLength": 600 },
+        "lastMessageSenderId": { "type": "string", "maxLength": 128 },
+        "unreadByClient": { "type": "number" },
+        "unreadByProvider": { "type": "number" },
+        "isBlocked": { "type": "boolean" },
+        "blockedBy": { "type": "string", "enum": ["client", "provider"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "clientId",
+        "clientName",
+        "clientInitials",
+        "providerId",
+        "providerOwnerUid",
+        "providerName",
+        "providerNeighborhood",
+        "lastMessageText",
+        "unreadByClient",
+        "unreadByProvider",
+        "isBlocked",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Individual message inside a conversation subcollection.",
+      "type": "object",
+      "properties": {
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "senderRole": { "type": "string", "enum": ["client", "provider", "system"] },
+        "text": { "type": "string", "minLength": 1, "maxLength": 1200 },
+        "read": { "type": "boolean" },
+        "bookingRef": { "type": "string", "maxLength": 30 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["senderId", "senderRole", "text", "read", "createdAt"]
+    },
+    "AppNotification": {
+      "title": "AppNotification",
+      "description": "Real-time in-app notification addressed to a specific recipient UID.",
+      "type": "object",
+      "properties": {
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "recipientId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "recipientRole": { "type": "string", "enum": ["client", "provider"] },
+        "type": {
+          "type": "string",
+          "enum": [
+            "booking_request",
+            "booking_accepted",
+            "booking_rejected",
+            "booking_confirmed",
+            "booking_cancelled",
+            "booking_completed",
+            "booking_reminder",
+            "message",
+            "payment",
+            "verification"
+          ]
+        },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "read": { "type": "boolean" },
+        "relatedBookingId": { "type": "string", "maxLength": 128 },
+        "relatedConversationId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["senderId", "recipientId", "recipientRole", "type", "title", "body", "read", "createdAt", "updatedAt"]
+    },
+    "SwipeAction": {
+      "title": "SwipeAction",
+      "description": "Client swipe left/right interaction on nearby Nairobi companion cards.",
+      "type": "object",
+      "properties": {
+        "clientId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "providerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "direction": { "type": "string", "enum": ["left", "right"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clientId", "providerId", "direction", "createdAt"]
+    },
+    "SafetyReport": {
+      "title": "SafetyReport",
+      "description": "Trust & safety incident report filed by a verified user.",
+      "type": "object",
+      "properties": {
+        "reporterId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "reporterRole": { "type": "string", "enum": ["client", "provider"] },
+        "reporterName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "targetType": { "type": "string", "enum": ["provider", "client", "booking", "message"] },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "targetName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "reason": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "details": { "type": "string", "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["open", "reviewing", "resolved", "dismissed"] },
+        "resolutionNote": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reporterId", "reporterRole", "reporterName", "targetType", "targetId", "targetName", "reason", "status", "createdAt", "updatedAt"]
+    },
+    "SeedMarker": {
+      "title": "SeedMarker",
+      "description": "One-time sentinel document tracking initial Nairobi sample companion seeding.",
+      "type": "object",
+      "properties": {
+        "seededBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "version": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["seededBy", "version", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Admin capability registry keyed by Firebase Auth UID."
+    },
+    "/meta/{docId}": {
+      "schema": { "$ref": "#/entities/SeedMarker" },
+      "description": "Sentinel markers guarding one-time initialization tasks."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Private user account profiles and settings keyed by Auth UID."
+    },
+    "/providers/{providerId}": {
+      "schema": { "$ref": "#/entities/ProviderProfile" },
+      "description": "Public companion listings across Nairobi neighborhoods."
+    },
+    "/providers/{providerId}/reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/ProviderReview" },
+      "description": "Verified reviews scoped under each provider."
+    },
+    "/bookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/Booking" },
+      "description": "Client-to-provider booking requests and lifecycle states."
+    },
+    "/conversations/{conversationId}": {
+      "schema": { "$ref": "#/entities/Conversation" },
+      "description": "Direct messaging metadata between client and provider."
+    },
+    "/conversations/{conversationId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Messages belonging to a specific conversation."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/AppNotification" },
+      "description": "In-app notification feed scoped to recipientId."
+    },
+    "/swipes/{swipeId}": {
+      "schema": { "$ref": "#/entities/SwipeAction" },
+      "description": "Tinder-style swipe decisions made by clients on nearby companions."
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/SafetyReport" },
+      "description": "Trust & safety reports readable by reporter and admins."
+    }
+  }
+}

@@ -2,21 +2,23 @@ import React, { useMemo, useState } from 'react';
 import {
   ArrowRight,
   CalendarCheck,
+  LocateFixed,
   MapPin,
   Search,
-  Sparkles,
 } from 'lucide-react';
 import { useCherry } from '../../hooks/useCherry';
 import {
   ASSET_IMAGES,
-  MIAMI_NEIGHBORHOODS,
+  NAIROBI_NEIGHBORHOODS,
   SERVICE_CATEGORIES,
 } from '../../services/seedData';
 import { ProviderCard } from '../../components/ProviderCard';
-import { MiamiMap } from '../../components/MiamiMap';
+import { NairobiMap } from '../../components/NairobiMap';
+import { NearbySwipeDeck } from '../../components/NearbySwipeDeck';
 import { SafeImage } from '../../components/SafeImage';
 import {
   BOOKING_STATUS_META,
+  formatCurrency,
   formatDate,
   formatTime12h,
   getPrimaryPhoto,
@@ -24,30 +26,49 @@ import {
 
 export function ClientHome() {
   const {
-    state,
-    activeClient,
+    firebaseUser,
+    userAccount,
+    providers,
+    bookings,
+    currency,
+    selectedLocation,
     setSelectedLocation,
+    locationLabel,
+    requestUserLocation,
+    getProviderDistanceKm,
     navigateClient,
     toggleSaveProvider,
     viewProviderProfile,
     openBookingModal,
+    startOrOpenConversation,
+    seedNairobiSampleData,
   } = useCherry();
 
   const [searchInput, setSearchInput] = useState('');
 
+  const blockedIds = userAccount?.blockedIds ?? [];
+  const savedIds = userAccount?.savedProviderIds ?? [];
+  const recentlyViewedIds = userAccount?.recentlyViewedIds ?? [];
+
   const visibleProviders = useMemo(() => {
-    return state.providers.filter((p) => {
+    return providers.filter((p) => {
       if (p.accountStatus !== 'active') return false;
-      if (activeClient.blockedIds.includes(p.id)) return false;
-      if (state.selectedLocation !== 'All Miami') {
+      if (blockedIds.includes(p.id)) return false;
+      if (selectedLocation !== 'All Nairobi') {
         return (
-          p.neighborhood === state.selectedLocation ||
-          p.serviceAreas.includes(state.selectedLocation)
+          p.neighborhood === selectedLocation ||
+          p.serviceAreas.includes(selectedLocation)
         );
       }
       return true;
     });
-  }, [state.providers, state.selectedLocation, activeClient.blockedIds]);
+  }, [providers, selectedLocation, blockedIds]);
+
+  const nearbySorted = useMemo(() => {
+    return [...visibleProviders].sort(
+      (a, b) => getProviderDistanceKm(a) - getProviderDistanceKm(b)
+    );
+  }, [visibleProviders, getProviderDistanceKm]);
 
   const featuredProviders = useMemo(
     () => visibleProviders.filter((p) => p.isFeatured),
@@ -61,21 +82,21 @@ export function ClientHome() {
 
   const recentlyViewed = useMemo(
     () =>
-      activeClient.recentlyViewedIds
-        .map((id) => state.providers.find((p) => p.id === id && p.accountStatus === 'active'))
+      recentlyViewedIds
+        .map((id) => providers.find((p) => p.id === id && p.accountStatus === 'active'))
         .filter((p): p is NonNullable<typeof p> => Boolean(p))
         .slice(0, 4),
-    [activeClient.recentlyViewedIds, state.providers]
+    [recentlyViewedIds, providers]
   );
 
   const activeBookings = useMemo(
     () =>
-      state.bookings.filter(
+      bookings.filter(
         (b) =>
-          b.clientId === activeClient.id &&
+          b.clientId === firebaseUser?.uid &&
           ['pending', 'accepted', 'confirmed', 'in_progress'].includes(b.status)
       ),
-    [state.bookings, activeClient.id]
+    [bookings, firebaseUser?.uid]
   );
 
   const handleSearchSubmit = (e: React.FormEvent) => {
@@ -83,7 +104,7 @@ export function ClientHome() {
     navigateClient('explore', { search: searchInput, category: 'All' });
   };
 
-  const firstName = activeClient.displayName.split(' ')[0];
+  const firstName = (userAccount?.displayName || 'Member').split(' ')[0];
 
   const greeting = (() => {
     const h = new Date().getHours();
@@ -93,52 +114,61 @@ export function ClientHome() {
   })();
 
   return (
-    <div className="space-y-10">
+    <div className="space-y-9">
       {/* Hero Banner & Search Bar */}
       <section className="relative rounded-3xl overflow-hidden bg-[#25131F] text-white border border-[#EFE0E7]">
         <div className="absolute inset-0">
           <SafeImage
-            src={ASSET_IMAGES.heroMiami}
-            alt="Miami sunset waterfront skyline"
+            src={ASSET_IMAGES.heroSunset}
+            alt="Golden hour sunset terrace ambiance"
             className="w-full h-full object-cover"
             objectPosition="object-center"
           />
-          <div className="absolute inset-0 bg-gradient-to-r from-[#25131F]/92 via-[#25131F]/74 to-[#25131F]/40" />
+          <div className="absolute inset-0 bg-gradient-to-r from-[#25131F]/92 via-[#25131F]/76 to-[#25131F]/42" />
         </div>
 
-        <div className="relative z-10 p-6 sm:p-8 lg:p-11 flex flex-col gap-6 max-w-3xl">
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-white/80">
-            <label className="inline-flex items-center gap-1.5">
+        <div className="relative z-10 p-5 sm:p-8 lg:p-11 flex flex-col gap-5 max-w-3xl">
+          <div className="flex flex-wrap items-center gap-2.5 text-xs text-white/85">
+            <label className="inline-flex items-center gap-1.5 bg-white/10 px-2.5 py-1.5 rounded-lg border border-white/15">
               <MapPin className="w-3.5 h-3.5 text-[#FF8DB7]" />
-              <span className="sr-only">Select Miami neighborhood</span>
+              <span className="sr-only">Select Nairobi neighborhood</span>
               <select
-                value={state.selectedLocation}
+                value={selectedLocation}
                 onChange={(e) => setSelectedLocation(e.target.value)}
                 className="bg-transparent text-white font-medium focus:outline-none cursor-pointer pr-1"
               >
-                {MIAMI_NEIGHBORHOODS.map((n) => (
+                {NAIROBI_NEIGHBORHOODS.map((n) => (
                   <option key={n} value={n} className="text-[#25131F] bg-white">
                     {n}
                   </option>
                 ))}
               </select>
             </label>
-            <span aria-hidden="true">·</span>
-            <span>{availableNow.length} companions available today</span>
+
+            <button
+              type="button"
+              onClick={requestUserLocation}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white/12 hover:bg-white/20 border border-white/20 text-white font-medium transition-colors"
+            >
+              <LocateFixed className="w-3.5 h-3.5 text-[#FF8DB7]" />
+              <span>{locationLabel}</span>
+            </button>
+
+            <span className="text-white/75">{availableNow.length} available nearby today</span>
           </div>
 
           <div>
             <p className="text-sm text-[#FF8DB7] font-medium">
               {greeting}, {firstName}
             </p>
-            <h1 className="font-display text-3xl sm:text-4xl lg:text-[2.75rem] font-semibold leading-[1.12] mt-1 text-balance">
-              Discreet, curated companionship across Miami.
+            <h1 className="font-display text-2xl sm:text-4xl lg:text-[2.75rem] font-semibold leading-[1.12] mt-1 text-balance">
+              Discreet, curated companionship across Nairobi.
             </h1>
           </div>
 
           <form
             onSubmit={handleSearchSubmit}
-            className="flex flex-col sm:flex-row gap-2.5 bg-white p-1.5 rounded-2xl shadow-lg shadow-black/20"
+            className="flex flex-col sm:flex-row gap-2 bg-white p-1.5 rounded-2xl shadow-lg shadow-black/20"
           >
             <div className="relative flex-1 flex items-center">
               <Search className="w-4.5 h-4.5 text-[#6B5362] absolute left-3.5" />
@@ -146,7 +176,7 @@ export function ClientHome() {
                 type="text"
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
-                placeholder="Search by name, neighborhood, language, or occasion..."
+                placeholder="Search Westlands, Kilimani, name, or occasion..."
                 className="w-full h-11 pl-10 pr-3 text-sm text-[#25131F] placeholder:text-[#8A7280] bg-transparent focus:outline-none"
               />
             </div>
@@ -159,6 +189,25 @@ export function ClientHome() {
           </form>
         </div>
       </section>
+
+      {/* Empty marketplace prompt if needed */}
+      {providers.length === 0 && (
+        <div className="bg-white border border-[#EFE0E7] rounded-2xl p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+          <div>
+            <p className="text-sm font-semibold text-[#25131F]">Nairobi companion directory</p>
+            <p className="text-xs text-[#6B5362] mt-0.5">
+              Load the curated Nairobi sample profiles across Westlands, Kilimani, and Karen.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void seedNairobiSampleData()}
+            className="h-10 px-4 rounded-xl bg-[#F42E85] text-white text-xs font-semibold hover:bg-[#D91F55]"
+          >
+            Load Nairobi companions
+          </button>
+        </div>
+      )}
 
       {/* Quick access to active bookings (if any) */}
       {activeBookings.length > 0 && (
@@ -191,7 +240,97 @@ export function ClientHome() {
         </section>
       )}
 
-      {/* Popular categories interactive selector */}
+      {/* Tinder-style Swipe & Discover Nearby */}
+      <section className="space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+          <div>
+            <p className="text-xs font-medium text-[#D91F55]">Swipe left or right</p>
+            <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[#25131F] mt-0.5">
+              Swipe &amp; discover nearby
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={requestUserLocation}
+            className="text-xs font-semibold text-[#D91F55] hover:underline inline-flex items-center gap-1.5 self-start sm:self-auto"
+          >
+            <LocateFixed className="w-3.5 h-3.5" />
+            Update my distance ({locationLabel})
+          </button>
+        </div>
+
+        <NearbySwipeDeck
+          providers={nearbySorted}
+          onViewProfile={viewProviderProfile}
+          onMessage={(id) => {
+            void startOrOpenConversation(id);
+          }}
+          onBookNow={openBookingModal}
+        />
+      </section>
+
+      {/* Closest to you in Nairobi */}
+      {nearbySorted.length > 0 && (
+        <section className="space-y-4">
+          <div className="flex items-end justify-between gap-4">
+            <div>
+              <p className="text-xs font-medium text-[#D91F55]">Sorted by distance</p>
+              <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[#25131F] mt-0.5">
+                People near you in Nairobi
+              </h2>
+            </div>
+            <button
+              type="button"
+              onClick={() => navigateClient('explore')}
+              className="text-sm font-medium text-[#25131F] hover:text-[#D91F55] inline-flex items-center gap-1 whitespace-nowrap"
+            >
+              See all
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="flex gap-4 overflow-x-auto no-scrollbar pb-2 -mx-1 px-1 snap-x">
+            {nearbySorted.slice(0, 6).map((p) => {
+              const distKm = getProviderDistanceKm(p);
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => viewProviderProfile(p.id)}
+                  className="snap-start shrink-0 w-56 sm:w-64 bg-white border border-[#EFE0E7] hover:border-[#F42E85] rounded-2xl overflow-hidden text-left transition-all"
+                >
+                  <div className="relative aspect-[4/4.3]">
+                    <SafeImage
+                      src={getPrimaryPhoto(p)}
+                      alt={p.displayName}
+                      fallbackName={p.displayName}
+                      className="w-full h-full object-cover"
+                    />
+                    <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-[#25131F]/80 to-transparent" />
+                    <div className="absolute top-2.5 left-2.5 px-2.5 py-1 rounded-full bg-black/55 backdrop-blur-xs text-[11px] font-medium text-white tabular-nums">
+                      ~{distKm} km away
+                    </div>
+                    <div className="absolute bottom-2.5 left-3 right-3 text-white">
+                      <p className="font-display text-lg font-semibold leading-tight truncate">
+                        {p.displayName}, {p.age}
+                      </p>
+                      <p className="text-[11px] text-white/85 truncate">{p.neighborhood}</p>
+                    </div>
+                  </div>
+                  <div className="p-3.5 flex items-center justify-between text-xs">
+                    <span className="text-[#6B5362] truncate max-w-[115px]">{p.availabilityLabel}</span>
+                    <span className="font-semibold text-[#25131F] tabular-nums">
+                      {formatCurrency(p.startingPriceKes, currency)}/hr
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* Popular categories */}
       <section className="space-y-3">
         <div className="flex items-center justify-between">
           <h2 className="font-display text-xl sm:text-2xl font-semibold text-[#25131F]">
@@ -219,14 +358,11 @@ export function ClientHome() {
         </div>
       </section>
 
-      {/* Featured Providers */}
+      {/* Featured Companions */}
       <section className="space-y-4">
         <div className="flex items-end justify-between gap-4">
           <div>
-            <p className="text-xs font-medium text-[#D91F55] inline-flex items-center gap-1">
-              <Sparkles className="w-3.5 h-3.5" />
-              Editorial selection
-            </p>
+            <p className="text-xs font-medium text-[#D91F55]">Curated selection</p>
             <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[#25131F] mt-0.5">
               Featured companions
             </h2>
@@ -247,8 +383,8 @@ export function ClientHome() {
               <ProviderCard
                 key={provider.id}
                 provider={provider}
-                isSaved={activeClient.savedProviderIds.includes(provider.id)}
-                onToggleSave={toggleSaveProvider}
+                isSaved={savedIds.includes(provider.id)}
+                onToggleSave={(id) => void toggleSaveProvider(id)}
                 onViewProfile={viewProviderProfile}
                 onBookNow={openBookingModal}
               />
@@ -257,14 +393,14 @@ export function ClientHome() {
         ) : (
           <div className="bg-white border border-[#EFE0E7] rounded-2xl p-8 text-center">
             <p className="text-sm text-[#6B5362]">
-              No featured companions currently serve {state.selectedLocation}.
+              No featured companions currently serve {selectedLocation}.
             </p>
             <button
               type="button"
-              onClick={() => setSelectedLocation('All Miami')}
+              onClick={() => setSelectedLocation('All Nairobi')}
               className="mt-3 h-10 px-4 rounded-xl bg-[#FCE7EF] text-[#D91F55] text-xs font-semibold"
             >
-              Show all Miami
+              Show all Nairobi
             </button>
           </div>
         )}
@@ -272,7 +408,6 @@ export function ClientHome() {
 
       {/* Available Now & Recently Viewed Split */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-        {/* Available today */}
         <div className="lg:col-span-7 space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="font-display text-2xl font-semibold text-[#25131F]">
@@ -304,10 +439,10 @@ export function ClientHome() {
                       {p.displayName}, {p.age}
                     </p>
                     <p className="text-xs text-[#6B5362] truncate mt-0.5">
-                      {p.neighborhood} · {p.responseTime}
+                      {p.neighborhood} · ~{getProviderDistanceKm(p)} km · {p.responseTime}
                     </p>
                     <p className="text-xs text-emerald-700 font-medium mt-0.5 tabular-nums">
-                      {p.availabilityLabel} · From ${p.startingPrice}/hr
+                      {p.availabilityLabel} · From {formatCurrency(p.startingPriceKes, currency)}/hr
                     </p>
                   </div>
                 </button>
@@ -323,49 +458,54 @@ export function ClientHome() {
           </div>
         </div>
 
-        {/* Recently viewed */}
         <div className="lg:col-span-5 space-y-4">
           <h2 className="font-display text-2xl font-semibold text-[#25131F]">
             Recently viewed
           </h2>
-          <div className="grid grid-cols-2 gap-3">
-            {recentlyViewed.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => viewProviderProfile(p.id)}
-                className="group relative aspect-[3/4] rounded-2xl overflow-hidden border border-[#EFE0E7] text-left"
-              >
-                <SafeImage
-                  src={getPrimaryPhoto(p)}
-                  alt={p.displayName}
-                  fallbackName={p.displayName}
-                  isDiscreet={p.isDiscreetPortfolio}
-                  subtleLabel="Private"
-                  className="w-full h-full transition-transform duration-500 group-hover:scale-105"
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-[#25131F]/80 via-transparent to-transparent" />
-                <div className="absolute bottom-3 left-3 right-3 text-white">
-                  <p className="font-display text-base font-semibold leading-tight truncate">
-                    {p.displayName}
-                  </p>
-                  <p className="text-[11px] text-white/80 truncate">{p.neighborhood}</p>
-                </div>
-              </button>
-            ))}
-          </div>
+          {recentlyViewed.length === 0 ? (
+            <div className="bg-white border border-[#EFE0E7] rounded-2xl p-6 text-xs text-[#6B5362]">
+              Profiles you open while exploring Nairobi will appear here for quick access.
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-3">
+              {recentlyViewed.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => viewProviderProfile(p.id)}
+                  className="group relative aspect-[3/4] rounded-2xl overflow-hidden border border-[#EFE0E7] text-left"
+                >
+                  <SafeImage
+                    src={getPrimaryPhoto(p)}
+                    alt={p.displayName}
+                    fallbackName={p.displayName}
+                    isDiscreet={p.isDiscreetPortfolio}
+                    subtleLabel="Private"
+                    className="w-full h-full transition-transform duration-500 group-hover:scale-105"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-[#25131F]/80 via-transparent to-transparent" />
+                  <div className="absolute bottom-3 left-3 right-3 text-white">
+                    <p className="font-display text-base font-semibold leading-tight truncate">
+                      {p.displayName}
+                    </p>
+                    <p className="text-[11px] text-white/80 truncate">{p.neighborhood}</p>
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       </section>
 
-      {/* Interactive Miami Map Preview */}
+      {/* Interactive Nairobi Map Preview */}
       <section className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
           <div>
             <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[#25131F]">
-              Miami neighborhood map
+              Nairobi live map
             </h2>
             <p className="text-sm text-[#6B5362] mt-0.5">
-              Approximate privacy zones only — exact meeting locations remain protected until confirmation.
+              Approximate neighborhood pins across Westlands, Kilimani, Riverside, Karen, and Gigiri.
             </p>
           </div>
           <button
@@ -377,11 +517,11 @@ export function ClientHome() {
           </button>
         </div>
 
-        <MiamiMap
+        <NairobiMap
           providers={visibleProviders}
           onViewProfile={viewProviderProfile}
           onBookNow={openBookingModal}
-          heightClass="h-[380px] sm:h-[420px]"
+          heightClass="h-[360px] sm:h-[420px]"
         />
       </section>
     </div>

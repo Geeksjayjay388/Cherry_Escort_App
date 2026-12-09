@@ -1,6 +1,7 @@
 import React from 'react';
 import { BadgeCheck, Bookmark, MapPin, Star } from 'lucide-react';
 import { ProviderProfile } from '../types';
+import { useCherry } from '../hooks/useCherry';
 import { formatCurrency, getPrimaryPhoto } from '../utils/format';
 import { SafeImage } from './SafeImage';
 
@@ -21,7 +22,9 @@ export function ProviderCard({
   onBookNow,
   layout = 'grid',
 }: ProviderCardProps) {
+  const { currency, getProviderDistanceKm } = useCherry();
   const primaryPhoto = getPrimaryPhoto(provider);
+  const distanceKm = getProviderDistanceKm(provider);
 
   if (layout === 'list') {
     return (
@@ -72,7 +75,7 @@ export function ProviderCard({
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#6B5362] mt-1">
               <span className="inline-flex items-center gap-1">
                 <MapPin className="w-3.5 h-3.5" />
-                {provider.neighborhood} · ~{provider.distanceMiles} mi
+                {provider.neighborhood} · ~{distanceKm} km
               </span>
               <span aria-hidden="true">·</span>
               <span className="inline-flex items-center gap-1 text-[#25131F] font-medium tabular-nums">
@@ -96,7 +99,9 @@ export function ProviderCard({
 
           <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[#EFE0E7]">
             <p className="text-sm text-[#25131F] tabular-nums">
-              <span className="font-semibold text-base">{formatCurrency(provider.startingPrice)}</span>
+              <span className="font-semibold text-base">
+                {formatCurrency(provider.startingPriceKes, currency)}
+              </span>
               <span className="text-[#6B5362] text-xs"> / hr starting</span>
             </p>
             <div className="flex items-center gap-2">
@@ -148,11 +153,11 @@ export function ProviderCard({
                 )}
               </p>
               <p className="text-xs text-white/85 mt-0.5 truncate">
-                {provider.neighborhood} · ~{provider.distanceMiles} mi
+                {provider.neighborhood} · ~{distanceKm} km
               </p>
             </div>
             <p className="text-sm font-semibold tabular-nums whitespace-nowrap shrink-0">
-              {formatCurrency(provider.startingPrice)}
+              {formatCurrency(provider.startingPriceKes, currency)}
               <span className="text-[11px] font-normal text-white/80">/hr</span>
             </p>
           </div>

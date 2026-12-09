@@ -22,24 +22,30 @@ import {
 
 export function ProviderDashboard() {
   const {
-    state,
+    firebaseUser,
     activeProvider,
-    setActiveProviderAccount,
+    bookings,
+    notifications,
+    currency,
     toggleProviderOnline,
     navigateProvider,
     acceptBookingRequest,
     rejectBookingRequest,
-    switchRole,
   } = useCherry();
 
+  const uid = firebaseUser?.uid ?? '';
+
   const completion = useMemo(
-    () => calculateProfileCompletion(activeProvider),
+    () => (activeProvider ? calculateProfileCompletion(activeProvider) : { percent: 0, missing: [] }),
     [activeProvider]
   );
 
   const myBookings = useMemo(
-    () => state.bookings.filter((b) => b.providerId === activeProvider.id),
-    [state.bookings, activeProvider.id]
+    () =>
+      bookings.filter(
+        (b) => b.providerOwnerUid === uid || (activeProvider ? b.providerId === activeProvider.id : false)
+      ),
+    [bookings, uid, activeProvider]
   );
 
   const pendingRequests = useMemo(
@@ -55,32 +61,41 @@ export function ProviderDashboard() {
     [myBookings]
   );
 
-  const myTransactions = useMemo(
-    () => state.transactions.filter((t) => t.providerId === activeProvider.id),
-    [state.transactions, activeProvider.id]
-  );
-
   const earnings = useMemo(() => {
-    const completed = myTransactions.filter((t) => t.status === 'completed');
-    const total = completed.reduce((s, t) => s + t.netPayout, 0);
-    const pending = myTransactions
-      .filter((t) => t.status === 'pending')
-      .reduce((s, t) => s + t.netPayout, 0);
-    const today = myBookings
-      .filter((b) => b.status === 'completed' || b.status === 'in_progress')
-      .slice(0, 1)
-      .reduce((s, b) => s + (b.status === 'in_progress' ? b.providerPayout : 0), 0);
-    const weekly = completed.slice(0, 2).reduce((s, t) => s + t.netPayout, 0);
-    return { today, weekly, monthly: total, pending };
-  }, [myTransactions, myBookings]);
+    const completed = myBookings.filter((b) => b.status === 'completed');
+    const pending = myBookings.filter((b) =>
+      ['accepted', 'confirmed', 'in_progress'].includes(b.status)
+    );
+    const completedKes = completed.reduce((s, b) => s + b.providerPayoutKes, 0);
+    const pendingKes = pending.reduce((s, b) => s + b.providerPayoutKes, 0);
+    const todayKes = myBookings
+      .filter((b) => b.status === 'in_progress')
+      .reduce((s, b) => s + b.providerPayoutKes, 0);
+    return {
+      todayKes,
+      weeklyKes: completedKes,
+      monthlyKes: completedKes,
+      pendingKes,
+    };
+  }, [myBookings]);
 
   const recentActivity = useMemo(
-    () =>
-      state.notifications
-        .filter((n) => n.recipientRole === 'provider' && n.recipientId === activeProvider.id)
-        .slice(0, 5),
-    [state.notifications, activeProvider.id]
+    () => notifications.filter((n) => n.recipientId === uid).slice(0, 5),
+    [notifications, uid]
   );
+
+  if (!activeProvider) {
+    return (
+      <div className="bg-white border border-[#EFE0E7] rounded-2xl p-10 text-center space-y-3">
+        <p className="font-display text-2xl font-semibold text-[#25131F]">
+          Setting up your companion profile...
+        </p>
+        <p className="text-sm text-[#6B5362]">
+          Your Nairobi companion profile is syncing with Firestore.
+        </p>
+      </div>
+    );
+  }
 
   const firstName = activeProvider.displayName.split(' ')[0];
 
@@ -103,22 +118,7 @@ export function ProviderDashboard() {
                 : `Verification ${activeProvider.verificationStatus}`}
             </span>
             <span aria-hidden="true">·</span>
-            <span>{activeProvider.neighborhood}, Miami</span>
-            <span aria-hidden="true">·</span>
-            <label className="inline-flex items-center gap-1">
-              <span>Account:</span>
-              <select
-                value={activeProvider.id}
-                onChange={(e) => setActiveProviderAccount(e.target.value)}
-                className="font-semibold text-[#25131F] bg-transparent focus:outline-none cursor-pointer"
-              >
-                {state.providers.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.displayName}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <span>{activeProvider.neighborhood}, Nairobi</span>
           </div>
           <h1 className="font-display text-3xl sm:text-4xl font-semibold text-[#25131F]">
             Welcome back, {firstName}
@@ -133,7 +133,7 @@ export function ProviderDashboard() {
         <div className="flex flex-wrap items-center gap-3 shrink-0">
           <button
             type="button"
-            onClick={() => toggleProviderOnline()}
+            onClick={() => void toggleProviderOnline()}
             className={`h-12 px-5 rounded-xl text-sm font-semibold inline-flex items-center gap-2.5 border transition-all whitespace-nowrap ${
               activeProvider.isOnline
                 ? 'bg-[#25131F] text-white border-[#25131F] hover:bg-[#3a1f31]'
@@ -158,36 +158,36 @@ export function ProviderDashboard() {
         </div>
       </section>
 
-      {/* KPI Metrics Row — Tabular numerals, clearly labeled simulated */}
+      {/* KPI Metrics Row */}
       <section className="space-y-2">
         <div className="flex items-center justify-between text-xs text-[#6B5362]">
           <span>Performance snapshot</span>
-          <span>Financial figures are simulated prototype data</span>
+          <span>Currency: {currency}</span>
         </div>
         <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
           <div className="bg-white border border-[#EFE0E7] rounded-2xl p-5">
-            <p className="text-xs text-[#6B5362]">Today’s earnings</p>
-            <p className="font-mono text-2xl font-semibold text-[#25131F] tabular-nums mt-2">
-              {formatCurrency(earnings.today)}
+            <p className="text-xs text-[#6B5362]">Active today</p>
+            <p className="font-mono text-xl sm:text-2xl font-semibold text-[#25131F] tabular-nums mt-2">
+              {formatCurrency(earnings.todayKes, currency)}
             </p>
-            <p className="text-[11px] text-[#6B5362] mt-1">Simulated · Active day</p>
+            <p className="text-[11px] text-[#6B5362] mt-1">In-progress bookings</p>
           </div>
 
           <div className="bg-white border border-[#EFE0E7] rounded-2xl p-5">
-            <p className="text-xs text-[#6B5362]">Weekly earnings</p>
-            <p className="font-mono text-2xl font-semibold text-[#25131F] tabular-nums mt-2">
-              {formatCurrency(earnings.weekly)}
+            <p className="text-xs text-[#6B5362]">Completed net</p>
+            <p className="font-mono text-xl sm:text-2xl font-semibold text-[#25131F] tabular-nums mt-2">
+              {formatCurrency(earnings.weeklyKes, currency)}
             </p>
-            <p className="text-[11px] text-[#6B5362] mt-1">Simulated · Last 7d</p>
+            <p className="text-[11px] text-[#6B5362] mt-1">Settled bookings</p>
           </div>
 
           <div className="bg-white border border-[#EFE0E7] rounded-2xl p-5">
-            <p className="text-xs text-[#6B5362]">Monthly earnings</p>
-            <p className="font-mono text-2xl font-semibold text-[#D91F55] tabular-nums mt-2">
-              {formatCurrency(earnings.monthly)}
+            <p className="text-xs text-[#6B5362]">Upcoming payouts</p>
+            <p className="font-mono text-xl sm:text-2xl font-semibold text-[#D91F55] tabular-nums mt-2">
+              {formatCurrency(earnings.pendingKes, currency)}
             </p>
             <p className="text-[11px] text-[#6B5362] mt-1 tabular-nums">
-              {formatCurrency(earnings.pending)} pending
+              {upcomingBookings.length} scheduled
             </p>
           </div>
 
@@ -195,17 +195,17 @@ export function ProviderDashboard() {
             <p className="text-xs text-[#6B5362] inline-flex items-center gap-1">
               <Eye className="w-3.5 h-3.5" /> Profile views
             </p>
-            <p className="font-mono text-2xl font-semibold text-[#25131F] tabular-nums mt-2">
+            <p className="font-mono text-xl sm:text-2xl font-semibold text-[#25131F] tabular-nums mt-2">
               {activeProvider.profileViews.toLocaleString()}
             </p>
-            <p className="text-[11px] text-[#6B5362] mt-1">Updates on client view</p>
+            <p className="text-[11px] text-[#6B5362] mt-1">Nairobi views</p>
           </div>
 
           <div className="col-span-2 lg:col-span-1 bg-white border border-[#EFE0E7] rounded-2xl p-5">
             <p className="text-xs text-[#6B5362] inline-flex items-center gap-1">
               <Star className="w-3.5 h-3.5 fill-[#F42E85] text-[#F42E85]" /> Average rating
             </p>
-            <p className="font-mono text-2xl font-semibold text-[#25131F] tabular-nums mt-2">
+            <p className="font-mono text-xl sm:text-2xl font-semibold text-[#25131F] tabular-nums mt-2">
               {activeProvider.rating.toFixed(2)}
             </p>
             <p className="text-[11px] text-[#6B5362] mt-1 tabular-nums">
@@ -232,7 +232,7 @@ export function ProviderDashboard() {
           </div>
           <p className="text-xs text-[#6B5362] truncate">
             {completion.missing.length === 0
-              ? 'Your profile is complete and optimized for Miami discovery.'
+              ? 'Your profile is complete and optimized for Nairobi discovery.'
               : `Next to complete: ${completion.missing.slice(0, 3).join(' · ')}`}
           </p>
         </div>
@@ -245,7 +245,7 @@ export function ProviderDashboard() {
         </button>
       </section>
 
-      {/* Main 2-column grid: Incoming Requests + Upcoming & Activity */}
+      {/* Main 2-column grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         {/* Incoming Requests */}
         <section className="lg:col-span-7 space-y-4">
@@ -264,18 +264,11 @@ export function ProviderDashboard() {
           </div>
 
           {pendingRequests.length === 0 ? (
-            <div className="bg-white border border-[#EFE0E7] rounded-2xl p-8 text-center space-y-3">
+            <div className="bg-white border border-[#EFE0E7] rounded-2xl p-8 text-center space-y-2">
               <p className="text-sm font-medium text-[#25131F]">No pending booking requests</p>
               <p className="text-xs text-[#6B5362] max-w-sm mx-auto">
-                Switch to the Client view and submit a booking request for {activeProvider.displayName} to see it appear here instantly.
+                New Nairobi client requests appear here in real time. Keep your gallery and weekly hours updated.
               </p>
-              <button
-                type="button"
-                onClick={() => switchRole('client')}
-                className="h-9 px-4 rounded-xl border border-[#EFE0E7] hover:border-[#F42E85] text-xs font-semibold text-[#25131F]"
-              >
-                Switch to Client view
-              </button>
             </div>
           ) : (
             <div className="space-y-3">
@@ -312,7 +305,7 @@ export function ProviderDashboard() {
                     </div>
                     <div className="text-right shrink-0">
                       <p className="font-mono text-base font-semibold text-[#25131F] tabular-nums">
-                        {formatCurrency(req.providerPayout)}
+                        {formatCurrency(req.providerPayoutKes, currency)}
                       </p>
                       <p className="text-[11px] text-[#6B5362]">Est. net</p>
                     </div>
@@ -325,7 +318,7 @@ export function ProviderDashboard() {
                   <div className="flex items-center gap-2 pt-2 border-t border-[#EFE0E7]">
                     <button
                       type="button"
-                      onClick={() => acceptBookingRequest(req.id)}
+                      onClick={() => void acceptBookingRequest(req.id)}
                       className="flex-1 h-10 rounded-xl bg-[#F42E85] hover:bg-[#D91F55] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
                     >
                       <Check className="w-4 h-4" />
@@ -333,7 +326,7 @@ export function ProviderDashboard() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => rejectBookingRequest(req.id)}
+                      onClick={() => void rejectBookingRequest(req.id)}
                       className="h-10 px-4 rounded-xl border border-[#EFE0E7] hover:border-rose-300 hover:text-[#D91F55] text-xs font-semibold text-[#6B5362] inline-flex items-center justify-center gap-1.5 transition-colors"
                     >
                       <X className="w-4 h-4" />
@@ -383,7 +376,7 @@ export function ProviderDashboard() {
                       </p>
                     </div>
                     <span className="font-mono text-sm font-semibold text-[#25131F] tabular-nums shrink-0">
-                      {formatCurrency(bk.providerPayout)}
+                      {formatCurrency(bk.providerPayoutKes, currency)}
                     </span>
                   </div>
                 ))}
