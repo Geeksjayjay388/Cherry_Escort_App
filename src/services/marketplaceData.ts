@@ -1,7 +1,9 @@
 import heroSunset from '../assets/images/cherry_hero_miami.webp';
+import companionDashboardHero from '../assets/images/companion_dashboard_hero_1796945642531.jpg';
 
 export const ASSET_IMAGES = {
   heroSunset,
+  companionDashboardHero,
 } as const;
 
 export const NAIROBI_NEIGHBORHOODS = [

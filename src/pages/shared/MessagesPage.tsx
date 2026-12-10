@@ -14,8 +14,10 @@ import {
   MessageCircle,
   Mic,
   MicOff,
+  MoreVertical,
   Navigation,
   Phone,
+  PhoneMissed,
   PhoneOff,
   RefreshCw,
   Search,
@@ -117,6 +119,8 @@ export function MessagesPage() {
     source: 'photo' | 'video' | 'note';
   } | null>(null);
   const [mediaCaption, setMediaCaption] = useState('');
+  const [chatActionsOpen, setChatActionsOpen] = useState(false);
+  const chatActionsRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const url = pendingMediaPreview?.previewUrl;
@@ -225,6 +229,7 @@ export function MessagesPage() {
   });
   useBackOverlay(payReqModalOpen, () => setPayReqModalOpen(false));
   useBackOverlay(Boolean(checkoutTarget), () => setCheckoutTarget(null));
+  useBackOverlay(!isDesktop && chatActionsOpen, () => setChatActionsOpen(false));
 
   const scopedConversations = useMemo(() => {
     const q = chatSearch.trim().toLowerCase();
@@ -389,6 +394,33 @@ export function MessagesPage() {
       void markConversationRead(currentConv.id);
     }
   }, [currentConv, activeMessages, isProvider, uid, isChatVisible, markConversationRead]);
+
+  useEffect(() => {
+    setChatActionsOpen(false);
+  }, [currentConv?.id]);
+
+  useEffect(() => {
+    if (!chatActionsOpen) return;
+    const handleOutside = (event: MouseEvent | TouchEvent) => {
+      if (
+        chatActionsRef.current &&
+        !chatActionsRef.current.contains(event.target as Node)
+      ) {
+        setChatActionsOpen(false);
+      }
+    };
+    const handleKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setChatActionsOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('touchstart', handleOutside);
+    window.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('touchstart', handleOutside);
+      window.removeEventListener('keydown', handleKey);
+    };
+  }, [chatActionsOpen]);
 
   useEffect(() => {
     const stream = chatStreamRef.current;
@@ -762,8 +794,18 @@ export function MessagesPage() {
                             unread > 0 ? 'font-medium text-[#25131F]' : 'text-[#6B5362]'
                           }`}
                         >
-                          {lastSentByMe && !conv.isBlocked && (
-                            (isProvider ? conv.unreadByClient === 0 : conv.unreadByProvider === 0) ? (
+                          {!conv.isBlocked &&
+                          (conv.lastMessageText === 'Missed voice call' ||
+                            conv.lastMessageText === 'Missed video call') ? (
+                            conv.lastMessageText === 'Missed video call' ? (
+                              <VideoOff className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                            ) : (
+                              <PhoneMissed className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                            )
+                          ) : (
+                            lastSentByMe &&
+                            !conv.isBlocked &&
+                            ((isProvider ? conv.unreadByClient === 0 : conv.unreadByProvider === 0) ? (
                               <CheckCheck
                                 className="w-4 h-4 stroke-[2.4] text-[#0EA5E9] shrink-0"
                                 aria-label="Read"
@@ -773,9 +815,17 @@ export function MessagesPage() {
                                 className="w-4 h-4 stroke-[2.4] text-[#64748B] shrink-0"
                                 aria-label="Delivered"
                               />
-                            )
+                            ))
                           )}
-                          <span className="truncate">
+                          <span
+                            className={`truncate ${
+                              !conv.isBlocked &&
+                              (conv.lastMessageText === 'Missed voice call' ||
+                                conv.lastMessageText === 'Missed video call')
+                                ? 'text-rose-700 font-medium'
+                                : ''
+                            }`}
+                          >
                             {conv.isBlocked ? 'Blocked chat' : conv.lastMessageText}
                           </span>
                         </p>
@@ -801,7 +851,7 @@ export function MessagesPage() {
             {currentConv ? (
               <>
                 {/* Conversation header */}
-                <div data-cherry-chat-header="" className="px-3 sm:px-6 min-h-[72px] bg-white/92 backdrop-blur-xl border-b border-[#EEE6E9] flex items-center justify-between gap-2 shrink-0">
+                <div data-cherry-chat-header="" className="relative z-20 px-3 sm:px-6 min-h-[72px] bg-white/92 backdrop-blur-xl border-b border-[#EEE6E9] flex items-center justify-between gap-2 shrink-0">
                   <div className="flex items-center gap-2 min-w-0 flex-1">
                     <button
                       type="button"
@@ -909,7 +959,7 @@ export function MessagesPage() {
                           }`,
                         })
                       }
-                      className="h-9 px-2.5 rounded-full text-xs text-[#6B5362] hover:text-[#D91F55] hover:bg-rose-50 inline-flex items-center gap-1"
+                      className="hidden md:inline-flex h-9 px-2.5 rounded-full text-xs text-[#6B5362] hover:text-[#D91F55] hover:bg-rose-50 items-center gap-1"
                       title="Report chat"
                     >
                       <Flag className="w-3.5 h-3.5" />
@@ -919,7 +969,7 @@ export function MessagesPage() {
                       <button
                         type="button"
                         onClick={() => void toggleBlockConversation(currentConv.id)}
-                        className={`h-9 px-2.5 rounded-full text-xs inline-flex items-center gap-1 ${
+                        className={`hidden md:inline-flex h-9 px-2.5 rounded-full text-xs items-center gap-1 ${
                           currentUserBlockedConversation
                             ? 'bg-rose-50 text-[#D91F55] font-semibold'
                             : 'text-[#6B5362] hover:text-[#D91F55] hover:bg-rose-50'
@@ -932,6 +982,72 @@ export function MessagesPage() {
                         </span>
                       </button>
                     )}
+
+                    {/* Mobile 3-dots actions dropdown */}
+                    <div ref={chatActionsRef} className="relative md:hidden">
+                      <button
+                        type="button"
+                        onClick={() => setChatActionsOpen((prev) => !prev)}
+                        className="w-9 h-9 rounded-full bg-[#F7E9ED]/85 hover:bg-[#F7E9ED] text-[#6B5362] hover:text-[#24181E] inline-flex items-center justify-center transition-colors"
+                        aria-label="Chat options"
+                        aria-expanded={chatActionsOpen}
+                        aria-haspopup="menu"
+                      >
+                        <MoreVertical className="w-4 h-4" />
+                      </button>
+
+                      {chatActionsOpen && (
+                        <div
+                          role="menu"
+                          className="absolute right-0 top-11 z-40 w-48 rounded-2xl bg-white/96 backdrop-blur-xl border border-[#EFE0E7] shadow-[0_16px_40px_rgba(37,19,31,0.16)] py-1.5 overflow-hidden"
+                        >
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setChatActionsOpen(false);
+                              openReportModal({
+                                targetType: 'message',
+                                targetId: currentConv.id,
+                                targetName: `Chat with ${
+                                  isProvider ? currentConv.clientName : currentConv.providerName
+                                }`,
+                              });
+                            }}
+                            className="w-full min-h-[42px] px-3.5 py-2 text-left text-xs font-medium text-[#25131F] hover:bg-[#FFF5F8] flex items-center gap-2.5 transition-colors"
+                          >
+                            <Flag className="w-4 h-4 text-[#D91F55] shrink-0" />
+                            <span>Flag / Report chat</span>
+                          </button>
+
+                          {(!currentConv.isBlocked || currentUserBlockedConversation) && (
+                            <>
+                              <div className="h-px bg-[#EFE0E7] my-1" />
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  setChatActionsOpen(false);
+                                  void toggleBlockConversation(currentConv.id);
+                                }}
+                                className={`w-full min-h-[42px] px-3.5 py-2 text-left text-xs font-medium hover:bg-rose-50 flex items-center gap-2.5 transition-colors ${
+                                  currentUserBlockedConversation
+                                    ? 'text-[#D91F55] font-semibold'
+                                    : 'text-[#6B5362] hover:text-[#D91F55]'
+                                }`}
+                              >
+                                <Ban className="w-4 h-4 shrink-0" />
+                                <span>
+                                  {currentUserBlockedConversation
+                                    ? 'Unblock account'
+                                    : 'Block account'}
+                                </span>
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 </div>
 
@@ -1006,8 +1122,27 @@ export function MessagesPage() {
                     </p>
                   ) : (
                     activeMessages.map((msg) => {
-                      // System escrow confirmation pills
+                      // System missed calls & escrow confirmation pills
                       if (msg.messageType === 'system') {
+                        const isMissedVideo = msg.text.startsWith('Missed video call');
+                        const isMissedVoice = msg.text.startsWith('Missed voice call');
+                        if (isMissedVideo || isMissedVoice) {
+                          return (
+                            <div key={msg.id} className="flex justify-center my-2">
+                              <div className="px-3.5 py-2 rounded-2xl bg-rose-50/95 border border-rose-200/85 text-rose-800 text-xs shadow-2xs inline-flex items-center gap-2">
+                                {isMissedVideo ? (
+                                  <VideoOff className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                                ) : (
+                                  <PhoneMissed className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                                )}
+                                <span className="font-semibold">{msg.text}</span>
+                                <span className="text-[10px] text-rose-500/90 tabular-nums">
+                                  · {formatMessageClock(msg.timestamp)}
+                                </span>
+                              </div>
+                            </div>
+                          );
+                        }
                         return (
                           <div key={msg.id} className="flex justify-center my-1.5">
                             <div className="max-w-[90%] sm:max-w-[78%] px-3.5 py-2 rounded-xl bg-white/95 border border-[#EFE0E7] text-[11.5px] text-[#43303C] text-center shadow-2xs inline-flex items-center gap-2">

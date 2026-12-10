@@ -593,7 +593,16 @@ export function AppShell({ children }: AppShellProps) {
           className={
             isMessagesRoute
               ? 'flex-1 w-full min-h-0 max-w-none mx-0 px-0 py-0 pb-0'
-              : `flex-1 w-full max-w-[1480px] mx-auto px-3.5 sm:px-6 lg:px-6 py-4 sm:py-5 lg:py-7 pb-24 lg:pb-12 ${role === 'client' && clientRoute === 'home' ? 'client-home-main' : ''}`
+              : `flex-1 w-full max-w-[1480px] mx-auto px-3.5 sm:px-6 lg:px-6 py-4 sm:py-5 lg:py-7 pb-24 lg:pb-12 ${
+                  (role === 'client' && clientRoute === 'home') ||
+                  (role === 'provider' && providerRoute === 'dashboard')
+                    ? 'client-home-main'
+                    : ''
+                } ${
+                  role === 'provider' && providerRoute === 'dashboard'
+                    ? 'provider-home-main'
+                    : ''
+                }`
           }
         >
           {isMessagesRoute ? (

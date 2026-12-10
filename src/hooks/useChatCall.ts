@@ -19,6 +19,7 @@ import {
   startOutgoingRingback,
   stopCallRinging,
 } from '../utils/callSounds';
+import { recordMissedCallInChat } from '../utils/missedCallLog';
 
 type CallMode = 'audio' | 'video';
 type CallRole = 'caller' | 'callee';
@@ -86,7 +87,12 @@ export function useChatCall({
   const processedReOfferRef = useRef<string | null>(null);
   const processedReAnswerRef = useRef<string | null>(null);
   const wasConnectedRef = useRef(false);
-  const activeSessionRef = useRef<{ convId: string; sessionId: string } | null>(null);
+  const activeSessionRef = useRef<{
+    convId: string;
+    sessionId: string;
+    role: CallRole;
+    mode: CallMode;
+  } | null>(null);
 
   const releaseMedia = useCallback(() => {
     stopCallRinging();
@@ -266,6 +272,7 @@ export function useChatCall({
 
           if (data.status === 'connected') {
             stopCallRinging();
+            wasConnectedRef.current = true;
             setCallStatus('connected');
             if (ringTimeoutRef.current !== null) {
               window.clearTimeout(ringTimeoutRef.current);
@@ -398,9 +405,16 @@ export function useChatCall({
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
-        activeSessionRef.current = { convId: conversationId, sessionId: sessionRef.id };
+        activeSessionRef.current = {
+          convId: conversationId,
+          sessionId: sessionRef.id,
+          role: 'caller',
+          mode,
+        };
         watchCallSession(conversationId, sessionRef.id, peer, 'caller');
         ringTimeoutRef.current = window.setTimeout(() => {
+          const active = activeSessionRef.current;
+          if (!active || wasConnectedRef.current) return;
           stopCallRinging();
           activeSessionRef.current = null;
           void updateDoc(sessionRef, { status: 'ended', updatedAt: serverTimestamp() }).catch(
@@ -408,6 +422,13 @@ export function useChatCall({
               console.error('Could not expire unanswered call.', timeoutError);
             }
           );
+          void recordMissedCallInChat({
+            conversationId: active.convId,
+            callId: active.sessionId,
+            mode: active.mode,
+            senderUid: uid,
+            callerName: safeCallerName,
+          });
         }, 45_000);
         await peer.setLocalDescription(offer);
       } catch (callError) {
@@ -462,7 +483,13 @@ export function useChatCall({
         status: 'connected',
         updatedAt: serverTimestamp(),
       });
-      activeSessionRef.current = { convId: conversationId, sessionId };
+      wasConnectedRef.current = true;
+      activeSessionRef.current = {
+        convId: conversationId,
+        sessionId,
+        role: 'callee',
+        mode: requestedMode,
+      };
       watchCallSession(conversationId, sessionId, peer, 'callee');
       setCallMode(requestedMode);
       setCallStatus('connected');
@@ -490,21 +517,32 @@ export function useChatCall({
 
   const rejectCall = useCallback(async () => {
     if (!conversationId || !incomingCall || isAcceptingCall) return;
+    const rejected = incomingCall;
     stopCallRinging();
     try {
-      await updateDoc(doc(db, 'conversations', conversationId, 'calls', incomingCall.id), {
+      await updateDoc(doc(db, 'conversations', conversationId, 'calls', rejected.id), {
         status: 'rejected',
         updatedAt: serverTimestamp(),
       });
       setIncomingCall(null);
+      void recordMissedCallInChat({
+        conversationId,
+        callId: rejected.id,
+        mode: rejected.mode,
+        senderUid: uid,
+        callerName: rejected.callerName,
+        isDeclinedByCallee: true,
+      });
     } catch (callError) {
       console.error('Could not reject incoming call.', callError);
       setError('Could not decline the call. Please try again.');
     }
-  }, [conversationId, incomingCall, isAcceptingCall]);
+  }, [conversationId, incomingCall, isAcceptingCall, uid]);
 
   const endCall = useCallback(async () => {
     if (!conversationId || !callId) return;
+    const active = activeSessionRef.current;
+    const wasConnected = wasConnectedRef.current;
     playCallEndedTone();
     wasConnectedRef.current = false;
     activeSessionRef.current = null;
@@ -513,6 +551,15 @@ export function useChatCall({
         status: 'ended',
         updatedAt: serverTimestamp(),
       });
+      if (active && active.role === 'caller' && !wasConnected) {
+        void recordMissedCallInChat({
+          conversationId: active.convId,
+          callId: active.sessionId,
+          mode: active.mode,
+          senderUid: uid,
+          callerName: displayName,
+        });
+      }
     } catch (callError) {
       console.error('Could not end call cleanly.', callError);
       setError('Could not update call status. Closing camera and microphone locally.');
@@ -522,7 +569,7 @@ export function useChatCall({
       setCallMode(null);
       setCallStatus(null);
     }
-  }, [conversationId, callId, releaseMedia]);
+  }, [conversationId, callId, displayName, releaseMedia, uid]);
 
   const toggleMute = useCallback(() => {
     const stream = localStreamRef.current;
@@ -688,16 +735,26 @@ export function useChatCall({
   useEffect(
     () => () => {
       const active = activeSessionRef.current;
+      const wasConnected = wasConnectedRef.current;
       if (active) {
         activeSessionRef.current = null;
         void updateDoc(doc(db, 'conversations', active.convId, 'calls', active.sessionId), {
           status: 'ended',
           updatedAt: serverTimestamp(),
         }).catch(() => {});
+        if (active.role === 'caller' && !wasConnected) {
+          void recordMissedCallInChat({
+            conversationId: active.convId,
+            callId: active.sessionId,
+            mode: active.mode,
+            senderUid: uid,
+            callerName: displayName,
+          });
+        }
       }
       releaseMedia();
     },
-    [conversationId, releaseMedia]
+    [conversationId, displayName, releaseMedia, uid]
   );
 
   return {

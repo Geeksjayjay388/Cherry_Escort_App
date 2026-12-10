@@ -5,6 +5,7 @@ import { db } from '../lib/firebase';
 import { useCherry } from '../hooks/useCherry';
 import { SafeImage } from './SafeImage';
 import { startIncomingRingtone, stopCallRinging } from '../utils/callSounds';
+import { recordMissedCallInChat } from '../utils/missedCallLog';
 
 interface GlobalIncomingInvite {
   conversationId: string;
@@ -139,12 +140,21 @@ export function GlobalIncomingCallSheet() {
 
   const handleDecline = async () => {
     if (acting) return;
+    const invite = currentInvite;
     setActing(true);
     stopCallRinging();
     try {
-      await updateDoc(doc(db, 'conversations', currentInvite.conversationId, 'calls', currentInvite.callId), {
+      await updateDoc(doc(db, 'conversations', invite.conversationId, 'calls', invite.callId), {
         status: 'rejected',
         updatedAt: serverTimestamp(),
+      });
+      void recordMissedCallInChat({
+        conversationId: invite.conversationId,
+        callId: invite.callId,
+        mode: invite.mode,
+        senderUid: uid,
+        callerName: invite.callerName,
+        isDeclinedByCallee: true,
       });
     } catch {
       pushToast({

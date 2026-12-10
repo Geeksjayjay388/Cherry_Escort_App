@@ -204,47 +204,65 @@
   border-radius: 18px;
 }
 
-/* Let the client landing cover reach the edges of the screen while keeping
-   the sections below aligned to the normal content grid. */
+/* Let home heroes reach the edges of the mobile viewport while keeping
+   the sections below neatly aligned and preventing horizontal overflow. */
 .client-home-main {
   padding-top: 0;
+  overflow-x: clip;
   background-image: linear-gradient(180deg, #fff 0, #fff9fa 22rem, #fff9fa 100%);
 }
 
-.client-home-main > [data-cherry-client-home] {
-  gap: 3rem;
+@media (max-width: 639px) {
+  .provider-home-main {
+    padding-inline: 0.75rem;
+  }
 }
 
-.client-home-main > [data-cherry-home-hero] {
+.client-home-main [data-cherry-client-home],
+.client-home-main [data-cherry-provider-home] {
+  gap: 2.25rem;
+}
+
+.client-home-main [data-cherry-home-hero] {
   width: 100vw;
   max-width: 100vw;
   margin-left: calc(50% - 50vw);
   margin-right: calc(50% - 50vw);
-  border-radius: 0 0 24px 24px;
+  border-left-width: 0;
+  border-right-width: 0;
+  border-top-width: 0;
+  border-radius: 0 0 26px 26px;
 }
 
 @media (min-width: 640px) {
-  .client-home-main > [data-cherry-client-home] {
-    gap: 4rem;
+  .client-home-main [data-cherry-client-home],
+  .client-home-main [data-cherry-provider-home] {
+    gap: 3.5rem;
   }
 
-  .client-home-main > [data-cherry-home-hero] {
-    border-radius: 0 0 28px 28px;
+  .client-home-main [data-cherry-home-hero] {
+    border-radius: 0 0 30px 30px;
   }
 }
 
 @media (min-width: 1024px) {
   .client-home-main {
     padding-top: 2rem;
+    overflow-x: visible;
   }
 
-  .client-home-main > [data-cherry-home-hero] {
-    margin-inline: 0;
-    border-radius: 24px;
+  .client-home-main [data-cherry-home-hero] {
+    width: auto;
+    max-width: none;
+    margin-left: 0;
+    margin-right: 0;
+    border-width: 1px;
+    border-radius: 28px;
   }
 
-  .client-home-main > [data-cherry-client-home] {
-    gap: 5rem;
+  .client-home-main [data-cherry-client-home],
+  .client-home-main [data-cherry-provider-home] {
+    gap: 4.5rem;
   }
 }
 

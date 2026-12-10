@@ -1,16 +1,28 @@
 import React, { useMemo } from 'react';
 import {
   ArrowRight,
+  ArrowUpRight,
   BadgeCheck,
   Calendar,
+  CalendarCheck,
   Check,
   Clock,
+  Coins,
   Eye,
+  Inbox,
+  MapPin,
+  MessageCircle,
   Power,
+  Sparkles,
   Star,
+  TrendingUp,
+  UserCog,
+  Wallet,
   X,
 } from 'lucide-react';
 import { useCherry } from '../../hooks/useCherry';
+import { SafeImage } from '../../components/SafeImage';
+import { ASSET_IMAGES, getKenyaCityLabel } from '../../services/marketplaceData';
 import {
   BOOKING_STATUS_META,
   calculateProfileCompletion,
@@ -18,6 +30,7 @@ import {
   formatDate,
   formatRelativeTime,
   formatTime12h,
+  getPrimaryPhoto,
 } from '../../utils/format';
 
 export function ProviderDashboard() {
@@ -27,6 +40,8 @@ export function ProviderDashboard() {
     bookings,
     notifications,
     currency,
+    toggleCurrency,
+    unreadProviderMessages,
     toggleProviderOnline,
     navigateProvider,
     acceptBookingRequest,
@@ -86,265 +101,514 @@ export function ProviderDashboard() {
 
   if (!activeProvider) {
     return (
-      <div className="bg-white border border-[#EFE0E7] rounded-2xl p-10 text-center space-y-3">
+      <div className="bg-white border border-[#EFE0E7] rounded-3xl p-10 text-center space-y-3">
         <p className="font-display text-2xl font-semibold text-[#25131F]">
-          Setting up your companion profile...
+          Setting up your companion studio...
         </p>
         <p className="text-sm text-[#6B5362]">
-          Your Nairobi companion profile is syncing with Firestore.
+          Your companion profile is syncing live with Cherry.
         </p>
       </div>
     );
   }
 
   const firstName = activeProvider.displayName.split(' ')[0];
+  const primaryPhoto = getPrimaryPhoto(activeProvider);
+  const locationText =
+    activeProvider.city && activeProvider.city !== activeProvider.neighborhood
+      ? `${activeProvider.neighborhood}, ${activeProvider.city}`
+      : getKenyaCityLabel(activeProvider.neighborhood);
+
+  const greeting = (() => {
+    const h = new Date().getHours();
+    if (h < 12) return 'Good morning';
+    if (h < 18) return 'Good afternoon';
+    return 'Good evening';
+  })();
+
+  const quickActions = [
+    {
+      id: 'requests' as const,
+      label: 'Requests',
+      sublabel: pendingRequests.length > 0 ? `${pendingRequests.length} waiting` : 'All caught up',
+      badge: pendingRequests.length,
+      icon: Inbox,
+      tint: 'bg-[#FDF0F5] text-[#C13F69]',
+    },
+    {
+      id: 'bookings' as const,
+      label: 'Schedule',
+      sublabel: `${upcomingBookings.length} upcoming`,
+      badge: 0,
+      icon: CalendarCheck,
+      tint: 'bg-emerald-50 text-emerald-700',
+    },
+    {
+      id: 'messages' as const,
+      label: 'Messages',
+      sublabel: unreadProviderMessages > 0 ? `${unreadProviderMessages} unread` : 'Client inbox',
+      badge: unreadProviderMessages,
+      icon: MessageCircle,
+      tint: 'bg-rose-50 text-[#D91F55]',
+    },
+    {
+      id: 'earnings' as const,
+      label: 'Earnings',
+      sublabel: formatCurrency(earnings.pendingKes, currency),
+      badge: 0,
+      icon: Wallet,
+      tint: 'bg-amber-50 text-amber-700',
+    },
+    {
+      id: 'profile' as const,
+      label: 'Profile & Gallery',
+      sublabel: `${completion.percent}% ready`,
+      badge: 0,
+      icon: UserCog,
+      tint: 'bg-[#F6F0F3] text-[#43303C]',
+    },
+  ];
 
   return (
-    <div className="space-y-8 sm:space-y-10">
-      {/* Top greeting + Online/Offline toggle */}
-      <section className="relative overflow-hidden bg-gradient-to-br from-[#281721] via-[#3A1C2C] to-[#64223F] border border-white/10 rounded-[28px] p-6 sm:p-9 flex flex-col lg:flex-row lg:items-center justify-between gap-7 shadow-[0_18px_48px_rgba(53,25,35,0.2)]">
-        <div className="pointer-events-none absolute -right-12 -top-24 w-80 h-80 rounded-full bg-[#E05285]/20 blur-3xl" />
-        <div className="pointer-events-none absolute right-24 -bottom-32 w-64 h-64 rounded-full bg-[#F1B7CB]/10 blur-3xl" />
-        <div className="relative z-10 space-y-3">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-white/75">
-            <span className="inline-flex items-center gap-1">
-              <BadgeCheck
-                className={`w-3.5 h-3.5 ${
-                  activeProvider.verificationStatus === 'verified'
-                    ? 'text-[#FF9AB9]'
-                    : 'text-white/50'
-                }`}
-              />
-              {activeProvider.verificationStatus === 'verified'
-                ? 'Verified companion'
-                : `Verification ${activeProvider.verificationStatus}`}
-            </span>
-            <span aria-hidden="true">·</span>
-            <span>{activeProvider.neighborhood}, Nairobi</span>
-          </div>
-          <h1 className="font-display text-3xl sm:text-5xl font-semibold tracking-tight text-white">
-            Welcome back, {firstName}
-          </h1>
-          <p className="text-sm sm:text-base text-white/70 max-w-xl">
-            {pendingRequests.length > 0
-              ? `You have ${pendingRequests.length} incoming booking request${pendingRequests.length > 1 ? 's' : ''} awaiting review.`
-              : 'All incoming requests are caught up. Update your schedule or gallery anytime.'}
-          </p>
+    <div data-cherry-provider-home="" className="space-y-8 sm:space-y-12">
+      {/* Full-bleed Companion Studio Hero */}
+      <section
+        data-cherry-home-hero=""
+        className="relative min-h-[390px] sm:min-h-[430px] flex flex-col justify-end overflow-hidden bg-[#1D0E16] text-white border border-white/10 shadow-[0_24px_64px_rgba(37,19,31,0.24)]"
+      >
+        <div className="absolute inset-0">
+          <SafeImage
+            src={ASSET_IMAGES.companionDashboardHero}
+            alt="Evening rooftop lounge overlooking the Nairobi skyline"
+            className="w-full h-full object-cover"
+            objectPosition="object-center"
+          />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#160A10]/96 via-[#23101B]/78 to-[#1B0D14]/45 sm:bg-gradient-to-r sm:from-[#160A10]/94 sm:via-[#24101B]/80 sm:to-[#24101B]/35" />
+          <div className="absolute inset-0 bg-[radial-gradient(circle_at_82%_18%,rgba(244,46,133,0.18),transparent_42%)]" />
         </div>
 
-        <div className="relative z-10 flex flex-wrap items-center gap-3 shrink-0">
-          <button
-            type="button"
-            onClick={() => void toggleProviderOnline()}
-            className={`h-12 px-5 rounded-xl text-sm font-semibold inline-flex items-center gap-2.5 border transition-all whitespace-nowrap ${
-              activeProvider.isOnline
-                ? 'bg-white/15 text-white border-white/25 hover:bg-white/20 backdrop-blur-xl'
-                : 'bg-white/10 text-white/80 border-white/15 hover:bg-white/15 hover:text-white backdrop-blur-xl'
-            }`}
-          >
-            <Power
-              className={`w-4 h-4 ${
-                activeProvider.isOnline ? 'text-emerald-300' : 'text-white/55'
-              }`}
-            />
-            <span>{activeProvider.isOnline ? 'Online · Accepting' : 'Offline · Paused'}</span>
-          </button>
+        <div className="relative z-10 w-full px-4 pt-6 pb-5 sm:px-8 sm:py-8 lg:px-12 lg:py-10 flex flex-col justify-between gap-6">
+          {/* Top identity & status bar */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl overflow-hidden ring-2 ring-white/25 bg-[#351923] shrink-0 shadow-md">
+                <SafeImage
+                  src={primaryPhoto}
+                  alt={activeProvider.displayName}
+                  fallbackName={activeProvider.displayName}
+                  className="w-full h-full object-cover"
+                />
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 text-xs font-medium text-white/90">
+                  <BadgeCheck
+                    className={`w-4 h-4 shrink-0 ${
+                      activeProvider.verificationStatus === 'verified'
+                        ? 'text-[#FF9AB9]'
+                        : 'text-white/55'
+                    }`}
+                  />
+                  <span className="truncate">
+                    {activeProvider.verificationStatus === 'verified'
+                      ? 'Verified Companion'
+                      : `Verification ${activeProvider.verificationStatus}`}
+                  </span>
+                </div>
+                <p className="text-[11px] text-white/70 flex items-center gap-1 truncate mt-0.5">
+                  <MapPin className="w-3 h-3 text-[#FF8DB7] shrink-0" />
+                  <span className="truncate">{locationText}</span>
+                </p>
+              </div>
+            </div>
 
-          <button
-            type="button"
-            onClick={() => navigateProvider('profile')}
-            className="h-12 px-4 rounded-xl border border-white/20 bg-white/5 hover:bg-white/10 text-sm font-medium text-white transition-colors whitespace-nowrap backdrop-blur-xl"
-          >
-            Edit profile
-          </button>
+            <button
+              type="button"
+              onClick={() => void toggleProviderOnline()}
+              className={`min-h-[44px] px-4 rounded-2xl text-xs sm:text-sm font-semibold inline-flex items-center gap-2.5 border transition-all backdrop-blur-xl active:scale-[0.98] ${
+                activeProvider.isOnline
+                  ? 'bg-emerald-500/20 text-white border-emerald-300/40 hover:bg-emerald-500/30'
+                  : 'bg-white/10 text-white/85 border-white/20 hover:bg-white/15'
+              }`}
+            >
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  activeProvider.isOnline ? 'bg-emerald-400' : 'bg-white/45'
+                }`}
+              />
+              <Power className="w-3.5 h-3.5 opacity-85" />
+              <span>{activeProvider.isOnline ? 'Online · Accepting' : 'Offline · Paused'}</span>
+            </button>
+          </div>
+
+          {/* Main editorial headline + actions */}
+          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+            <div className="space-y-2.5 max-w-2xl">
+              <p className="text-[11px] uppercase tracking-[0.22em] text-[#FFD1DE] font-semibold">
+                {greeting} · Companion Studio
+              </p>
+              <h1 className="font-display text-[2rem] sm:text-5xl font-semibold leading-[1.06] tracking-[-0.04em] text-white">
+                Welcome back, {firstName}.
+              </h1>
+              <p className="text-sm sm:text-base text-white/82 leading-relaxed max-w-xl">
+                {pendingRequests.length > 0
+                  ? `You have ${pendingRequests.length} incoming booking request${
+                      pendingRequests.length > 1 ? 's' : ''
+                    } awaiting review.`
+                  : upcomingBookings.length > 0
+                  ? `${upcomingBookings.length} scheduled appointment${
+                      upcomingBookings.length > 1 ? 's' : ''
+                    } lined up. Keep your availability and gallery fresh.`
+                  : 'All incoming requests are caught up. Update your schedule, rates, or gallery anytime.'}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              {pendingRequests.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => navigateProvider('requests')}
+                  className="min-h-[44px] px-5 rounded-2xl bg-[#F42E85] hover:bg-[#D91F55] text-white text-sm font-semibold inline-flex items-center gap-2 shadow-[0_12px_28px_rgba(244,46,133,0.35)] transition-all active:scale-[0.98]"
+                >
+                  <span>Review requests ({pendingRequests.length})</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => navigateProvider('messages')}
+                  className="min-h-[44px] px-5 rounded-2xl bg-[#F42E85] hover:bg-[#D91F55] text-white text-sm font-semibold inline-flex items-center gap-2 shadow-[0_12px_28px_rgba(244,46,133,0.35)] transition-all active:scale-[0.98]"
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  <span>
+                    Open inbox
+                    {unreadProviderMessages > 0 ? ` (${unreadProviderMessages})` : ''}
+                  </span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => navigateProvider('profile')}
+                className="min-h-[44px] px-4 rounded-2xl border border-white/25 bg-white/10 hover:bg-white/18 text-sm font-medium text-white backdrop-blur-xl transition-all active:scale-[0.98]"
+              >
+                Edit profile & rates
+              </button>
+            </div>
+          </div>
+
+          {/* Glass Summary Bar */}
+          <div className="grid grid-cols-3 divide-x divide-white/15 rounded-2xl bg-black/30 backdrop-blur-xl border border-white/15 py-3 px-2 sm:px-5">
+            <div className="px-2 sm:px-4">
+              <p className="text-[10px] sm:text-[11px] uppercase tracking-[0.14em] text-white/65">
+                Settled net
+              </p>
+              <p className="font-mono text-sm sm:text-lg font-semibold text-white tabular-nums mt-0.5 truncate">
+                {formatCurrency(earnings.weeklyKes, currency)}
+              </p>
+            </div>
+            <div className="px-2 sm:px-4">
+              <p className="text-[10px] sm:text-[11px] uppercase tracking-[0.14em] text-white/65">
+                Upcoming
+              </p>
+              <p className="font-mono text-sm sm:text-lg font-semibold text-[#FFB3CA] tabular-nums mt-0.5 truncate">
+                {formatCurrency(earnings.pendingKes, currency)}
+              </p>
+            </div>
+            <div className="px-2 sm:px-4">
+              <p className="text-[10px] sm:text-[11px] uppercase tracking-[0.14em] text-white/65">
+                Rating
+              </p>
+              <p className="font-mono text-sm sm:text-lg font-semibold text-white tabular-nums mt-0.5 inline-flex items-center gap-1">
+                <span>{activeProvider.rating.toFixed(1)}</span>
+                <Star className="w-3.5 h-3.5 fill-[#FF8DB7] text-[#FF8DB7]" />
+              </p>
+            </div>
+          </div>
         </div>
       </section>
 
-      {/* KPI Metrics Row */}
+      {/* Quick Studio Actions Dock */}
       <section className="space-y-3">
-        <div className="flex items-center justify-between gap-3">
-          <div>
-            <p className="text-[11px] uppercase tracking-[0.18em] text-[#9F3154] font-semibold">Your business at a glance</p>
-            <h2 className="font-display text-2xl font-semibold text-[#351923] mt-1">Performance</h2>
-          </div>
-          <span className="text-xs text-[#81767B] bg-white border border-[#EEE6E9] rounded-full px-3 py-1.5">{currency}</span>
+        <div className="flex items-center justify-between">
+          <p className="text-[11px] uppercase tracking-[0.18em] text-[#9F3154] font-semibold">
+            Quick studio shortcuts
+          </p>
+          <button
+            type="button"
+            onClick={toggleCurrency}
+            className="text-xs font-semibold text-[#6B5362] hover:text-[#25131F] transition-colors tabular-nums"
+          >
+            Display: {currency} · Switch
+          </button>
         </div>
-        <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4">
-          <div className="bg-white border border-[#EEE6E9] rounded-[20px] p-4 sm:p-5 shadow-[0_5px_18px_rgba(53,25,35,0.045)]">
-            <p className="text-xs text-[#6B5362]">Active today</p>
-            <p className="font-mono text-xl sm:text-2xl font-semibold text-[#25131F] tabular-nums mt-2">
+
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-3.5">
+          {quickActions.map((item) => {
+            const Icon = item.icon;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => navigateProvider(item.id)}
+                className="group relative bg-white border border-[#EFE0E7] hover:border-[#E2B5C6] rounded-2xl p-3.5 sm:p-4 text-left flex items-center gap-3 shadow-[0_4px_14px_rgba(37,19,31,0.035)] hover:shadow-[0_10px_24px_rgba(159,49,84,0.08)] transition-all active:scale-[0.98]"
+              >
+                <div
+                  className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${item.tint}`}
+                >
+                  <Icon className="w-4.5 h-4.5" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-1">
+                    <p className="text-xs sm:text-sm font-semibold text-[#25131F] truncate">
+                      {item.label}
+                    </p>
+                    <ArrowUpRight className="w-3.5 h-3.5 text-[#A69BA0] group-hover:text-[#D91F55] transition-colors shrink-0" />
+                  </div>
+                  <p className="text-[11px] text-[#6B5362] truncate tabular-nums mt-0.5">
+                    {item.sublabel}
+                  </p>
+                </div>
+                {item.badge > 0 && (
+                  <span className="absolute -top-1.5 -right-1.5 min-w-[20px] h-5 px-1.5 rounded-full bg-red-600 text-white text-[10px] font-bold flex items-center justify-center shadow-sm tabular-nums">
+                    {item.badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Performance Bento Grid */}
+      <section className="space-y-3.5">
+        <div className="flex items-end justify-between gap-3">
+          <div>
+            <p className="text-[11px] uppercase tracking-[0.18em] text-[#9F3154] font-semibold">
+              Business overview
+            </p>
+            <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[#25131F] mt-0.5">
+              Performance
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={() => navigateProvider('earnings')}
+            className="text-xs font-semibold text-[#D91F55] hover:underline inline-flex items-center gap-1"
+          >
+            Earnings breakdown
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+          <div className="bg-white border border-[#EFE0E7] rounded-[22px] p-4 sm:p-5 shadow-[0_6px_20px_rgba(37,19,31,0.035)] space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-[#6B5362]">Active today</span>
+              <span className="w-8 h-8 rounded-xl bg-[#FDF0F5] text-[#C13F69] flex items-center justify-center">
+                <Sparkles className="w-4 h-4" />
+              </span>
+            </div>
+            <p className="font-mono text-xl sm:text-2xl font-semibold text-[#25131F] tabular-nums">
               {formatCurrency(earnings.todayKes, currency)}
             </p>
-            <p className="text-[11px] text-[#6B5362] mt-1">In-progress bookings</p>
+            <p className="text-[11px] text-[#6B5362]">In-progress bookings</p>
           </div>
 
-          <div className="bg-white border border-[#EEE6E9] rounded-[20px] p-4 sm:p-5 shadow-[0_5px_18px_rgba(53,25,35,0.045)]">
-            <p className="text-xs text-[#6B5362]">Completed net</p>
-            <p className="font-mono text-xl sm:text-2xl font-semibold text-[#25131F] tabular-nums mt-2">
+          <div className="bg-white border border-[#EFE0E7] rounded-[22px] p-4 sm:p-5 shadow-[0_6px_20px_rgba(37,19,31,0.035)] space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-[#6B5362]">Completed net</span>
+              <span className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center">
+                <Coins className="w-4 h-4" />
+              </span>
+            </div>
+            <p className="font-mono text-xl sm:text-2xl font-semibold text-[#25131F] tabular-nums">
               {formatCurrency(earnings.weeklyKes, currency)}
             </p>
-            <p className="text-[11px] text-[#6B5362] mt-1">Settled bookings</p>
+            <p className="text-[11px] text-[#6B5362]">Settled payouts</p>
           </div>
 
-          <div className="bg-white border border-[#EEE6E9] rounded-[20px] p-4 sm:p-5 shadow-[0_5px_18px_rgba(53,25,35,0.045)]">
-            <p className="text-xs text-[#6B5362]">Upcoming payouts</p>
-            <p className="font-mono text-xl sm:text-2xl font-semibold text-[#D91F55] tabular-nums mt-2">
+          <div className="bg-white border border-[#EFE0E7] rounded-[22px] p-4 sm:p-5 shadow-[0_6px_20px_rgba(37,19,31,0.035)] space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-[#6B5362]">Scheduled value</span>
+              <span className="w-8 h-8 rounded-xl bg-rose-50 text-[#D91F55] flex items-center justify-center">
+                <TrendingUp className="w-4 h-4" />
+              </span>
+            </div>
+            <p className="font-mono text-xl sm:text-2xl font-semibold text-[#D91F55] tabular-nums">
               {formatCurrency(earnings.pendingKes, currency)}
             </p>
-            <p className="text-[11px] text-[#6B5362] mt-1 tabular-nums">
-              {upcomingBookings.length} scheduled
+            <p className="text-[11px] text-[#6B5362] tabular-nums">
+              {upcomingBookings.length} scheduled booking{upcomingBookings.length === 1 ? '' : 's'}
             </p>
           </div>
 
-          <div className="bg-white border border-[#EEE6E9] rounded-[20px] p-4 sm:p-5 shadow-[0_5px_18px_rgba(53,25,35,0.045)]">
-            <p className="text-xs text-[#6B5362] inline-flex items-center gap-1">
-              <Eye className="w-3.5 h-3.5" /> Profile views
-            </p>
-            <p className="font-mono text-xl sm:text-2xl font-semibold text-[#25131F] tabular-nums mt-2">
-              {activeProvider.profileViews.toLocaleString()}
-            </p>
-            <p className="text-[11px] text-[#6B5362] mt-1">Nairobi views</p>
-          </div>
-
-          <div className="col-span-2 lg:col-span-1 bg-white border border-[#EEE6E9] rounded-[20px] p-4 sm:p-5 shadow-[0_5px_18px_rgba(53,25,35,0.045)]">
-            <p className="text-xs text-[#6B5362] inline-flex items-center gap-1">
-              <Star className="w-3.5 h-3.5 fill-[#F42E85] text-[#F42E85]" /> Average rating
-            </p>
-            <p className="font-mono text-xl sm:text-2xl font-semibold text-[#25131F] tabular-nums mt-2">
-              {activeProvider.rating.toFixed(2)}
-            </p>
-            <p className="text-[11px] text-[#6B5362] mt-1 tabular-nums">
+          <div className="bg-white border border-[#EFE0E7] rounded-[22px] p-4 sm:p-5 shadow-[0_6px_20px_rgba(37,19,31,0.035)] space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-[#6B5362]">Views & rating</span>
+              <span className="w-8 h-8 rounded-xl bg-[#F6F0F3] text-[#43303C] flex items-center justify-center">
+                <Eye className="w-4 h-4" />
+              </span>
+            </div>
+            <div className="flex items-baseline gap-2.5">
+              <p className="font-mono text-xl sm:text-2xl font-semibold text-[#25131F] tabular-nums">
+                {activeProvider.profileViews.toLocaleString()}
+              </p>
+              <span className="text-xs font-semibold text-[#43303C] inline-flex items-center gap-1 tabular-nums">
+                <Star className="w-3.5 h-3.5 fill-[#F42E85] text-[#F42E85]" />
+                {activeProvider.rating.toFixed(1)}
+              </span>
+            </div>
+            <p className="text-[11px] text-[#6B5362] tabular-nums">
               {activeProvider.reviewCount} verified reviews
             </p>
           </div>
         </div>
       </section>
 
-      {/* Profile completion indicator */}
-      <section className="bg-white border border-[#EEE6E9] rounded-[22px] p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-[0_5px_18px_rgba(53,25,35,0.04)]">
-        <div className="flex-1 space-y-2 min-w-0">
-          <div className="flex items-center justify-between gap-4 text-sm">
-            <span className="font-semibold text-[#25131F]">Profile completion</span>
-            <span className="font-mono text-xs font-semibold text-[#D91F55] tabular-nums">
+      {/* Profile Strength Bar */}
+      <section className="bg-white border border-[#EFE0E7] rounded-[24px] p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-[0_6px_20px_rgba(37,19,31,0.035)]">
+        <div className="flex-1 space-y-2.5 min-w-0">
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <p className="text-sm font-semibold text-[#25131F]">Profile strength</p>
+              <p className="text-xs text-[#6B5362] mt-0.5 truncate">
+                {completion.missing.length === 0
+                  ? 'Your profile is 100% complete and ranking strongly across Kenya.'
+                  : `Next to boost visibility: ${completion.missing.slice(0, 3).join(' · ')}`}
+              </p>
+            </div>
+            <span className="font-mono text-sm font-bold text-[#D91F55] tabular-nums shrink-0">
               {completion.percent}%
             </span>
           </div>
-          <div className="h-2.5 rounded-full bg-[#F2E8EC] overflow-hidden">
+          <div className="h-2 rounded-full bg-[#F2E8EC] overflow-hidden">
             <div
-              className="h-full bg-gradient-to-r from-[#9F3154] to-[#E15A87] rounded-full transition-all duration-300"
+              className="h-full bg-gradient-to-r from-[#9F3154] to-[#F42E85] rounded-full transition-all duration-300"
               style={{ width: `${completion.percent}%` }}
             />
           </div>
-          <p className="text-xs text-[#6B5362] truncate">
-            {completion.missing.length === 0
-              ? 'Your profile is complete and optimized for Nairobi discovery.'
-              : `Next to complete: ${completion.missing.slice(0, 3).join(' · ')}`}
-          </p>
         </div>
         <button
           type="button"
           onClick={() => navigateProvider('profile')}
-          className="h-10 px-4 rounded-xl bg-[#FCE7EF] hover:bg-[#F42E85] text-[#D91F55] hover:text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0 self-start sm:self-center"
+          className="min-h-[44px] px-5 rounded-2xl bg-[#FCE7EF] hover:bg-[#F42E85] text-[#D91F55] hover:text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0 self-start sm:self-center"
         >
           {completion.percent === 100 ? 'Manage gallery' : 'Complete profile'}
         </button>
       </section>
 
-      {/* Main 2-column grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-        {/* Incoming Requests */}
-        <section className="lg:col-span-7 space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="font-display text-2xl font-semibold text-[#25131F]">
-              Incoming requests ({pendingRequests.length})
-            </h2>
-            <button
-              type="button"
-              onClick={() => navigateProvider('requests')}
-              className="text-xs font-semibold text-[#D91F55] hover:underline inline-flex items-center gap-1"
-            >
-              View queue
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
+      {/* Main 2-column Studio Feed */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-7 items-start">
+        {/* Incoming Requests + Upcoming Bookings */}
+        <section className="lg:col-span-7 space-y-6">
+          <div className="space-y-3.5">
+            <div className="flex items-center justify-between">
+              <h2 className="font-display text-2xl font-semibold text-[#25131F]">
+                Incoming requests ({pendingRequests.length})
+              </h2>
+              <button
+                type="button"
+                onClick={() => navigateProvider('requests')}
+                className="text-xs font-semibold text-[#D91F55] hover:underline inline-flex items-center gap-1"
+              >
+                View queue
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {pendingRequests.length === 0 ? (
+              <div className="bg-white border border-[#EFE0E7] rounded-[22px] p-8 text-center space-y-3 shadow-[0_4px_16px_rgba(37,19,31,0.03)]">
+                <div className="w-11 h-11 rounded-2xl bg-[#FDF0F5] text-[#C13F69] flex items-center justify-center mx-auto">
+                  <Inbox className="w-5 h-5" />
+                </div>
+                <div className="space-y-1">
+                  <p className="text-sm font-semibold text-[#25131F]">No pending booking requests</p>
+                  <p className="text-xs text-[#6B5362] max-w-sm mx-auto leading-relaxed">
+                    New booking inquiries appear here in real time. Keep your status online and your gallery updated.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => navigateProvider('profile')}
+                  className="min-h-[40px] px-4 rounded-xl bg-[#FDF0F5] hover:bg-[#FCE7EF] text-[#9F3154] text-xs font-semibold transition-colors"
+                >
+                  Update availability
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {pendingRequests.slice(0, 3).map((req) => (
+                  <article
+                    key={req.id}
+                    className="bg-white border border-[#EFE0E7] rounded-[22px] p-4 sm:p-5 space-y-4 shadow-[0_6px_20px_rgba(37,19,31,0.035)]"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-start gap-3 min-w-0">
+                        <div className="w-11 h-11 rounded-2xl bg-[#25131F] text-white text-xs font-semibold flex items-center justify-center shrink-0">
+                          {req.clientInitials}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-[#25131F] truncate">
+                            {req.clientName}
+                            <span className="text-xs font-normal text-[#6B5362]">
+                              {' '}
+                              · {req.referenceCode}
+                            </span>
+                          </p>
+                          <p className="text-sm text-[#43303C] mt-0.5 truncate">
+                            {req.serviceTitle}
+                          </p>
+                          <p className="text-xs text-[#6B5362] mt-1 tabular-nums flex flex-wrap gap-x-3 gap-y-1">
+                            <span className="inline-flex items-center gap-1">
+                              <Calendar className="w-3.5 h-3.5" />
+                              {formatDate(req.date)}
+                            </span>
+                            <span className="inline-flex items-center gap-1">
+                              <Clock className="w-3.5 h-3.5" />
+                              {formatTime12h(req.time)} ({req.durationHours} hrs)
+                            </span>
+                          </p>
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <p className="font-mono text-base font-semibold text-[#25131F] tabular-nums">
+                          {formatCurrency(req.providerPayoutKes, currency)}
+                        </p>
+                        <p className="text-[11px] text-[#6B5362]">Est. net</p>
+                      </div>
+                    </div>
+
+                    <p className="text-xs text-[#6B5362] bg-[#FAF6F8] border border-[#F1E6EB] rounded-xl px-3 py-2">
+                      <strong className="text-[#25131F]">{req.meetingArrangement}:</strong>{' '}
+                      {req.venueNotes || 'Details to be confirmed in chat'}
+                    </p>
+
+                    <div className="flex items-center gap-2.5 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => void acceptBookingRequest(req.id)}
+                        className="flex-1 min-h-[44px] rounded-xl bg-[#F42E85] hover:bg-[#D91F55] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors active:scale-[0.98]"
+                      >
+                        <Check className="w-4 h-4" />
+                        Accept request
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void rejectBookingRequest(req.id)}
+                        className="min-h-[44px] px-4 rounded-xl border border-[#EFE0E7] hover:border-rose-300 hover:text-[#D91F55] text-xs font-semibold text-[#6B5362] inline-flex items-center justify-center gap-1.5 transition-colors active:scale-[0.98]"
+                      >
+                        <X className="w-4 h-4" />
+                        Decline
+                      </button>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
           </div>
 
-          {pendingRequests.length === 0 ? (
-            <div className="bg-white border border-[#EFE0E7] rounded-2xl p-8 text-center space-y-2">
-              <p className="text-sm font-medium text-[#25131F]">No pending booking requests</p>
-              <p className="text-xs text-[#6B5362] max-w-sm mx-auto">
-                New Nairobi client requests appear here in real time. Keep your gallery and weekly hours updated.
-              </p>
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {pendingRequests.slice(0, 3).map((req) => (
-                <article
-                  key={req.id}
-                  className="bg-white border border-[#EFE0E7] rounded-2xl p-5 space-y-4"
-                >
-                  <div className="flex items-start justify-between gap-4">
-                    <div className="flex items-start gap-3 min-w-0">
-                      <div className="w-11 h-11 rounded-full bg-[#25131F] text-white text-xs font-semibold flex items-center justify-center shrink-0">
-                        {req.clientInitials}
-                      </div>
-                      <div className="min-w-0">
-                        <p className="text-sm font-semibold text-[#25131F] truncate">
-                          {req.clientName}
-                          <span className="text-xs font-normal text-[#6B5362]">
-                            {' '}
-                            · {req.referenceCode}
-                          </span>
-                        </p>
-                        <p className="text-sm text-[#43303C] mt-0.5 truncate">{req.serviceTitle}</p>
-                        <p className="text-xs text-[#6B5362] mt-1 tabular-nums flex flex-wrap gap-x-3 gap-y-1">
-                          <span className="inline-flex items-center gap-1">
-                            <Calendar className="w-3.5 h-3.5" />
-                            {formatDate(req.date)}
-                          </span>
-                          <span className="inline-flex items-center gap-1">
-                            <Clock className="w-3.5 h-3.5" />
-                            {formatTime12h(req.time)} ({req.durationHours} hrs)
-                          </span>
-                        </p>
-                      </div>
-                    </div>
-                    <div className="text-right shrink-0">
-                      <p className="font-mono text-base font-semibold text-[#25131F] tabular-nums">
-                        {formatCurrency(req.providerPayoutKes, currency)}
-                      </p>
-                      <p className="text-[11px] text-[#6B5362]">Est. net</p>
-                    </div>
-                  </div>
-
-                  <p className="text-xs text-[#6B5362]">
-                    <strong className="text-[#25131F]">{req.meetingArrangement}:</strong> {req.venueNotes}
-                  </p>
-
-                  <div className="flex items-center gap-2 pt-2 border-t border-[#EFE0E7]">
-                    <button
-                      type="button"
-                      onClick={() => void acceptBookingRequest(req.id)}
-                      className="flex-1 h-10 rounded-xl bg-[#F42E85] hover:bg-[#D91F55] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
-                    >
-                      <Check className="w-4 h-4" />
-                      Accept request
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void rejectBookingRequest(req.id)}
-                      className="h-10 px-4 rounded-xl border border-[#EFE0E7] hover:border-rose-300 hover:text-[#D91F55] text-xs font-semibold text-[#6B5362] inline-flex items-center justify-center gap-1.5 transition-colors"
-                    >
-                      <X className="w-4 h-4" />
-                      Decline
-                    </button>
-                  </div>
-                </article>
-              ))}
-            </div>
-          )}
-
           {/* Upcoming confirmed bookings */}
-          <div className="pt-4 space-y-3">
+          <div className="space-y-3.5">
             <div className="flex items-center justify-between">
               <h2 className="font-display text-2xl font-semibold text-[#25131F]">
                 Upcoming bookings ({upcomingBookings.length})
@@ -359,15 +623,17 @@ export function ProviderDashboard() {
             </div>
 
             {upcomingBookings.length === 0 ? (
-              <p className="text-sm text-[#6B5362] bg-white border border-[#EFE0E7] rounded-2xl p-6">
+              <div className="bg-white border border-[#EFE0E7] rounded-[22px] p-6 text-sm text-[#6B5362]">
                 No upcoming confirmed bookings yet.
-              </p>
+              </div>
             ) : (
-              <div className="bg-white border border-[#EFE0E7] rounded-2xl divide-y divide-[#EFE0E7]">
+              <div className="bg-white border border-[#EFE0E7] rounded-[22px] divide-y divide-[#EFE0E7] overflow-hidden shadow-[0_4px_16px_rgba(37,19,31,0.03)]">
                 {upcomingBookings.map((bk) => (
-                  <div
+                  <button
                     key={bk.id}
-                    className="p-4 flex items-center justify-between gap-4 text-sm"
+                    type="button"
+                    onClick={() => navigateProvider('bookings')}
+                    className="w-full p-4 flex items-center justify-between gap-4 text-left text-sm hover:bg-[#FFF9FB] transition-colors"
                   >
                     <div className="min-w-0">
                       <p className="font-semibold text-[#25131F] truncate">
@@ -383,7 +649,7 @@ export function ProviderDashboard() {
                     <span className="font-mono text-sm font-semibold text-[#25131F] tabular-nums shrink-0">
                       {formatCurrency(bk.providerPayoutKes, currency)}
                     </span>
-                  </div>
+                  </button>
                 ))}
               </div>
             )}
@@ -391,7 +657,7 @@ export function ProviderDashboard() {
         </section>
 
         {/* Recent Activity Feed */}
-        <section className="lg:col-span-5 space-y-4">
+        <section className="lg:col-span-5 space-y-3.5">
           <div className="flex items-center justify-between">
             <h2 className="font-display text-2xl font-semibold text-[#25131F]">
               Recent activity
@@ -404,22 +670,30 @@ export function ProviderDashboard() {
               All alerts
             </button>
           </div>
-          <div className="bg-white border border-[#EFE0E7] rounded-2xl divide-y divide-[#EFE0E7]">
+          <div className="bg-white border border-[#EFE0E7] rounded-[22px] divide-y divide-[#EFE0E7] overflow-hidden shadow-[0_4px_16px_rgba(37,19,31,0.03)]">
             {recentActivity.length === 0 ? (
               <p className="p-6 text-sm text-[#6B5362]">No recent notifications.</p>
             ) : (
               recentActivity.map((item) => (
-                <div key={item.id} className="p-4 space-y-1">
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => navigateProvider('notifications')}
+                  className="w-full p-4 text-left space-y-1 hover:bg-[#FFF9FB] transition-colors"
+                >
                   <div className="flex items-start justify-between gap-2">
-                    <p className="text-xs font-semibold text-[#25131F] leading-snug">
-                      {item.title}
+                    <p className="text-xs font-semibold text-[#25131F] leading-snug inline-flex items-center gap-1.5">
+                      {!item.read && (
+                        <span className="w-2 h-2 rounded-full bg-red-600 shrink-0" />
+                      )}
+                      <span>{item.title}</span>
                     </p>
                     <span className="text-[11px] text-[#6B5362] whitespace-nowrap shrink-0 tabular-nums">
                       {formatRelativeTime(item.timestamp)}
                     </span>
                   </div>
                   <p className="text-xs text-[#6B5362] leading-relaxed">{item.body}</p>
-                </div>
+                </button>
               ))
             )}
           </div>
