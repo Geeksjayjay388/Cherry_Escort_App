@@ -7,6 +7,9 @@ const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
+export const chatMediaEndpoint =
+  import.meta.env.VITE_CHAT_MEDIA_FUNCTION_URL?.trim() ||
+  `https://us-central1-${firebaseConfig.projectId}.cloudfunctions.net/chatMedia`;
 
 export enum OperationType {
   CREATE = 'create',

@@ -352,7 +352,7 @@ export function ProviderDetailPage() {
           {/* Approximate Service Area Map */}
           <section className="space-y-3 pt-6 border-t border-[#EFE0E7]">
             <h2 className="font-display text-2xl font-semibold text-[#25131F]">
-              Nairobi service areas
+              Service areas across Kenya
             </h2>
             <p className="text-sm text-[#6B5362]">
               Serves {provider.serviceAreas.join(' · ')}. Exact meeting point is shared only after booking confirmation.

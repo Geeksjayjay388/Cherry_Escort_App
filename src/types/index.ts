@@ -95,7 +95,6 @@ export interface ProviderProfile {
   availabilityLabel: string;
   isFeatured: boolean;
   isDiscreetPortfolio?: boolean;
-  isDemoSample: boolean;
   verificationStatus: VerificationStatus;
   accountStatus: AccountStatus;
   joinedDate: string;
@@ -232,8 +231,10 @@ export interface Message {
   conversationId: string;
   senderId: string;
   senderRole: 'client' | 'provider' | 'system';
-  messageType?: 'text' | 'payment_request' | 'system';
+  messageType?: 'text' | 'payment_request' | 'system' | 'image' | 'video_note';
   paymentRequestId?: string;
+  attachmentPath?: string;
+  attachmentContentType?: string;
   text: string;
   timestamp: string;
   read: boolean;

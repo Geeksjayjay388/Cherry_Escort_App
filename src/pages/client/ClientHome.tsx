@@ -10,9 +10,10 @@ import {
 import { useCherry } from '../../hooks/useCherry';
 import {
   ASSET_IMAGES,
+  KENYA_CITIES,
   NAIROBI_NEIGHBORHOODS,
   SERVICE_CATEGORIES,
-} from '../../services/seedData';
+} from '../../services/marketplaceData';
 import { ProviderCard } from '../../components/ProviderCard';
 import { NairobiMap } from '../../components/NairobiMap';
 import { NearbySwipeDeck } from '../../components/NearbySwipeDeck';
@@ -42,7 +43,6 @@ export function ClientHome() {
     viewProviderProfile,
     openBookingModal,
     startOrOpenConversation,
-    seedNairobiSampleData,
   } = useCherry();
 
   const [searchInput, setSearchInput] = useState('');
@@ -54,11 +54,14 @@ export function ClientHome() {
   const visibleProviders = useMemo(() => {
     return providers.filter((p) => {
       if (p.accountStatus !== 'active') return false;
+      if (p.services.length === 0) return false;
       if (blockedIds.includes(p.id)) return false;
-      if (selectedLocation !== 'All Nairobi') {
+      if (selectedLocation !== 'All Nairobi' && selectedLocation !== 'All Kenya') {
+        const selected = selectedLocation.toLowerCase();
         return (
-          p.neighborhood === selectedLocation ||
-          p.serviceAreas.includes(selectedLocation)
+          p.neighborhood.toLowerCase().includes(selected) ||
+          p.city.toLowerCase().includes(selected) ||
+          p.serviceAreas.some((area) => area.toLowerCase().includes(selected))
         );
       }
       return true;
@@ -115,9 +118,9 @@ export function ClientHome() {
   })();
 
   return (
-    <div className="space-y-9">
+    <div className="space-y-7 sm:space-y-9">
       {/* Hero Banner & Search Bar */}
-      <section className="relative rounded-3xl overflow-hidden bg-[#25131F] text-white border border-[#EFE0E7]">
+      <section className="relative rounded-[28px] overflow-hidden bg-[#25131F] text-white border border-[#EFE0E7] shadow-sm">
         <div className="absolute inset-0">
           <SafeImage
             src={ASSET_IMAGES.heroSunset}
@@ -128,21 +131,31 @@ export function ClientHome() {
           <div className="absolute inset-0 bg-gradient-to-r from-[#25131F]/92 via-[#25131F]/76 to-[#25131F]/42" />
         </div>
 
-        <div className="relative z-10 p-5 sm:p-8 lg:p-11 flex flex-col gap-5 max-w-3xl">
+        <div className="relative z-10 p-4 sm:p-8 lg:p-11 flex flex-col gap-4 sm:gap-5 max-w-3xl">
           <div className="flex flex-wrap items-center gap-2.5 text-xs text-white/85">
             <label className="inline-flex items-center gap-1.5 bg-white/10 px-2.5 py-1.5 rounded-lg border border-white/15">
               <MapPin className="w-3.5 h-3.5 text-[#FF8DB7]" />
-              <span className="sr-only">Select Nairobi neighborhood</span>
+              <span className="sr-only">Select a location in Kenya</span>
               <select
                 value={selectedLocation}
                 onChange={(e) => setSelectedLocation(e.target.value)}
                 className="bg-transparent text-white font-medium focus:outline-none cursor-pointer pr-1"
               >
-                {NAIROBI_NEIGHBORHOODS.map((n) => (
+                <option value="All Kenya" className="text-[#25131F] bg-white">All Kenya</option>
+                <optgroup label="Nairobi">
+                  {NAIROBI_NEIGHBORHOODS.map((n) => (
                   <option key={n} value={n} className="text-[#25131F] bg-white">
                     {n}
                   </option>
-                ))}
+                  ))}
+                </optgroup>
+                <optgroup label="Across Kenya">
+                  {KENYA_CITIES.map((city) => (
+                    <option key={city} value={city} className="text-[#25131F] bg-white">
+                      {city}
+                    </option>
+                  ))}
+                </optgroup>
               </select>
             </label>
 
@@ -162,8 +175,8 @@ export function ClientHome() {
             <p className="text-sm text-[#FF8DB7] font-medium">
               {greeting}, {firstName}
             </p>
-            <h1 className="font-display text-2xl sm:text-4xl lg:text-[2.75rem] font-semibold leading-[1.12] mt-1 text-balance">
-              Discreet, curated companionship across Nairobi.
+            <h1 className="font-display text-2xl sm:text-4xl lg:text-[2.75rem] font-bold leading-[1.12] mt-1 text-balance">
+              Find your next great company.
             </h1>
           </div>
 
@@ -190,25 +203,6 @@ export function ClientHome() {
           </form>
         </div>
       </section>
-
-      {/* Empty marketplace prompt if needed */}
-      {providers.length === 0 && (
-        <div className="bg-white border border-[#EFE0E7] rounded-2xl p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-          <div>
-            <p className="text-sm font-semibold text-[#25131F]">Nairobi companion directory</p>
-            <p className="text-xs text-[#6B5362] mt-0.5">
-              Load the curated Nairobi sample profiles across Westlands, Kilimani, and Karen.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => void seedNairobiSampleData()}
-            className="h-10 px-4 rounded-xl bg-[#F42E85] text-white text-xs font-semibold hover:bg-[#D91F55]"
-          >
-            Load Nairobi companions
-          </button>
-        </div>
-      )}
 
       {/* Quick access to active bookings (if any) */}
       {activeBookings.length > 0 && (
@@ -241,13 +235,13 @@ export function ClientHome() {
         </section>
       )}
 
-      {/* Tinder-style Swipe & Discover Nearby */}
+      {/* Browse all providers in a scrollable, responsive directory */}
       <section className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
           <div>
-            <p className="text-xs font-medium text-[#D91F55]">Swipe left or right</p>
-            <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[#25131F] mt-0.5">
-              Swipe &amp; discover nearby
+            <p className="text-xs font-semibold text-[#D91F55]">Curated for you</p>
+            <h2 className="font-display text-xl sm:text-3xl font-bold text-[#25131F] mt-0.5">
+              Discover people
             </h2>
           </div>
           <button
@@ -260,24 +254,35 @@ export function ClientHome() {
           </button>
         </div>
 
-        <NearbySwipeDeck
-          providers={nearbySorted}
-          onViewProfile={viewProviderProfile}
-          onMessage={(id) => {
-            void startOrOpenConversation(id);
-          }}
-          onBookNow={openBookingModal}
-        />
+        {nearbySorted.length > 0 ? (
+          <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5 sm:gap-5">
+            {nearbySorted.map((provider) => (
+              <ProviderCard
+                key={provider.id}
+                provider={provider}
+                isSaved={savedIds.includes(provider.id)}
+                onToggleSave={(id) => void toggleSaveProvider(id)}
+                onViewProfile={viewProviderProfile}
+                onMessage={(id) => void startOrOpenConversation(id)}
+                onBookNow={openBookingModal}
+              />
+            ))}
+          </div>
+        ) : (
+          <div className="rounded-2xl bg-white border border-[#EFE0E7] px-5 py-8 text-center text-sm text-[#6B5362]">
+            Real profiles will appear here when companions add their services. Demo profiles are not shown.
+          </div>
+        )}
       </section>
 
-      {/* Closest to you in Nairobi */}
+      {/* Closest to you */}
       {nearbySorted.length > 0 && (
         <section className="space-y-4">
           <div className="flex items-end justify-between gap-4">
             <div>
               <p className="text-xs font-medium text-[#D91F55]">Sorted by distance</p>
               <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[#25131F] mt-0.5">
-                People near you in Nairobi
+                People near you
               </h2>
             </div>
             <button

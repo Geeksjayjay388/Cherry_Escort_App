@@ -10,7 +10,11 @@ import {
   User,
 } from 'lucide-react';
 import { useCherry } from '../../hooks/useCherry';
-import { NAIROBI_NEIGHBORHOODS } from '../../services/seedData';
+import {
+  getKenyaCityLabel,
+  KENYA_CITIES,
+  NAIROBI_NEIGHBORHOODS,
+} from '../../services/marketplaceData';
 import { ProviderCard } from '../../components/ProviderCard';
 import { SafeImage } from '../../components/SafeImage';
 import {
@@ -90,6 +94,7 @@ export function ClientProfile() {
       displayName: name.trim() || userAccount.displayName,
       phone: phone.trim(),
       neighborhood,
+      city: getKenyaCityLabel(neighborhood),
       bio: bio.trim(),
       initials: initials || userAccount.initials,
       trustedContact: { name: trustedName.trim(), phone: trustedPhone.trim() },
@@ -129,7 +134,9 @@ export function ClientProfile() {
               {userAccount.displayName}
             </h1>
             <p className="text-xs text-[#6B5362] mt-1">
-              {userAccount.neighborhood}, {userAccount.city} · Member since {userAccount.memberSince} · 18+ verified
+              {userAccount.city === `${userAccount.neighborhood}, Kenya`
+                ? userAccount.city
+                : `${userAccount.neighborhood}, ${userAccount.city}`} · Member since {userAccount.memberSince} · 18+ verified
             </p>
           </div>
         </div>
@@ -218,18 +225,27 @@ export function ClientProfile() {
               </div>
               <div>
                 <label className="block text-xs font-medium text-[#25131F] mb-1.5">
-                  Primary Nairobi neighborhood
+                  City or area
                 </label>
                 <select
                   value={neighborhood}
                   onChange={(e) => setNeighborhood(e.target.value)}
                   className="w-full h-11 px-3.5 rounded-xl border border-[#EFE0E7] text-sm bg-white focus:border-[#F42E85] focus:outline-none"
                 >
-                  {NAIROBI_NEIGHBORHOODS.filter((n) => n !== 'All Nairobi').map((n) => (
-                    <option key={n} value={n}>
-                      {n}
-                    </option>
-                  ))}
+                  <optgroup label="Nairobi">
+                    {NAIROBI_NEIGHBORHOODS.filter((location) => location !== 'All Nairobi').map((location) => (
+                      <option key={location} value={location}>
+                        {location}
+                      </option>
+                    ))}
+                  </optgroup>
+                  <optgroup label="Across Kenya">
+                    {KENYA_CITIES.map((city) => (
+                      <option key={city} value={city}>
+                        {city}
+                      </option>
+                    ))}
+                  </optgroup>
                 </select>
               </div>
             </div>
@@ -316,7 +332,7 @@ export function ClientProfile() {
           <div className="bg-white border border-[#EFE0E7] rounded-2xl p-12 text-center">
             <p className="font-display text-xl font-semibold text-[#25131F]">No saved profiles yet</p>
             <p className="text-sm text-[#6B5362] mt-1">
-              Bookmark or swipe right on Nairobi companions you like while exploring.
+              Bookmark or swipe right on companions you like while exploring Kenya.
             </p>
           </div>
         ) : (
@@ -342,7 +358,7 @@ export function ClientProfile() {
               Display currency
             </h2>
             <p className="text-xs text-[#6B5362] mt-1">
-              Switch rates across Nairobi profiles, swipes, and bookings between Kenyan Shillings (KES) and US Dollars (USD). Conversion reference: 1 USD = {KES_PER_USD} KES.
+              Switch rates across Kenya-wide profiles, swipes, and bookings between Kenyan Shillings (KES) and US Dollars (USD). Conversion reference: 1 USD = {KES_PER_USD} KES.
             </p>
           </div>
           <div className="grid grid-cols-2 gap-3">

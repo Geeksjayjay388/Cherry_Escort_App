@@ -166,7 +166,7 @@ export function BookingWizardModal() {
                   Choose a service
                 </h4>
                 <p className="text-sm text-[#6B5362] mt-1">
-                  All offerings reflect platonic social companionship and event hosting in Nairobi.
+                  All offerings reflect platonic social companionship and event hosting across Kenya.
                 </p>
               </div>
               <div className="space-y-3">
@@ -299,7 +299,7 @@ export function BookingWizardModal() {
                   Duration &amp; arrangement
                 </h4>
                 <p className="text-sm text-[#6B5362] mt-1">
-                  Select engagement length and proposed public hospitality venue in Nairobi.
+                  Select engagement length and proposed public hospitality venue.
                 </p>
               </div>
 
@@ -356,7 +356,7 @@ export function BookingWizardModal() {
 
               <div>
                 <label className="block text-sm font-medium text-[#25131F] mb-1.5">
-                  Proposed Nairobi venue or neighborhood notes
+                  Proposed venue or area notes
                 </label>
                 <input
                   type="text"

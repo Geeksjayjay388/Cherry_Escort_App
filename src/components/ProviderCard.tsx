@@ -1,5 +1,5 @@
 import React from 'react';
-import { BadgeCheck, Bookmark, MapPin, MessageCircle, Star } from 'lucide-react';
+import { BadgeCheck, Bookmark, Heart, MapPin, MessageCircle, Star } from 'lucide-react';
 import { ProviderProfile } from '../types';
 import { useCherry } from '../hooks/useCherry';
 import { formatCurrency, getPrimaryPhoto } from '../utils/format';
@@ -141,8 +141,8 @@ export function ProviderCard({
   }
 
   return (
-    <article className="group bg-white border border-[#EFE0E7] hover:border-[#FF8DB7] rounded-2xl overflow-hidden transition-colors flex flex-col">
-      <div className="relative aspect-[3/4] overflow-hidden bg-[#FCE7EF]">
+    <article className="group bg-white border border-[#F2DFE8] hover:border-[#FF8DB7] rounded-2xl sm:rounded-3xl overflow-hidden transition-all shadow-[0_3px_14px_rgba(74,34,57,0.06)] hover:shadow-[0_8px_24px_rgba(74,34,57,0.12)] flex flex-col">
+      <div className="relative aspect-[1/1.04] sm:aspect-[4/4.7] overflow-hidden bg-[#FCE7EF]">
         <button
           type="button"
           onClick={() => onViewProfile(provider.id)}
@@ -155,79 +155,77 @@ export function ProviderCard({
             isDiscreet={provider.isDiscreetPortfolio}
             className="w-full h-full transition-transform duration-500 group-hover:scale-104"
           />
-          <div className="absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-[#25131F]/80 via-[#25131F]/25 to-transparent pointer-events-none" />
-          <div className="absolute bottom-3.5 left-4 right-4 text-white flex items-end justify-between gap-2">
-            <div className="min-w-0">
-              <p className="font-display text-xl font-semibold leading-tight truncate inline-flex items-center gap-1.5">
-                {provider.displayName}, {provider.age}
-                {provider.verificationStatus === 'verified' && (
-                  <BadgeCheck className="w-4 h-4 text-[#FF8DB7] shrink-0" aria-label="Verified" />
-                )}
-              </p>
-              <p className="text-xs text-white/85 mt-0.5 truncate">
-                {provider.neighborhood} · ~{distanceKm} km
-              </p>
-            </div>
-            <p className="text-sm font-semibold tabular-nums whitespace-nowrap shrink-0">
-              {formatCurrency(provider.startingPriceKes, currency)}
-              <span className="text-[11px] font-normal text-white/80">/hr</span>
-            </p>
-          </div>
         </button>
 
+        {provider.isOnline && (
+          <span
+            className="absolute top-3 left-3 w-3 h-3 rounded-full bg-emerald-500 ring-2 ring-white shadow"
+            aria-label="Available now"
+            title="Available now"
+          />
+        )}
         <button
           type="button"
           onClick={(e) => {
             e.stopPropagation();
             onToggleSave(provider.id);
           }}
-          className="absolute top-3 right-3 w-10 h-10 rounded-full bg-white/90 hover:bg-white text-[#25131F] backdrop-blur-xs flex items-center justify-center shadow-sm transition-colors"
+          className="absolute top-2.5 right-2.5 w-9 h-9 rounded-full bg-white/90 hover:bg-white text-[#F42E85] backdrop-blur-xs flex items-center justify-center shadow-sm transition-colors"
           aria-label={isSaved ? 'Remove from saved' : 'Save companion'}
         >
-          <Bookmark
-            className={`w-4 h-4 ${isSaved ? 'fill-[#F42E85] text-[#F42E85]' : 'text-[#25131F]'}`}
+          <Heart
+            className={`w-4.5 h-4.5 ${isSaved ? 'fill-[#F42E85] text-[#F42E85]' : 'text-[#25131F]'}`}
           />
         </button>
       </div>
 
-      <div className="p-4 flex-1 flex flex-col justify-between gap-3">
+      <div className="p-2.5 sm:p-4 flex-1 flex flex-col justify-between gap-2 sm:gap-3">
         <div>
-          <div className="flex items-center justify-between gap-2 text-xs">
-            <span className={provider.isOnline ? 'text-emerald-700 font-medium' : 'text-[#6B5362]'}>
-              {provider.availabilityLabel}
+          <button
+            type="button"
+            onClick={() => onViewProfile(provider.id)}
+            className="w-full text-left text-[13px] sm:text-base font-semibold leading-tight text-[#25131F] truncate inline-flex items-center gap-1"
+          >
+            <span className="truncate">{provider.displayName}, {provider.age}</span>
+            {provider.verificationStatus === 'verified' && (
+              <BadgeCheck className="w-4 h-4 text-[#F42E85] shrink-0" aria-label="Verified" />
+            )}
+          </button>
+          <p className="text-[10px] sm:text-xs text-[#6B5362] mt-1 truncate">
+            {provider.neighborhood} · {distanceKm} km
+          </p>
+          <div className="mt-1.5 flex items-center justify-between gap-1 text-[10px] sm:text-xs">
+            <span className="inline-flex items-center gap-1 text-[#25131F] font-medium tabular-nums">
+              <Star className="w-3 h-3 fill-[#F42E85] text-[#F42E85]" />
+              {provider.rating.toFixed(1)}
             </span>
-            <span className="inline-flex items-center gap-1 text-[#25131F] font-medium tabular-nums shrink-0">
-              <Star className="w-3.5 h-3.5 fill-[#F42E85] text-[#F42E85]" />
-              {provider.rating.toFixed(2)}
-              <span className="text-[#6B5362] font-normal">({provider.reviewCount})</span>
+            <span className={provider.isOnline ? 'text-emerald-700 font-medium' : 'text-[#6B5362]'}>
+              {provider.isOnline ? 'Available' : provider.availabilityLabel}
             </span>
           </div>
-
-          <p className="text-sm text-[#6B5362] mt-2 leading-relaxed line-clamp-2">
+          <p className="hidden sm:block text-xs text-[#6B5362] mt-2 leading-relaxed line-clamp-2">
             {provider.shortBio}
+          </p>
+          <p className="text-[10px] sm:text-xs text-[#6B5362] mt-1.5 truncate">
+            {formatCurrency(provider.startingPriceKes, currency)}/hr · {provider.categories[0] ?? 'Companionship'}
           </p>
         </div>
 
-        <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-[#EFE0E7] text-xs">
-          <span className="text-[#6B5362] truncate">
-            {provider.verificationStatus === 'verified' ? 'Verified' : 'Pending verification'} ·{' '}
-            {provider.categories[0] ?? 'Companionship'}
-          </span>
-          <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center justify-between gap-1.5 pt-1.5 sm:pt-2.5 border-t border-[#EFE0E7] text-xs">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 w-full">
             {onMessage && (
               <button
                 type="button"
                 onClick={() => onMessage(provider.id)}
-                className="h-8 px-2.5 rounded-lg bg-[#FCE7EF] hover:bg-[#F42E85] text-[#D91F55] hover:text-white font-semibold inline-flex items-center gap-1 transition-colors whitespace-nowrap"
+                className="h-8 px-2 sm:px-2.5 rounded-full bg-[#FCE7EF] hover:bg-[#F42E85] text-[#D91F55] hover:text-white font-semibold inline-flex items-center justify-center gap-1 transition-colors whitespace-nowrap flex-1"
               >
-                <MessageCircle className="w-3.5 h-3.5" />
-                Text
+                <MessageCircle className="w-3.5 h-3.5" /> <span>Message</span>
               </button>
             )}
             <button
               type="button"
               onClick={() => onViewProfile(provider.id)}
-              className="font-semibold text-[#D91F55] hover:text-[#F42E85] whitespace-nowrap"
+              className="h-8 px-2 sm:px-2.5 rounded-full border border-[#F2DFE8] text-[#25131F] font-semibold hover:bg-[#FFF8FB] whitespace-nowrap flex-1"
             >
               View
             </button>

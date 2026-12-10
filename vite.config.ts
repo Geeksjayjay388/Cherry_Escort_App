@@ -21,10 +21,10 @@ export default defineConfig(() => {
         ],
         manifest: {
           id: '/',
-          name: 'cherry — Nairobi Companionship',
+          name: 'cherry — Kenya Companionship',
           short_name: 'cherry',
           description:
-            'Discreet 18+ companionship marketplace in Nairobi with verified profiles, nearby swipe matching, and private chat.',
+            'Discreet 18+ companionship marketplace across Kenya with verified profiles, nearby swipe matching, and private chat.',
           theme_color: '#F42E85',
           background_color: '#25131F',
           display: 'standalone',

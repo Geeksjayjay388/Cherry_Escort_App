@@ -96,7 +96,7 @@ export function ReportModal() {
               rows={4}
               value={details}
               onChange={(e) => setDetails(e.target.value)}
-              placeholder="Describe what happened, including any relevant date, Nairobi venue, or message details..."
+              placeholder="Describe what happened, including any relevant date, venue, or message details..."
               className="w-full rounded-xl border border-[#EFE0E7] bg-white px-3.5 py-2.5 text-sm text-[#25131F] placeholder:text-[#9C8492] focus:border-[#F42E85] focus:outline-none resize-none"
             />
           </div>
@@ -273,7 +273,7 @@ export function EmergencyModal() {
           </div>
 
           <p className="text-[11px] text-[#6B5362] text-center">
-            cherry Nairobi · 18+ adults · Consent &amp; mutual respect standards
+            cherry Kenya · 18+ adults · Consent &amp; mutual respect standards
           </p>
         </div>
       </div>

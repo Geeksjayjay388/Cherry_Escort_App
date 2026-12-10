@@ -22,7 +22,7 @@ import { CherryLogo } from './components/CherryLogo';
 import { AgeGateModal, AgeGateStatus } from './components/AgeGateModal';
 import { FloatingCherryInstall } from './components/FloatingCherryInstall';
 import { auth } from './lib/firebase';
-import { ASSET_IMAGES } from './services/seedData';
+import { ASSET_IMAGES } from './services/marketplaceData';
 
 const AGE_VERIFIED_SESSION_KEY = 'cherry_age_verified_v1';
 
@@ -143,7 +143,7 @@ function CherryRouter() {
       <div className="min-h-screen bg-[#FFF8FB] flex flex-col items-center justify-center gap-4 px-4">
         <CherryLogo size="lg" variant="dark" />
         <div className="w-7 h-7 rounded-full border-2 border-[#FCE7EF] border-t-[#F42E85] animate-spin" />
-        <p className="text-xs text-[#6B5362]">Loading Nairobi marketplace...</p>
+        <p className="text-xs text-[#6B5362]">Loading Kenya-wide marketplace...</p>
       </div>
     );
   }

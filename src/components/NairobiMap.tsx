@@ -10,7 +10,7 @@ import {
 import { BadgeCheck, LocateFixed, Lock, MapPin, MessageCircle, Star } from 'lucide-react';
 import { ProviderProfile } from '../types';
 import { useCherry } from '../hooks/useCherry';
-import { NAIROBI_CENTER, NAIROBI_HUB_COORDS } from '../services/seedData';
+import { NAIROBI_CENTER, NAIROBI_HUB_COORDS } from '../services/marketplaceData';
 import { formatCurrency, getPrimaryPhoto } from '../utils/format';
 import { SafeImage } from './SafeImage';
 

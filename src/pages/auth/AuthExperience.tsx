@@ -9,7 +9,11 @@ import {
 } from 'lucide-react';
 import { useCherry } from '../../hooks/useCherry';
 import { CherryLogo } from '../../components/CherryLogo';
-import { ASSET_IMAGES, NAIROBI_NEIGHBORHOODS } from '../../services/seedData';
+import {
+  ASSET_IMAGES,
+  KENYA_CITIES,
+  NAIROBI_NEIGHBORHOODS,
+} from '../../services/marketplaceData';
 import { SafeImage } from '../../components/SafeImage';
 
 export function AuthExperience() {
@@ -28,8 +32,8 @@ export function AuthExperience() {
   // Onboarding state (shown after Google Sign-In when user doc does not yet exist)
   const [setupRole, setSetupRole] = useState<'client' | 'provider'>('client');
   const [setupName, setSetupName] = useState('');
-  const [setupNeighborhood, setSetupNeighborhood] = useState('Westlands');
-  const [setupAge, setSetupAge] = useState('25');
+  const [setupNeighborhood, setSetupNeighborhood] = useState('');
+  const [setupAge, setSetupAge] = useState('');
   const [setupPhone, setSetupPhone] = useState('');
   const [setupBio, setSetupBio] = useState('');
   const [savingOnboarding, setSavingOnboarding] = useState(false);
@@ -93,7 +97,7 @@ export function AuthExperience() {
           <div className="absolute inset-0">
             <SafeImage
               src={ASSET_IMAGES.heroSunset}
-              alt="Nairobi dusk sunset terrace"
+              alt="Kenyan coast at dusk"
               className="w-full h-full object-cover"
               objectPosition="object-center"
             />
@@ -104,10 +108,10 @@ export function AuthExperience() {
           </div>
           <div className="relative z-10 space-y-4">
             <p className="font-display text-3xl leading-snug font-semibold text-balance">
-              Finish creating your Nairobi profile.
+              Finish creating your Kenya profile.
             </p>
             <p className="text-sm text-white/75 leading-relaxed">
-              Choose whether you are joining Cherry as a client seeking verified companionship or as a companion hosting curated evenings across Nairobi.
+              Choose whether you are joining Cherry as a client seeking verified companionship or as a companion hosting curated evenings across Kenya.
             </p>
             <div className="pt-2 flex items-center gap-3 text-xs text-[#FF8DB7]">
               <ShieldCheck className="w-4 h-4 shrink-0" />
@@ -131,7 +135,7 @@ export function AuthExperience() {
             </div>
 
             <div>
-              <p className="text-xs font-medium text-[#D91F55] mb-1">Nairobi · Profile Setup</p>
+              <p className="text-xs font-medium text-[#D91F55] mb-1">Kenya · Profile Setup</p>
               <h1 className="font-display text-3xl font-semibold text-[#25131F]">
                 Join Cherry as
               </h1>
@@ -185,7 +189,7 @@ export function AuthExperience() {
                   required
                   value={setupName}
                   onChange={(e) => setSetupName(e.target.value)}
-                  placeholder={setupRole === 'client' ? 'e.g. David Kamau' : 'e.g. Zuri Wanjiku'}
+                  placeholder="Your display name"
                   className="w-full h-11 px-4 rounded-xl border border-[#EFE0E7] bg-white text-sm text-[#25131F] focus:border-[#F42E85] focus:outline-none"
                 />
               </div>
@@ -193,18 +197,31 @@ export function AuthExperience() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-sm font-medium text-[#25131F] mb-1.5">
-                    Nairobi neighborhood
+                    City or area
                   </label>
                   <select
+                    required
                     value={setupNeighborhood}
                     onChange={(e) => setSetupNeighborhood(e.target.value)}
                     className="w-full h-11 px-3.5 rounded-xl border border-[#EFE0E7] bg-white text-sm text-[#25131F] focus:border-[#F42E85] focus:outline-none"
                   >
-                    {NAIROBI_NEIGHBORHOODS.filter((n) => n !== 'All Nairobi').map((n) => (
-                      <option key={n} value={n}>
-                        {n}
-                      </option>
-                    ))}
+                    <option value="" disabled>
+                      Select a city or area
+                    </option>
+                    <optgroup label="Nairobi">
+                      {NAIROBI_NEIGHBORHOODS.filter((location) => location !== 'All Nairobi').map((location) => (
+                        <option key={location} value={location}>
+                          {location}
+                        </option>
+                      ))}
+                    </optgroup>
+                    <optgroup label="Across Kenya">
+                      {KENYA_CITIES.map((city) => (
+                        <option key={city} value={city}>
+                          {city}
+                        </option>
+                      ))}
+                    </optgroup>
                   </select>
                 </div>
                 <div>
@@ -244,7 +261,7 @@ export function AuthExperience() {
                   rows={3}
                   value={setupBio}
                   onChange={(e) => setSetupBio(e.target.value)}
-                  placeholder="Favorite Nairobi dining spots, events, or interests..."
+                  placeholder="Favorite local dining spots, events, or interests..."
                   className="w-full px-4 py-2.5 rounded-xl border border-[#EFE0E7] bg-white text-sm text-[#25131F] focus:border-[#F42E85] focus:outline-none resize-none"
                 />
               </div>
@@ -256,7 +273,7 @@ export function AuthExperience() {
               >
                 {savingOnboarding
                   ? 'Creating profile...'
-                  : `Enter Nairobi marketplace as ${setupRole === 'client' ? 'Client' : 'Companion'}`}
+                  : `Enter Kenya marketplace as ${setupRole === 'client' ? 'Client' : 'Companion'}`}
                 <ArrowRight className="w-4 h-4" />
               </button>
             </form>
@@ -266,7 +283,7 @@ export function AuthExperience() {
     );
   }
 
-  // Step 1: Glamorous Miami-inspired sunset hero & Google Sign-In/Sign-Up for Nairobi
+  // Step 1: Kenya-wide hero and Google Sign-In/Sign-Up
   return (
     <div className="min-h-screen bg-[#25131F] text-white flex flex-col relative overflow-hidden">
       <div className="absolute inset-0">
@@ -286,7 +303,7 @@ export function AuthExperience() {
         <div className="flex items-center gap-3">
           <span className="hidden sm:inline-flex items-center gap-1.5 text-xs text-[#FF8DB7] font-medium">
             <MapPin className="w-3.5 h-3.5" />
-            Nairobi, Kenya
+            Across Kenya
           </span>
           <button
             type="button"
@@ -302,17 +319,17 @@ export function AuthExperience() {
       {/* Main Content */}
       <main className="relative z-10 flex-1 w-full max-w-7xl mx-auto px-5 sm:px-6 lg:px-10 py-6 lg:py-12 flex items-center">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center w-full">
-          <div className="lg:col-span-7 space-y-6">
+          <div className="lg:col-span-10 space-y-6">
             <p className="text-xs sm:text-sm text-[#FF8DB7] font-medium tracking-wide">
-              Nairobi · Verified 18+ companionship · KES &amp; USD
+              Kenya · Verified 18+ companionship · KES &amp; USD
             </p>
 
             <h1 className="font-display text-3xl sm:text-5xl lg:text-[3.6rem] font-semibold leading-[1.08] tracking-[-0.02em] text-balance max-w-2xl">
-              Curated company for unforgettable Nairobi evenings.
+              Curated company for unforgettable evenings across Kenya.
             </h1>
 
             <p className="text-sm sm:text-lg text-white/80 leading-relaxed max-w-xl">
-              Cherry connects discerning adult clients with verified female social companions across Westlands, Riverside, Kilimani, and Karen — built around discretion, consent, and effortless discovery.
+              Cherry connects discerning adult clients with verified social companions across Kenya, built around discretion, consent, and effortless discovery.
             </p>
 
             {/* 18+ Confirmation */}
@@ -347,7 +364,7 @@ export function AuthExperience() {
             <div className="grid grid-cols-3 gap-3 max-w-lg pt-2 text-xs text-white/75">
               <div className="rounded-xl bg-white/8 border border-white/12 p-3">
                 <p className="font-semibold text-white">Nearby swipe</p>
-                <p className="mt-0.5 text-[11px] text-white/65">Match across Nairobi</p>
+                <p className="mt-0.5 text-[11px] text-white/65">Discover across Kenya</p>
               </div>
               <div className="rounded-xl bg-white/8 border border-white/12 p-3">
                 <p className="font-semibold text-white">Direct chat</p>
@@ -360,54 +377,11 @@ export function AuthExperience() {
             </div>
           </div>
 
-          {/* Right column: Nairobi editorial portrait trio */}
-          <div className="lg:col-span-5 hidden sm:grid grid-cols-2 gap-4 items-stretch">
-            <div className="relative rounded-2xl overflow-hidden aspect-[3/4] shadow-2xl border border-white/15">
-              <SafeImage
-                src={ASSET_IMAGES.zuri}
-                alt="Zuri Wanjiku — Westlands"
-                className="w-full h-full object-cover"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-[#25131F]/85 via-transparent to-transparent" />
-              <div className="absolute bottom-4 left-4 right-4">
-                <p className="font-display text-xl font-semibold text-white">Zuri Wanjiku</p>
-                <p className="text-xs text-white/80 mt-0.5">Westlands · 4.96 · Verified</p>
-              </div>
-            </div>
-
-            <div className="flex flex-col gap-4">
-              <div className="relative rounded-2xl overflow-hidden flex-1 shadow-2xl border border-white/15 min-h-[168px]">
-                <SafeImage
-                  src={ASSET_IMAGES.amani}
-                  alt="Amani Muthoni — Riverside"
-                  className="w-full h-full object-cover"
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-[#25131F]/85 via-transparent to-transparent" />
-                <div className="absolute bottom-3.5 left-3.5 right-3.5">
-                  <p className="font-display text-lg font-semibold text-white">Amani Muthoni</p>
-                  <p className="text-[11px] text-white/80">Riverside · Art &amp; Galas</p>
-                </div>
-              </div>
-
-              <div className="relative rounded-2xl overflow-hidden flex-1 shadow-2xl border border-white/15 min-h-[168px]">
-                <SafeImage
-                  src={ASSET_IMAGES.sanaa}
-                  alt="Sanaa Hassan — Karen"
-                  className="w-full h-full object-cover"
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-[#25131F]/85 via-transparent to-transparent" />
-                <div className="absolute bottom-3.5 left-3.5 right-3.5">
-                  <p className="font-display text-lg font-semibold text-white">Sanaa Hassan</p>
-                  <p className="text-[11px] text-white/80">Karen · Safari &amp; Sunset</p>
-                </div>
-              </div>
-            </div>
-          </div>
         </div>
       </main>
 
       <footer className="relative z-10 w-full max-w-7xl mx-auto px-5 sm:px-6 lg:px-10 py-4 border-t border-white/12 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-xs text-white/65">
-        <span>cherry · Strictly 18+ adults · Nairobi curated social companionship</span>
+        <span>cherry · Strictly 18+ adults · Kenya-wide curated companionship</span>
         <span>Sign in with Google · Choose Client or Companion profile</span>
       </footer>
     </div>

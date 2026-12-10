@@ -18,7 +18,7 @@ import {
 const QUICK_DECLINE_REASONS = [
   'Unavailable for the requested date and time.',
   'Prefer a longer advance notice window for this engagement.',
-  'Outside my listed Nairobi service areas.',
+  'Outside my listed service areas.',
   'Schedule already fully booked this week.',
 ];
 
@@ -89,7 +89,7 @@ export function ProviderRequests() {
             Queue is clear
           </h2>
           <p className="text-sm text-[#6B5362] max-w-md mx-auto">
-            No pending requests right now. New Nairobi inquiries appear automatically as soon as they arrive.
+            No pending requests right now. New inquiries appear here automatically as soon as they arrive.
           </p>
           <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
             <button

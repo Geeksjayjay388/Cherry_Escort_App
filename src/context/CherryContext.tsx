@@ -46,12 +46,19 @@ import {
   UserRole,
   VerificationStatus,
 } from '../types';
-import { auth, db, googleProvider, handleFirestoreError, OperationType } from '../lib/firebase';
 import {
+  auth,
+  chatMediaEndpoint,
+  db,
+  googleProvider,
+  handleFirestoreError,
+  OperationType,
+} from '../lib/firebase';
+import {
+  getKenyaCityLabel,
   NAIROBI_CENTER,
   NAIROBI_HUB_COORDS,
-  buildDemoNairobiProviders,
-} from '../services/seedData';
+} from '../services/marketplaceData';
 import {
   calculateDistanceKm,
   generateId,
@@ -157,7 +164,6 @@ interface CherryContextValue {
   }) => Promise<void>;
   setAdminMode: (enabled: boolean) => void;
   logout: () => Promise<void>;
-  seedNairobiSampleData: () => Promise<void>;
   // Client actions
   toggleSaveProvider: (providerId: string) => Promise<void>;
   viewProviderProfile: (providerId: string) => void;
@@ -182,6 +188,11 @@ interface CherryContextValue {
   // Messaging & Chat Escrow Payments
   startOrOpenConversation: (providerId: string, initialPrompt?: string) => Promise<string | null>;
   sendMessage: (conversationId: string, text: string) => Promise<void>;
+  sendChatMedia: (
+    conversationId: string,
+    file: File,
+    mediaType: 'image' | 'video_note'
+  ) => Promise<void>;
   requestChatPayment: (input: {
     conversationId: string;
     amountKes: number;
@@ -233,7 +244,7 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
   const [adminViewActive, setAdminViewActive] = useState(false);
 
   const [currency, setCurrencyState] = useState<CurrencyCode>('KES');
-  const [selectedLocation, setSelectedLocation] = useState<string>('All Nairobi');
+  const [selectedLocation, setSelectedLocation] = useState<string>('All Kenya');
   const [userCoords, setUserCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [locationLabel, setLocationLabel] = useState<string>('Nairobi');
 
@@ -263,7 +274,6 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
 
   const initialNotifBootedRef = useRef(false);
   const seenNotifIdsRef = useRef<Record<string, boolean>>({});
-  const seededOnceRef = useRef(false);
   const markingReadRef = useRef<Record<string, boolean>>({});
 
   const pushToast = useCallback((toast: Omit<ToastItem, 'id'>) => {
@@ -287,75 +297,6 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
     if (isSystemAdmin && adminViewActive) return 'admin';
     return userAccount?.role ?? 'client';
   }, [isSystemAdmin, adminViewActive, userAccount?.role]);
-
-  // One-time Nairobi demo seeding guarded by /meta/seed_nairobi_v1 sentinel
-  const seedNairobiSampleData = useCallback(async () => {
-    const uid = auth.currentUser?.uid;
-    if (!uid) return;
-    try {
-      const sentinelRef = doc(db, 'meta', 'seed_nairobi_v1');
-      const sentinelSnap = await getDoc(sentinelRef);
-      if (sentinelSnap.exists()) return;
-
-      const batch = writeBatch(db);
-      batch.set(sentinelRef, {
-        seededBy: uid,
-        version: 1,
-        createdAt: serverTimestamp(),
-      });
-
-      const demoProviders = buildDemoNairobiProviders(uid);
-      for (const p of demoProviders) {
-        const ref = doc(db, 'providers', p.id);
-        batch.set(ref, {
-          ownerUid: p.ownerUid,
-          displayName: p.displayName,
-          age: p.age,
-          headline: p.headline,
-          shortBio: p.shortBio,
-          fullBio: p.fullBio,
-          neighborhood: p.neighborhood,
-          city: p.city,
-          lat: p.lat,
-          lng: p.lng,
-          startingPriceKes: p.startingPriceKes,
-          rating: p.rating,
-          reviewCount: p.reviewCount,
-          profileViews: p.profileViews,
-          isOnline: p.isOnline,
-          availabilityLabel: p.availabilityLabel,
-          isFeatured: p.isFeatured,
-          isDiscreetPortfolio: Boolean(p.isDiscreetPortfolio),
-          isDemoSample: true,
-          verificationStatus: p.verificationStatus,
-          accountStatus: p.accountStatus,
-          joinedDate: p.joinedDate,
-          responseTime: p.responseTime,
-          languages: p.languages,
-          serviceAreas: p.serviceAreas,
-          durations: p.durations,
-          boundaries: p.boundaries,
-          categories: p.categories,
-          photos: p.photos,
-          services: p.services,
-          availability: p.availability,
-          cancellationPolicy: p.cancellationPolicy,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-      }
-
-      await batch.commit();
-      pushToast({
-        title: 'Nairobi marketplace ready',
-        description: 'Loaded curated Nairobi companions across Westlands, Kilimani, and Karen.',
-        variant: 'success',
-      });
-    } catch (err) {
-      // Ignore if another client raced to seed simultaneously
-      console.warn('Seed check notice:', err);
-    }
-  }, [pushToast]);
 
   // Auth listener & User profile bootstrap
   useEffect(() => {
@@ -433,10 +374,6 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
           setCurrencyState(profile.preferredCurrency);
           setNeedsOnboarding(false);
 
-          if (!seededOnceRef.current) {
-            seededOnceRef.current = true;
-            void seedNairobiSampleData();
-          }
         } else {
           setUserAccount(null);
           setNeedsOnboarding(true);
@@ -446,9 +383,9 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
       } finally {
         setAuthReady(true);
       }
-    });
+      });
     return unsub;
-  }, [seedNairobiSampleData]);
+  }, []);
 
   // Live subscription: User doc updates
   useEffect(() => {
@@ -510,48 +447,48 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
     return onSnapshot(
       q,
       (snap) => {
-        const list: ProviderProfile[] = snap.docs.map((d) => {
-          const data = d.data();
-          return {
-            id: d.id,
-            ownerUid: String(data.ownerUid || ''),
-            displayName: String(data.displayName || 'Companion'),
-            age: Number(data.age || 24),
-            headline: String(data.headline || ''),
-            shortBio: String(data.shortBio || ''),
-            fullBio: String(data.fullBio || ''),
-            neighborhood: String(data.neighborhood || 'Westlands'),
-            city: String(data.city || 'Nairobi, Kenya'),
-            lat: Number(data.lat ?? NAIROBI_CENTER.lat),
-            lng: Number(data.lng ?? NAIROBI_CENTER.lng),
-            startingPriceKes: Number(data.startingPriceKes ?? 12000),
-            rating: Number(data.rating ?? 5.0),
-            reviewCount: Number(data.reviewCount ?? 0),
-            profileViews: Number(data.profileViews ?? 0),
-            isOnline: Boolean(data.isOnline),
-            availabilityLabel: String(data.availabilityLabel || 'Available'),
-            isFeatured: Boolean(data.isFeatured),
-            isDiscreetPortfolio: Boolean(data.isDiscreetPortfolio),
-            isDemoSample: Boolean(data.isDemoSample),
-            verificationStatus: data.verificationStatus || 'pending',
-            accountStatus: data.accountStatus === 'suspended' ? 'suspended' : 'active',
-            joinedDate: String(data.joinedDate || 'Dec 2026'),
-            responseTime: String(data.responseTime || 'Usually replies quickly'),
-            languages: Array.isArray(data.languages) ? data.languages : ['English', 'Swahili'],
-            serviceAreas: Array.isArray(data.serviceAreas) ? data.serviceAreas : ['Westlands'],
-            durations: Array.isArray(data.durations) ? data.durations : [2, 3, 4],
-            boundaries: Array.isArray(data.boundaries) ? data.boundaries : [],
-            categories: Array.isArray(data.categories) ? data.categories : ['Fine Dining'],
-            photos: Array.isArray(data.photos) ? data.photos : [],
-            services: Array.isArray(data.services) ? data.services : [],
-            availability: Array.isArray(data.availability) ? data.availability : [],
-            cancellationPolicy: String(
-              data.cancellationPolicy || 'Free cancellation up to 24 hours prior.'
-            ),
-            createdAt: tsToIso(data.createdAt),
-            updatedAt: tsToIso(data.updatedAt),
-          };
-        });
+        // Hide legacy sample listings previously written by the old seed flow.
+        const list: ProviderProfile[] = snap.docs
+          .filter((d) => d.data().isDemoSample !== true)
+          .map((d) => {
+            const data = d.data();
+            return {
+              id: d.id,
+              ownerUid: String(data.ownerUid || ''),
+              displayName: String(data.displayName || 'Companion'),
+              age: Number(data.age || 0),
+              headline: String(data.headline || ''),
+              shortBio: String(data.shortBio || ''),
+              fullBio: String(data.fullBio || ''),
+              neighborhood: String(data.neighborhood || ''),
+              city: String(data.city || ''),
+              lat: Number(data.lat ?? NAIROBI_CENTER.lat),
+              lng: Number(data.lng ?? NAIROBI_CENTER.lng),
+              startingPriceKes: Number(data.startingPriceKes ?? 0),
+              rating: Number(data.rating ?? 0),
+              reviewCount: Number(data.reviewCount ?? 0),
+              profileViews: Number(data.profileViews ?? 0),
+              isOnline: Boolean(data.isOnline),
+              availabilityLabel: String(data.availabilityLabel || 'Not available'),
+              isFeatured: Boolean(data.isFeatured),
+              isDiscreetPortfolio: Boolean(data.isDiscreetPortfolio),
+              verificationStatus: data.verificationStatus || 'pending',
+              accountStatus: data.accountStatus === 'suspended' ? 'suspended' : 'active',
+              joinedDate: String(data.joinedDate || ''),
+              responseTime: String(data.responseTime || 'New listing'),
+              languages: Array.isArray(data.languages) ? data.languages : [],
+              serviceAreas: Array.isArray(data.serviceAreas) ? data.serviceAreas : [],
+              durations: Array.isArray(data.durations) ? data.durations : [],
+              boundaries: Array.isArray(data.boundaries) ? data.boundaries : [],
+              categories: Array.isArray(data.categories) ? data.categories : [],
+              photos: Array.isArray(data.photos) ? data.photos : [],
+              services: Array.isArray(data.services) ? data.services : [],
+              availability: Array.isArray(data.availability) ? data.availability : [],
+              cancellationPolicy: String(data.cancellationPolicy || ''),
+              createdAt: tsToIso(data.createdAt),
+              updatedAt: tsToIso(data.updatedAt),
+            };
+          });
         setProviders(list);
       },
       (err) => handleFirestoreError(err, OperationType.LIST, 'providers')
@@ -728,6 +665,9 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
             senderRole: data.senderRole || 'client',
             messageType: data.messageType || 'text',
             paymentRequestId: typeof data.paymentRequestId === 'string' ? data.paymentRequestId : undefined,
+            attachmentPath: typeof data.attachmentPath === 'string' ? data.attachmentPath : undefined,
+            attachmentContentType:
+              typeof data.attachmentContentType === 'string' ? data.attachmentContentType : undefined,
             text: String(data.text || ''),
             timestamp: tsToIso(data.createdAt),
             read: Boolean(data.read),
@@ -1008,8 +948,7 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
   // Own Provider Profile (if active user is a provider)
   const activeProvider = useMemo(() => {
     if (!firebaseUser?.uid) return null;
-    return providers.find((p) => p.ownerUid === firebaseUser.uid && !p.isDemoSample) ??
-      providers.find((p) => p.ownerUid === firebaseUser.uid) ??
+    return providers.find((p) => p.ownerUid === firebaseUser.uid) ??
       null;
   }, [providers, firebaseUser?.uid]);
 
@@ -1235,7 +1174,7 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
         initials,
         ...(user.photoURL ? { avatarUrl: user.photoURL.slice(0, 500) } : {}),
         neighborhood: payload.neighborhood,
-        city: 'Nairobi, Kenya',
+        city: getKenyaCityLabel(payload.neighborhood),
         bio: (payload.bio || '').trim().slice(0, 600),
         ageConfirmed: true,
         isVerified: false,
@@ -1268,70 +1207,34 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
           ownerUid: user.uid,
           displayName: cleanName,
           age: Math.max(18, Math.min(99, payload.age)),
-          headline: `Nairobi luxury dining & social companion in ${payload.neighborhood}`,
-          shortBio: (
-            payload.bio?.trim() ||
-            `Verified-pending companion hosting dinners and curated evenings across ${payload.neighborhood}.`
-          ).slice(0, 320),
-          fullBio: (
-            payload.bio?.trim() ||
-            `Welcome to my Cherry Nairobi profile. Complete your gallery portraits, hourly rates in KES, and availability in Profile settings.`
-          ).slice(0, 2000),
+          headline: cleanName,
+          shortBio: (payload.bio?.trim() || '').slice(0, 320),
+          fullBio: (payload.bio?.trim() || '').slice(0, 2000),
           neighborhood: payload.neighborhood,
-          city: 'Nairobi, Kenya',
+          city: getKenyaCityLabel(payload.neighborhood),
           lat: coords.lat,
           lng: coords.lng,
-          startingPriceKes: 12000,
-          rating: 5.0,
+          startingPriceKes: 0,
+          rating: 0,
           reviewCount: 0,
-          profileViews: 1,
-          isOnline: true,
-          availabilityLabel: 'Available today',
+          profileViews: 0,
+          isOnline: false,
+          availabilityLabel: 'Not available',
           isFeatured: false,
           isDiscreetPortfolio: false,
-          isDemoSample: false,
           verificationStatus: 'pending',
           accountStatus: 'active',
-          joinedDate: 'Dec 2026',
+          joinedDate: new Date().toLocaleDateString('en-US', { month: 'short', year: 'numeric' }),
           responseTime: 'New member',
-          languages: ['English', 'Swahili'],
-          serviceAreas: [payload.neighborhood, 'Westlands', 'Kilimani'],
-          durations: [2, 3, 4],
-          boundaries: [
-            'Platonic social companionship and event hosting only',
-            'First meetings strictly in verified public hospitality venues',
-          ],
-          categories: ['Fine Dining', 'Galas & Events'],
-          photos: user.photoURL
-            ? [
-                {
-                  id: generateId('ph'),
-                  url: user.photoURL.slice(0, 500),
-                  caption: 'Profile portrait',
-                  isPrimary: true,
-                },
-              ]
-            : [],
-          services: [
-            {
-              id: generateId('srv'),
-              title: 'Fine Dining & Rooftop Evening',
-              category: 'Fine Dining',
-              description: `Curated dinner companionship in ${payload.neighborhood} and greater Nairobi.`,
-              hourlyRateKes: 12000,
-              minHours: 2,
-            },
-          ],
-          availability: [
-            { day: 'Mon', enabled: true, slots: ['18:00', '20:00'] },
-            { day: 'Tue', enabled: true, slots: ['18:00', '20:00'] },
-            { day: 'Wed', enabled: true, slots: ['18:00', '20:00'] },
-            { day: 'Thu', enabled: true, slots: ['18:00', '20:00'] },
-            { day: 'Fri', enabled: true, slots: ['17:00', '19:30'] },
-            { day: 'Sat', enabled: true, slots: ['14:00', '19:00'] },
-            { day: 'Sun', enabled: false, slots: [] },
-          ],
-          cancellationPolicy: 'Free cancellation up to 24 hours prior to engagement.',
+          languages: [],
+          serviceAreas: [payload.neighborhood],
+          durations: [],
+          boundaries: [],
+          categories: [],
+          photos: [],
+          services: [],
+          availability: [],
+          cancellationPolicy: '',
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
@@ -1340,7 +1243,6 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
       try {
         await batch.commit();
         setNeedsOnboarding(false);
-        await seedNairobiSampleData();
         if (payload.role === 'provider') setProviderRoute('profile');
         else setClientRoute('home');
         pushToast({
@@ -1352,7 +1254,7 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
         handleFirestoreError(err, OperationType.WRITE, `users/${user.uid}`);
       }
     },
-    [currency, pushToast, seedNairobiSampleData]
+    [currency, pushToast]
   );
 
   const setAdminMode = useCallback(
@@ -2209,6 +2111,131 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
     [firebaseUser?.uid, conversations, activeRole]
   );
 
+  const sendChatMedia = useCallback(
+    async (conversationId: string, file: File, mediaType: 'image' | 'video_note') => {
+      const user = firebaseUser;
+      const uid = user?.uid;
+      const conv = conversations.find((item) => item.id === conversationId);
+      if (!user || !uid || !conv || conv.isBlocked) {
+        throw new Error('This conversation is unavailable.');
+      }
+
+      const contentType = file.type.split(';', 1)[0].trim().toLowerCase();
+      const allowedTypes =
+        mediaType === 'image'
+          ? ['image/jpeg', 'image/png', 'image/webp']
+          : ['video/webm', 'video/mp4'];
+      const maxBytes = mediaType === 'image' ? 10 * 1024 * 1024 : 25 * 1024 * 1024;
+      if (!allowedTypes.includes(contentType) || file.size === 0 || file.size > maxBytes) {
+        throw new Error(
+          mediaType === 'image'
+            ? 'Choose a JPEG, PNG, or WebP image smaller than 10 MB.'
+            : 'Video notes must be WebM or MP4 and smaller than 25 MB.'
+        );
+      }
+
+      const isSenderProvider = conv.providerOwnerUid === uid && activeRole === 'provider';
+      const senderRole = isSenderProvider ? 'provider' : 'client';
+      const recipientId = isSenderProvider ? conv.clientId : conv.providerOwnerUid;
+      const recipientRole = isSenderProvider ? 'client' : 'provider';
+      const messageId = generateId('msg');
+      const label = mediaType === 'image' ? 'Photo' : 'Video note';
+      const idToken = await user.getIdToken();
+      let attachmentPath: string | null = null;
+
+      try {
+        const uploadResponse = await fetch(
+          `${chatMediaEndpoint}/upload?${new URLSearchParams({ conversationId, mediaType })}`,
+          {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${idToken}`,
+              'Content-Type': contentType,
+            },
+            body: file,
+          }
+        );
+        const uploadResult: unknown = await uploadResponse.json();
+        if (
+          !uploadResponse.ok ||
+          typeof uploadResult !== 'object' ||
+          uploadResult === null ||
+          !('path' in uploadResult) ||
+          typeof uploadResult.path !== 'string' ||
+          !('contentType' in uploadResult) ||
+          typeof uploadResult.contentType !== 'string'
+        ) {
+          const errorMessage =
+            typeof uploadResult === 'object' &&
+            uploadResult !== null &&
+            'error' in uploadResult &&
+            typeof uploadResult.error === 'string'
+              ? uploadResult.error
+              : 'Chat media could not be uploaded.';
+          throw new Error(errorMessage);
+        }
+        attachmentPath = uploadResult.path;
+        const uploadedContentType = uploadResult.contentType;
+
+        const batch = writeBatch(db);
+        batch.set(doc(db, 'conversations', conversationId, 'messages', messageId), {
+          senderId: uid,
+          senderRole,
+          messageType: mediaType,
+          attachmentPath,
+          attachmentContentType: uploadedContentType,
+          text: label,
+          read: false,
+          createdAt: serverTimestamp(),
+        });
+        batch.update(doc(db, 'conversations', conversationId), {
+          lastMessageText: label,
+          lastMessageSenderId: uid,
+          unreadByClient: isSenderProvider ? conv.unreadByClient + 1 : conv.unreadByClient,
+          unreadByProvider: isSenderProvider ? conv.unreadByProvider : conv.unreadByProvider + 1,
+          updatedAt: serverTimestamp(),
+        });
+        batch.set(doc(db, 'notifications', generateId('ntf')), {
+          senderId: uid,
+          recipientId,
+          recipientRole,
+          type: 'message',
+          title: `New message from ${isSenderProvider ? conv.providerName : conv.clientName}`,
+          body: label,
+          read: false,
+          relatedConversationId: conversationId,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        await batch.commit();
+      } catch (error) {
+        if (attachmentPath) {
+          try {
+            const cleanupResponse = await fetch(
+              `${chatMediaEndpoint}/upload?${new URLSearchParams({
+                conversationId,
+                path: attachmentPath,
+              })}`,
+              {
+                method: 'DELETE',
+                headers: { Authorization: `Bearer ${idToken}` },
+              }
+            );
+            if (!cleanupResponse.ok) {
+              console.error('Could not remove chat media after a failed message write.', {
+                status: cleanupResponse.status,
+              });
+            }
+          } catch (cleanupError) {
+            console.error('Could not remove chat media after a failed message write.', cleanupError);
+          }
+        }
+        throw error;
+      }
+    },
+    [firebaseUser?.uid, conversations, activeRole]
+  );
+
   // Companion initiates a custom payment request inside chat (held in Cherry escrow upon payment)
   const requestChatPayment = useCallback(
     async (input: {
@@ -2810,7 +2837,6 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
     completeOnboarding,
     setAdminMode,
     logout,
-    seedNairobiSampleData,
     toggleSaveProvider,
     viewProviderProfile,
     recordSwipe,
@@ -2832,6 +2858,7 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
     updateBookingStatus,
     startOrOpenConversation,
     sendMessage,
+    sendChatMedia,
     requestChatPayment,
     payEscrowPaymentRequest,
     declinePaymentRequest,

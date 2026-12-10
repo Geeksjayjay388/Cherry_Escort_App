@@ -257,7 +257,7 @@ export function NearbySwipeDeck({
             You’ve browsed everyone nearby
           </p>
           <p className="text-xs text-[#6B5362] leading-relaxed">
-            Revisit all Nairobi companions across Westlands, Kilimani, Riverside, Lavington, and Karen anytime.
+            Revisit companions from across Kenya anytime.
           </p>
           <button
             type="button"
@@ -339,7 +339,7 @@ export function NearbySwipeDeck({
           </div>
 
           <p className="text-center text-[11px] text-[#6B5362]">
-            Drag card left to pass or right to save &amp; chat · {deck.length} nearby in Nairobi
+            Drag card left to pass or right to save &amp; chat · {deck.length} nearby
           </p>
         </div>
       )}

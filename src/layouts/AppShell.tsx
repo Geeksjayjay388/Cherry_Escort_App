@@ -506,6 +506,16 @@ export function AppShell({ children }: AppShellProps) {
                 )}
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={() => void logout()}
+              className="lg:hidden min-w-[40px] min-h-[40px] flex items-center justify-center rounded-full text-[#6B5362] hover:bg-[#FCE7EF]/60 hover:text-[#D91F55] transition-colors"
+              aria-label="Sign out"
+              title="Sign out"
+            >
+              <LogOut className="w-[18px] h-[18px]" />
+            </button>
           </div>
         </header>
 

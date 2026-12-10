@@ -5,10 +5,9 @@ import { CherryLogo } from './CherryLogo';
 
 export function FloatingCherryInstall() {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
-  const [dismissed, setDismissed] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
 
-  if (isInstalled || dismissed) {
+  if (isInstalled) {
     return null;
   }
 
@@ -25,42 +24,20 @@ export function FloatingCherryInstall() {
 
   return (
     <>
-      {/* Floating Cherry App Download Div */}
-      <div className="fixed bottom-20 right-3.5 sm:right-5 lg:bottom-6 lg:right-6 z-40 flex items-center gap-1.5 rounded-2xl bg-[#25131F] text-white border border-[#FF8DB7]/35 shadow-xl shadow-[#25131F]/30 pl-3 pr-2 py-2 backdrop-blur-md">
-        <button
-          type="button"
-          onClick={() => void handleFloatingClick()}
-          className="flex items-center gap-2.5 text-left group focus:outline-none"
-          aria-label="Download Cherry app"
-        >
-          <span className="w-9 h-9 rounded-xl bg-[#381C2E] border border-[#FF8DB7]/30 flex items-center justify-center shrink-0 shadow-sm group-hover:scale-105 transition-transform">
-            <CherryLogo size="sm" variant="light" iconOnly />
-          </span>
-          <span className="leading-tight pr-1">
-            <span className="block text-xs font-semibold text-white">
-              Get cherry app
-            </span>
-            <span className="block text-[10px] text-[#FF8DB7]">
-              {isInstallable ? 'Tap to install' : 'Download PWA'}
-            </span>
-          </span>
-          <span className="w-7 h-7 rounded-xl bg-white/12 group-hover:bg-[#F42E85] flex items-center justify-center transition-colors shrink-0">
-            <Download className="w-3.5 h-3.5 text-white" />
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            setDismissed(true);
-          }}
-          className="w-6 h-6 rounded-lg text-white/55 hover:text-white hover:bg-white/10 flex items-center justify-center transition-colors shrink-0"
-          aria-label="Dismiss download prompt"
-        >
-          <X className="w-3.5 h-3.5" />
-        </button>
-      </div>
+      <button
+        type="button"
+        onClick={() => void handleFloatingClick()}
+        className="fixed bottom-20 right-3.5 sm:right-5 lg:bottom-6 lg:right-6 z-40 w-14 h-14 rounded-full bg-[#25131F] text-white border border-[#FF8DB7]/50 shadow-xl shadow-[#25131F]/30 flex items-center justify-center motion-safe:animate-bounce hover:bg-[#381C2E] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F42E85] focus-visible:ring-offset-2 transition-colors"
+        aria-label={isInstallable ? 'Install Cherry app' : 'Add Cherry to your home screen'}
+        title={isInstallable ? 'Install Cherry app' : 'Add Cherry to your home screen'}
+      >
+        <span className="w-10 h-10 rounded-full bg-[#381C2E] border border-[#FF8DB7]/35 flex items-center justify-center">
+          <CherryLogo size="sm" variant="light" iconOnly />
+        </span>
+        <span className="absolute -bottom-0.5 -right-0.5 w-6 h-6 rounded-full bg-[#F42E85] border-2 border-[#25131F] flex items-center justify-center">
+          <Download className="w-3 h-3 text-white" />
+        </span>
+      </button>
 
       {/* Guided Install Modal (for iOS Safari or when browser native prompt isn't triggered yet) */}
       {guideOpen && (

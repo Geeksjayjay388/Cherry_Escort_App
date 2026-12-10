@@ -48,14 +48,6 @@ service cloud.firestore {
     }
 
     // Validation helpers
-    function isValidMetaSeed(data) {
-      return data.keys().hasAll(['seededBy', 'version', 'createdAt']) &&
-        data.keys().hasOnly(['seededBy', 'version', 'createdAt']) &&
-        isValidId(data.seededBy) &&
-        data.version is number &&
-        data.createdAt == request.time;
-    }
-
     function isValidUser(data) {
       return data.keys().hasAll([
           'uid', 'role', 'displayName', 'email', 'initials', 'neighborhood',
@@ -109,14 +101,14 @@ service cloud.firestore {
           'ownerUid', 'displayName', 'age', 'headline', 'shortBio', 'fullBio',
           'neighborhood', 'city', 'lat', 'lng', 'startingPriceKes', 'rating',
           'reviewCount', 'profileViews', 'isOnline', 'availabilityLabel',
-          'isFeatured', 'isDemoSample', 'verificationStatus', 'accountStatus',
+          'isFeatured', 'verificationStatus', 'accountStatus',
           'cancellationPolicy', 'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
           'ownerUid', 'displayName', 'age', 'headline', 'shortBio', 'fullBio',
           'neighborhood', 'city', 'lat', 'lng', 'startingPriceKes', 'rating',
           'reviewCount', 'profileViews', 'isOnline', 'availabilityLabel',
-          'isFeatured', 'isDiscreetPortfolio', 'isDemoSample',
+          'isFeatured', 'isDiscreetPortfolio',
           'verificationStatus', 'accountStatus', 'joinedDate', 'responseTime',
           'languages', 'serviceAreas', 'durations', 'boundaries', 'categories',
           'photos', 'services', 'availability', 'cancellationPolicy',
@@ -140,7 +132,6 @@ service cloud.firestore {
         isValidOptionalString(data.availabilityLabel, 60) &&
         data.isFeatured is bool &&
         (!('isDiscreetPortfolio' in data) || data.isDiscreetPortfolio is bool) &&
-        data.isDemoSample is bool &&
         data.verificationStatus in ['verified', 'pending', 'unverified', 'rejected'] &&
         data.accountStatus in ['active', 'suspended'] &&
         (!('joinedDate' in data) || isValidOptionalString(data.joinedDate, 30)) &&
@@ -272,16 +263,38 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
-    function isValidChatMessage(data) {
+    function isValidChatMessage(data, conversationId) {
       return data.keys().hasAll(['senderId', 'senderRole', 'text', 'read', 'createdAt']) &&
         data.keys().hasOnly([
           'senderId', 'senderRole', 'messageType', 'paymentRequestId',
+          'attachmentPath', 'attachmentContentType',
           'text', 'read', 'bookingRef', 'createdAt'
         ]) &&
         isValidId(data.senderId) &&
         data.senderRole in ['client', 'provider', 'system'] &&
-        (!('messageType' in data) || data.messageType in ['text', 'payment_request', 'system']) &&
+        (!('messageType' in data) || data.messageType in ['text', 'payment_request', 'system', 'image', 'video_note']) &&
         (!('paymentRequestId' in data) || isValidId(data.paymentRequestId)) &&
+        (
+          !('attachmentPath' in data) ||
+          (
+            (
+              data.messageType == 'image' &&
+              data.attachmentContentType in ['image/jpeg', 'image/png', 'image/webp'] &&
+              data.attachmentPath is string &&
+              data.attachmentPath.matches('^conversations/[a-zA-Z0-9_\\-]+/media/[a-zA-Z0-9_\\-]+/[a-zA-Z0-9_\\-]+$') &&
+              data.attachmentPath.matches('^conversations/' + conversationId + '/media/' + data.senderId + '/.*$')
+            ) ||
+            (
+              data.messageType == 'video_note' &&
+              data.attachmentContentType in ['video/webm', 'video/mp4'] &&
+              data.attachmentPath is string &&
+              data.attachmentPath.matches('^conversations/[a-zA-Z0-9_\\-]+/media/[a-zA-Z0-9_\\-]+/[a-zA-Z0-9_\\-]+$') &&
+              data.attachmentPath.matches('^conversations/' + conversationId + '/media/' + data.senderId + '/.*$')
+            )
+          )
+        ) &&
+        (!('messageType' in data) || !(data.messageType in ['image', 'video_note']) || 'attachmentPath' in data) &&
+        (!('attachmentContentType' in data) || 'attachmentPath' in data) &&
         isValidString(data.text, 1, 1200) &&
         data.read is bool &&
         (!('bookingRef' in data) || isValidOptionalString(data.bookingRef, 30)) &&
@@ -386,18 +399,7 @@ service cloud.firestore {
       allow create, update, delete: if isAdmin();
     }
 
-    // 2. Meta sentinel docs for one-time Nairobi demo seeding
-    match /meta/{docId} {
-      allow get: if isSignedIn() && isValidId(docId);
-      allow create: if isVerifiedUser() &&
-        isValidId(docId) &&
-        docId == 'seed_nairobi_v1' &&
-        isValidMetaSeed(incoming()) &&
-        incoming().seededBy == request.auth.uid;
-      allow update, delete: if isAdmin();
-    }
-
-    // 3. Users collection (Strict PII isolation)
+    // 2. Users collection (Strict PII isolation)
     match /users/{userId} {
       allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
       allow list: if isAdmin() || (isSignedIn() && existing().uid == request.auth.uid);
@@ -458,14 +460,8 @@ service cloud.firestore {
         incoming().updatedAt == request.time && (
           isAdmin() ||
           (
-            incoming().isDemoSample == false &&
             incoming().verificationStatus == 'pending' &&
             incoming().isFeatured == false
-          ) ||
-          (
-            incoming().isDemoSample == true &&
-            !exists(/databases/$(database)/documents/meta/seed_nairobi_v1) &&
-            existsAfter(/databases/$(database)/documents/meta/seed_nairobi_v1)
           )
         );
 
@@ -473,7 +469,6 @@ service cloud.firestore {
         isValidId(providerId) &&
         isValidProvider(incoming()) &&
         incoming().ownerUid == existing().ownerUid &&
-        incoming().isDemoSample == existing().isDemoSample &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time && (
           isAdmin() ||
@@ -677,7 +672,7 @@ service cloud.firestore {
         allow create: if isVerifiedUser() &&
           isValidId(conversationId) &&
           isValidId(messageId) &&
-          isValidChatMessage(incoming()) &&
+          isValidChatMessage(incoming(), conversationId) &&
           incoming().senderId == request.auth.uid &&
           incoming().createdAt == request.time &&
           getAfter(/databases/$(database)/documents/conversations/$(conversationId)).data.isBlocked == false &&
@@ -689,7 +684,7 @@ service cloud.firestore {
         allow update: if isVerifiedUser() &&
           isValidId(conversationId) &&
           isValidId(messageId) &&
-          isValidChatMessage(incoming()) &&
+          isValidChatMessage(incoming(), conversationId) &&
           incoming().senderId == existing().senderId &&
           incoming().senderRole == existing().senderRole &&
           incoming().text == existing().text &&
@@ -701,6 +696,118 @@ service cloud.firestore {
           );
 
         allow delete: if isAdmin();
+      }
+
+      match /calls/{callId} {
+        function callData() {
+          return get(/databases/$(database)/documents/conversations/$(conversationId)).data;
+        }
+
+        function isCallParticipant() {
+          return isVerifiedUser() && (
+            callData().clientId == request.auth.uid ||
+            callData().providerOwnerUid == request.auth.uid
+          );
+        }
+
+        function isValidSession(data) {
+          return data.keys().hasAll([
+              'callerId', 'callerName', 'calleeId', 'calleeName',
+              'mode', 'offer', 'status', 'createdAt', 'updatedAt'
+            ]) &&
+            data.keys().hasOnly([
+              'callerId', 'callerName', 'calleeId', 'calleeName',
+              'mode', 'offer', 'answer', 'status', 'createdAt', 'updatedAt'
+            ]) &&
+            isValidId(data.callerId) &&
+            isValidId(data.calleeId) &&
+            isValidString(data.callerName, 1, 80) &&
+            isValidString(data.calleeName, 1, 80) &&
+            data.mode in ['audio', 'video'] &&
+            data.offer is map &&
+            data.offer.keys().hasOnly(['type', 'sdp']) &&
+            data.offer.type == 'offer' &&
+            isValidString(data.offer.sdp, 1, 16000) &&
+            (!('answer' in data) || (
+              data.answer is map &&
+              data.answer.keys().hasOnly(['type', 'sdp']) &&
+              data.answer.type == 'answer' &&
+              isValidString(data.answer.sdp, 1, 16000)
+            )) &&
+            data.status in ['ringing', 'connected', 'rejected', 'ended'] &&
+            data.createdAt is timestamp &&
+            data.updatedAt is timestamp;
+        }
+
+        allow get, list: if isCallParticipant();
+
+        allow create: if isVerifiedUser() &&
+          isValidId(conversationId) &&
+          isValidId(callId) &&
+          isValidSession(incoming()) &&
+          incoming().callerId == request.auth.uid &&
+          incoming().status == 'ringing' &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          (
+            (callData().clientId == request.auth.uid &&
+              incoming().calleeId == callData().providerOwnerUid) ||
+            (callData().providerOwnerUid == request.auth.uid &&
+              incoming().calleeId == callData().clientId)
+          );
+
+        allow update: if isCallParticipant() &&
+          isValidSession(incoming()) &&
+          incoming().callerId == existing().callerId &&
+          incoming().calleeId == existing().calleeId &&
+          incoming().mode == existing().mode &&
+          incoming().offer == existing().offer &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            (
+              request.auth.uid == existing().calleeId &&
+              existing().status == 'ringing' &&
+              incoming().status in ['connected', 'rejected'] &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['answer', 'status', 'updatedAt']) &&
+              (incoming().status != 'connected' || 'answer' in incoming())
+            ) ||
+            (
+              request.auth.uid in [existing().callerId, existing().calleeId] &&
+              incoming().status == 'ended' &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            )
+          );
+
+        allow delete: if false;
+
+        match /callerCandidates/{candidateId} {
+          allow get, list: if isCallParticipant();
+          allow create: if isVerifiedUser() &&
+            isValidId(candidateId) &&
+            request.auth.uid == get(/databases/$(database)/documents/conversations/$(conversationId)/calls/$(callId)).data.callerId &&
+            incoming().keys().hasAll(['candidate', 'createdAt']) &&
+            incoming().keys().hasOnly(['candidate', 'sdpMid', 'sdpMLineIndex', 'createdAt']) &&
+            isValidString(incoming().candidate, 1, 2000) &&
+            (!('sdpMid' in incoming()) || incoming().sdpMid == null || isValidOptionalString(incoming().sdpMid, 100)) &&
+            (!('sdpMLineIndex' in incoming()) || incoming().sdpMLineIndex == null || incoming().sdpMLineIndex is number) &&
+            incoming().createdAt == request.time;
+          allow update, delete: if false;
+        }
+
+        match /calleeCandidates/{candidateId} {
+          allow get, list: if isCallParticipant();
+          allow create: if isVerifiedUser() &&
+            isValidId(candidateId) &&
+            request.auth.uid == get(/databases/$(database)/documents/conversations/$(conversationId)/calls/$(callId)).data.calleeId &&
+            incoming().keys().hasAll(['candidate', 'createdAt']) &&
+            incoming().keys().hasOnly(['candidate', 'sdpMid', 'sdpMLineIndex', 'createdAt']) &&
+            isValidString(incoming().candidate, 1, 2000) &&
+            (!('sdpMid' in incoming()) || incoming().sdpMid == null || isValidOptionalString(incoming().sdpMid, 100)) &&
+            (!('sdpMLineIndex' in incoming()) || incoming().sdpMLineIndex == null || incoming().sdpMLineIndex is number) &&
+            incoming().createdAt == request.time;
+          allow update, delete: if false;
+        }
       }
     }
 

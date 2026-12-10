@@ -9,7 +9,7 @@ import {
   SlidersHorizontal,
 } from 'lucide-react';
 import { useCherry } from '../../hooks/useCherry';
-import { KENYA_CITIES, NAIROBI_NEIGHBORHOODS, SERVICE_CATEGORIES } from '../../services/seedData';
+import { KENYA_CITIES, NAIROBI_NEIGHBORHOODS, SERVICE_CATEGORIES } from '../../services/marketplaceData';
 import { ProviderCard } from '../../components/ProviderCard';
 import { NairobiMap } from '../../components/NairobiMap';
 import { NearbySwipeDeck } from '../../components/NearbySwipeDeck';
@@ -33,7 +33,7 @@ export function ClientDiscover() {
     startOrOpenConversation,
   } = useCherry();
 
-  const [viewMode, setViewMode] = useState<'swipe' | 'grid' | 'list' | 'map'>('swipe');
+  const [viewMode, setViewMode] = useState<'swipe' | 'grid' | 'list' | 'map'>('grid');
   const [showFilters, setShowFilters] = useState(false);
   const [maxPriceKes, setMaxPriceKes] = useState<number>(35000);
   const [onlyAvailable, setOnlyAvailable] = useState(false);
@@ -41,14 +41,21 @@ export function ClientDiscover() {
   const [minRating, setMinRating] = useState<number>(0);
   const [sortBy, setSortBy] = useState<'distance' | 'featured' | 'price-asc' | 'price-desc' | 'rating'>('distance');
   const [mapSelectedId, setMapSelectedId] = useState<string | null>(null);
+  const [quickFilter, setQuickFilter] = useState<'all' | 'online' | 'nearby' | 'verified'>('all');
 
   const blockedIds = userAccount?.blockedIds ?? [];
   const savedIds = userAccount?.savedProviderIds ?? [];
+  const listedProviders = useMemo(
+    () =>
+      providers.filter(
+        (provider) => provider.accountStatus === 'active' && provider.services.length > 0
+      ),
+    [providers]
+  );
 
   const filteredProviders = useMemo(() => {
     const q = exploreSearchQuery.trim().toLowerCase();
-    const list = providers.filter((p) => {
-      if (p.accountStatus !== 'active') return false;
+    const list = listedProviders.filter((p) => {
       if (blockedIds.includes(p.id)) return false;
       if (selectedLocation !== 'All Nairobi' && selectedLocation !== 'All Kenya') {
         const selected = selectedLocation.toLowerCase();
@@ -66,6 +73,9 @@ export function ClientDiscover() {
       if (p.startingPriceKes > maxPriceKes) return false;
       if (onlyAvailable && !p.isOnline) return false;
       if (onlyVerified && p.verificationStatus !== 'verified') return false;
+      if (quickFilter === 'online' && !p.isOnline) return false;
+      if (quickFilter === 'verified' && p.verificationStatus !== 'verified') return false;
+      if (quickFilter === 'nearby' && getProviderDistanceKm(p) > 25) return false;
       if (p.rating < minRating) return false;
       if (q) {
         const haystack = [
@@ -92,7 +102,7 @@ export function ClientDiscover() {
       return Number(b.isFeatured) - Number(a.isFeatured) || b.rating - a.rating;
     });
   }, [
-    providers,
+    listedProviders,
     selectedLocation,
     blockedIds,
     exploreSearchQuery,
@@ -100,6 +110,7 @@ export function ClientDiscover() {
     maxPriceKes,
     onlyAvailable,
     onlyVerified,
+    quickFilter,
     minRating,
     sortBy,
     getProviderDistanceKm,
@@ -116,29 +127,30 @@ export function ClientDiscover() {
   const resetFilters = () => {
     setExploreSearchQuery('');
     setExploreCategoryFilter('All');
-    setSelectedLocation('All Nairobi');
+    setSelectedLocation('All Kenya');
     setMaxPriceKes(35000);
     setOnlyAvailable(false);
     setOnlyVerified(false);
     setMinRating(0);
     setSortBy('distance');
+    setQuickFilter('all');
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4 sm:space-y-5">
       {/* Page heading & view mode switcher */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
-          <h1 className="font-display text-3xl sm:text-4xl font-semibold text-[#25131F]">
-            Discover nearby
+          <h1 className="font-display text-2xl sm:text-4xl font-bold text-[#25131F]">
+            Nearby
           </h1>
           <p className="text-sm text-[#6B5362] mt-1 tabular-nums">
-            Showing {filteredProviders.length} of {providers.filter((p) => p.accountStatus === 'active').length} adult profiles in{' '}
+            Showing {filteredProviders.length} of {listedProviders.length} adult profiles in{' '}
             {selectedLocation}
           </p>
         </div>
 
-        <div className="flex items-center gap-1 p-1 bg-white border border-[#EFE0E7] rounded-xl self-start sm:self-auto overflow-x-auto max-w-full">
+        <div className="hidden sm:flex items-center gap-1 p-1 bg-white border border-[#EFE0E7] rounded-xl self-start sm:self-auto overflow-x-auto max-w-full">
           {[
             { id: 'swipe' as const, label: 'Swipe', icon: Flame },
             { id: 'grid' as const, label: 'Grid', icon: LayoutGrid },
@@ -154,7 +166,7 @@ export function ClientDiscover() {
                 onClick={() => setViewMode(tab.id)}
                 className={`h-9 px-3 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
                   active
-                    ? 'bg-[#25131F] text-white'
+                    ? 'bg-[#F42E85] text-white'
                     : 'text-[#6B5362] hover:text-[#25131F]'
                 }`}
               >
@@ -167,7 +179,7 @@ export function ClientDiscover() {
       </div>
 
       {/* Search & Primary Filter Toolbar */}
-      <div className="bg-white border border-[#EFE0E7] rounded-2xl p-4 space-y-4">
+      <div className="bg-transparent sm:bg-white sm:border sm:border-[#EFE0E7] rounded-2xl sm:p-4 space-y-3 sm:space-y-4">
         <div className="flex flex-col md:flex-row gap-3">
           <div className="relative flex-1">
             <Search className="w-4 h-4 text-[#6B5362] absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -178,6 +190,30 @@ export function ClientDiscover() {
               placeholder="Search name, Westlands, language, or occasion..."
               className="w-full h-11 pl-10 pr-4 rounded-xl border border-[#EFE0E7] bg-[#FFF8FB]/60 text-sm text-[#25131F] focus:border-[#F42E85] focus:bg-white focus:outline-none"
             />
+            <div className="flex gap-2 overflow-x-auto no-scrollbar -mx-1 px-1 pb-1">
+              {[
+                { id: 'all' as const, label: 'All' },
+                { id: 'online' as const, label: 'Online' },
+                { id: 'nearby' as const, label: 'Nearby' },
+                { id: 'verified' as const, label: 'Verified' },
+              ].map((filter) => (
+                <button
+                  key={filter.id}
+                  type="button"
+                  onClick={() => {
+                    setQuickFilter(filter.id);
+                    if (filter.id === 'nearby') setSortBy('distance');
+                  }}
+                  className={`h-9 px-4 rounded-full text-xs font-semibold whitespace-nowrap transition-colors ${
+                    quickFilter === filter.id
+                      ? 'bg-[#F42E85] text-white shadow-sm'
+                      : 'bg-white/80 sm:bg-[#F7EEF3] text-[#25131F] hover:bg-[#FCE7EF]'
+                  }`}
+                >
+                  {filter.label}
+                </button>
+              ))}
+            </div>
           </div>
 
           <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
@@ -335,18 +371,22 @@ export function ClientDiscover() {
       {filteredProviders.length === 0 ? (
         <div className="bg-white border border-[#EFE0E7] rounded-2xl p-12 text-center space-y-3">
           <p className="font-display text-2xl font-semibold text-[#25131F]">
-            No matching profiles
+            {listedProviders.length === 0 ? 'No profiles yet' : 'No matching profiles'}
           </p>
           <p className="text-sm text-[#6B5362] max-w-md mx-auto">
-            Try another city, widening your rate range, or clearing your search query.
+            {listedProviders.length === 0
+              ? 'Real profiles appear here after companions add their own services. Sample profiles are not shown.'
+              : 'Try another city, widening your rate range, or clearing your search query.'}
           </p>
-          <button
-            type="button"
-            onClick={resetFilters}
-            className="mt-2 h-11 px-5 rounded-xl bg-[#F42E85] text-white text-sm font-semibold hover:bg-[#D91F55]"
-          >
-            Clear all filters
-          </button>
+          {listedProviders.length > 0 && (
+            <button
+              type="button"
+              onClick={resetFilters}
+              className="mt-2 h-11 px-5 rounded-xl bg-[#F42E85] text-white text-sm font-semibold hover:bg-[#D91F55]"
+            >
+              Clear all filters
+            </button>
+          )}
         </div>
       ) : viewMode === 'swipe' ? (
         <NearbySwipeDeck
@@ -432,7 +472,7 @@ export function ClientDiscover() {
           ))}
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+        <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5 sm:gap-5">
           {filteredProviders.map((provider) => (
             <ProviderCard
               key={provider.id}

@@ -3,7 +3,7 @@
 ## 1. Data Invariants
 1. **Catch-All Default Deny**: Every unmapped path under `/databases/{database}/documents` is rejected.
 2. **PII Isolation**: `/users/{userId}` holds email, phone, trusted contact, and saved/blocked lists and is readable/writable **only** by `request.auth.uid == userId` or verified `isAdmin()`. Public `/providers/{providerId}` never stores `email` or `phone`.
-3. **Zero Self-Assigned Admin or Verification**: Users can register only as `role: 'client'` or `role: 'provider'`. `isVerified`, `verificationStatus == 'verified'`, `isFeatured`, and `accountStatus == 'suspended'` can never be self-assigned (except initial one-time Nairobi demo seed guarded by `/meta/seed_nairobi_v1` sentinel).
+3. **Zero Self-Assigned Admin or Verification**: Users can register only as `role: 'client'` or `role: 'provider'`. `isVerified`, `verificationStatus == 'verified'`, `isFeatured`, and `accountStatus == 'suspended'` can never be self-assigned.
 4. **Master Gate on Subcollections**: `/providers/{providerId}/reviews/{reviewId}` verifies parent `/providers/{providerId}` exists; `/conversations/{conversationId}/messages/{messageId}` fetches parent `/conversations/{conversationId}` and validates caller is `clientId` or `providerOwnerUid` and thread is not blocked.
 5. **Action-Based Updates & Terminal State Locking**: `/bookings/{bookingId}` splits transitions into discrete allowlisted `affectedKeys().hasOnly(...)` actions and locks terminal statuses (`completed`, `rejected`, `cancelled`), allowing only a one-time `reviewSubmitted` toggle on `completed` bookings.
 6. **Temporal Integrity**: All `createdAt` and `updatedAt` timestamps must match `request.time`.

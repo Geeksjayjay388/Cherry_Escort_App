@@ -10,10 +10,13 @@ import {
 } from 'lucide-react';
 import { useCherry } from '../../hooks/useCherry';
 import {
+  KENYA_CITIES,
+  KENYA_LOCATIONS,
   NAIROBI_HUB_COORDS,
   NAIROBI_NEIGHBORHOODS,
   SERVICE_CATEGORIES,
-} from '../../services/seedData';
+  getKenyaCityLabel,
+} from '../../services/marketplaceData';
 import { SafeImage } from '../../components/SafeImage';
 import { compressImageToDataUrl, formatCurrency, formatTime12h } from '../../utils/format';
 
@@ -118,6 +121,7 @@ export function ProviderProfileEditor() {
       shortBio: shortBio.trim(),
       fullBio: fullBio.trim(),
       neighborhood,
+      city: getKenyaCityLabel(neighborhood),
       lat: coords.lat,
       lng: coords.lng,
       cancellationPolicy: cancellationPolicy.trim(),
@@ -205,7 +209,7 @@ export function ProviderProfileEditor() {
           Profile &amp; gallery
         </h1>
         <p className="text-sm text-[#6B5362] mt-1">
-          Changes save directly to your Nairobi profile and update across discovery and swipe cards immediately.
+          Changes save directly to your profile and update across Kenya-wide discovery and swipe cards.
         </p>
       </div>
 
@@ -377,18 +381,27 @@ export function ProviderProfileEditor() {
 
             <div>
               <label className="block text-xs font-medium text-[#25131F] mb-1.5">
-                Primary Nairobi neighborhood
+                Primary city or area
               </label>
               <select
                 value={neighborhood}
                 onChange={(e) => setNeighborhood(e.target.value)}
                 className="w-full h-11 px-3.5 rounded-xl border border-[#EFE0E7] bg-white text-sm focus:border-[#F42E85] focus:outline-none"
               >
-                {NAIROBI_NEIGHBORHOODS.filter((n) => n !== 'All Nairobi').map((n) => (
-                  <option key={n} value={n}>
-                    {n}
-                  </option>
-                ))}
+                <optgroup label="Nairobi">
+                  {NAIROBI_NEIGHBORHOODS.filter((location) => location !== 'All Nairobi').map((location) => (
+                    <option key={location} value={location}>
+                      {location}
+                    </option>
+                  ))}
+                </optgroup>
+                <optgroup label="Across Kenya">
+                  {KENYA_CITIES.map((city) => (
+                    <option key={city} value={city}>
+                      {city}
+                    </option>
+                  ))}
+                </optgroup>
               </select>
             </div>
 
@@ -453,13 +466,13 @@ export function ProviderProfileEditor() {
           <div className="lg:col-span-5 space-y-6">
             <div className="bg-white border border-[#EFE0E7] rounded-2xl p-6 space-y-3">
               <h2 className="font-display text-xl font-semibold text-[#25131F]">
-                Nairobi service areas
+                Service areas across Kenya
               </h2>
               <p className="text-xs text-[#6B5362]">
-                Choose the Nairobi neighborhoods where you accept verified public venue bookings.
+                Choose the cities and areas where you accept verified public venue bookings.
               </p>
               <div className="flex flex-wrap gap-2 pt-1">
-                {NAIROBI_NEIGHBORHOODS.filter((n) => n !== 'All Nairobi').map((area) => {
+                {KENYA_LOCATIONS.map((area) => {
                   const selected = activeProvider.serviceAreas.includes(area);
                   return (
                     <button

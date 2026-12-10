@@ -7,19 +7,25 @@ import {
   CheckCheck,
   CreditCard,
   Flag,
+  ImagePlus,
   Lock,
   MessageCircle,
   Navigation,
+  Phone,
+  PhoneOff,
   RefreshCw,
   Search,
   Send,
   ShieldCheck,
   Smartphone,
   Wallet,
+  Video,
   X,
 } from 'lucide-react';
 import { useCherry } from '../../hooks/useCherry';
 import { SafeImage } from '../../components/SafeImage';
+import { ChatAttachment } from '../../components/ChatAttachment';
+import { useChatCall } from '../../hooks/useChatCall';
 import { EscrowPaymentMethod, PaymentRequest } from '../../types';
 import {
   KES_PER_USD,
@@ -46,6 +52,7 @@ export function MessagesPage() {
     firebaseUser,
     activeRole,
     activeProvider,
+    userAccount,
     currency,
     bookings,
     conversations,
@@ -54,6 +61,8 @@ export function MessagesPage() {
     activeConversationId,
     setActiveConversationId,
     sendMessage,
+    sendChatMedia,
+    pushToast,
     requestChatPayment,
     payEscrowPaymentRequest,
     declinePaymentRequest,
@@ -77,6 +86,11 @@ export function MessagesPage() {
     typeof window !== 'undefined' ? window.matchMedia('(min-width: 768px)').matches : true
   );
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const mediaInputRef = useRef<HTMLInputElement | null>(null);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const recorderStreamRef = useRef<MediaStream | null>(null);
+  const recordingTimeoutRef = useRef<number | null>(null);
+  const [isRecordingNote, setIsRecordingNote] = useState(false);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -125,6 +139,42 @@ export function MessagesPage() {
     scopedConversations.find((c) => c.id === activeConversationId) ??
     scopedConversations[0] ??
     null;
+  const {
+    incomingCall,
+    callMode,
+    callStatus,
+    localStream,
+    remoteStream,
+    error: callError,
+    startCall,
+    acceptCall,
+    rejectCall,
+    endCall,
+  } = useChatCall({
+    conversationId: currentConv?.id ?? null,
+    uid,
+    displayName: isProvider
+      ? activeProvider?.displayName || userAccount?.displayName || 'Companion'
+      : userAccount?.displayName || 'Member',
+    remoteUserId: isProvider ? currentConv?.clientId ?? '' : currentConv?.providerOwnerUid ?? '',
+    remoteUserName: isProvider
+      ? currentConv?.clientName ?? 'Cherry member'
+      : currentConv?.providerName ?? 'Companion',
+  });
+  const localVideoRef = useRef<HTMLVideoElement | null>(null);
+  const remoteVideoRef = useRef<HTMLVideoElement | null>(null);
+  const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
+
+  useEffect(() => {
+    if (localVideoRef.current) localVideoRef.current.srcObject = localStream;
+    if (remoteVideoRef.current) remoteVideoRef.current.srcObject = remoteStream;
+    if (remoteAudioRef.current) remoteAudioRef.current.srcObject = remoteStream;
+  }, [localStream, remoteStream, callMode]);
+
+  useEffect(() => {
+    if (!callError) return;
+    pushToast({ title: 'Call issue', description: callError, variant: 'warning' });
+  }, [callError, pushToast]);
 
   // Bookings shared between the current chat participants
   const conversationBookings = useMemo(() => {
@@ -199,6 +249,118 @@ export function MessagesPage() {
     setDraft('');
     await sendMessage(currentConv.id, textToSend);
   };
+
+  const handleImageSelected = async (file?: File) => {
+    if (!currentConv || !file) return;
+    try {
+      await sendChatMedia(currentConv.id, file, 'image');
+    } catch (error) {
+      pushToast({
+        title: 'Image could not be sent',
+        description: error instanceof Error ? error.message : 'Please try again.',
+        variant: 'warning',
+      });
+    } finally {
+      if (mediaInputRef.current) mediaInputRef.current.value = '';
+    }
+  };
+
+  const handleVideoNote = async () => {
+    if (isRecordingNote) {
+      recorderRef.current?.stop();
+      return;
+    }
+    if (!currentConv || !navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      pushToast({
+        title: 'Video notes unavailable',
+        description: 'This browser does not support camera recording.',
+        variant: 'warning',
+      });
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'user', width: { ideal: 720 } },
+        audio: true,
+      });
+      recorderStreamRef.current = stream;
+      const mimeType = ['video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4'].find((type) =>
+        MediaRecorder.isTypeSupported(type)
+      );
+      if (!mimeType) throw new Error('This browser does not support a compatible video format.');
+
+      const recorder = new MediaRecorder(stream, { mimeType });
+      recorderRef.current = recorder;
+      const chunks: BlobPart[] = [];
+      recorder.ondataavailable = (event) => {
+        if (event.data.size > 0) chunks.push(event.data);
+      };
+      recorder.onerror = () => {
+        pushToast({
+          title: 'Video note failed',
+          description: 'The recording could not be completed.',
+          variant: 'warning',
+        });
+      };
+      recorder.onstop = () => {
+        const recorded = new File([new Blob(chunks, { type: mimeType })], `video-note-${Date.now()}`, {
+          type: mimeType.split(';')[0],
+        });
+        stream.getTracks().forEach((track) => track.stop());
+        recorderStreamRef.current = null;
+        recorderRef.current = null;
+        setIsRecordingNote(false);
+        if (recordingTimeoutRef.current !== null) {
+          window.clearTimeout(recordingTimeoutRef.current);
+          recordingTimeoutRef.current = null;
+        }
+        if (recorded.size > 25 * 1024 * 1024) {
+          pushToast({
+            title: 'Video note is too large',
+            description: 'Keep video notes under 25 MB and try a shorter recording.',
+            variant: 'warning',
+          });
+          return;
+        }
+        void handleImageSelectedForVideo(recorded);
+      };
+      recorder.start();
+      setIsRecordingNote(true);
+      recordingTimeoutRef.current = window.setTimeout(() => recorder.stop(), 30_000);
+    } catch (error) {
+      recorderStreamRef.current?.getTracks().forEach((track) => track.stop());
+      recorderStreamRef.current = null;
+      setIsRecordingNote(false);
+      pushToast({
+        title: 'Camera permission needed',
+        description: error instanceof Error ? error.message : 'Allow camera and microphone access to record a video note.',
+        variant: 'warning',
+      });
+    }
+  };
+
+  const handleImageSelectedForVideo = async (file: File) => {
+    if (!currentConv) return;
+    try {
+      await sendChatMedia(currentConv.id, file, 'video_note');
+    } catch (error) {
+      pushToast({
+        title: 'Video note could not be sent',
+        description: error instanceof Error ? error.message : 'Please try again.',
+        variant: 'warning',
+      });
+    }
+  };
+
+  useEffect(
+    () => () => {
+      if (recordingTimeoutRef.current !== null) window.clearTimeout(recordingTimeoutRef.current);
+      if (recorderRef.current?.state === 'recording') recorderRef.current.stop();
+      recorderStreamRef.current?.getTracks().forEach((track) => track.stop());
+    },
+    []
+  );
 
   const openRequestPaymentModal = () => {
     if (!currentConv) return;
@@ -493,6 +655,30 @@ export function MessagesPage() {
                           <span>Book</span>
                         </button>
                       )
+                    )}
+                    {!currentConv.isBlocked && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => void startCall('audio')}
+                          disabled={Boolean(callStatus)}
+                          className="w-9 h-9 rounded-full bg-[#FCE7EF] hover:bg-[#F42E85] text-[#D91F55] hover:text-white disabled:opacity-50 flex items-center justify-center transition-colors"
+                          title="Start voice call"
+                          aria-label="Start voice call"
+                        >
+                          <Phone className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void startCall('video')}
+                          disabled={Boolean(callStatus)}
+                          className="w-9 h-9 rounded-full bg-[#FCE7EF] hover:bg-[#F42E85] text-[#D91F55] hover:text-white disabled:opacity-50 flex items-center justify-center transition-colors"
+                          title="Start video call"
+                          aria-label="Start video call"
+                        >
+                          <Video className="w-4 h-4" />
+                        </button>
+                      </>
                     )}
                     <button
                       type="button"
@@ -804,7 +990,17 @@ export function MessagesPage() {
                                 Booking {msg.bookingRef}
                               </p>
                             )}
-                            <p className="whitespace-pre-wrap break-words">{msg.text}</p>
+                            {msg.attachmentPath && msg.attachmentContentType && (
+                              <ChatAttachment
+                                conversationId={msg.conversationId}
+                                messageId={msg.id}
+                                contentType={msg.attachmentContentType}
+                                isMine={isMine}
+                              />
+                            )}
+                            {!msg.attachmentPath && (
+                              <p className="whitespace-pre-wrap break-words">{msg.text}</p>
+                            )}
                             <div className="flex items-center justify-end gap-1.5 mt-1 select-none">
                               <span className="text-[10px] text-[#7D6976] tabular-nums">
                                 {formatMessageClock(msg.timestamp)}
@@ -865,6 +1061,36 @@ export function MessagesPage() {
                     </div>
 
                     <form onSubmit={handleSend} className="flex items-center gap-2">
+                      <input
+                        ref={mediaInputRef}
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        className="hidden"
+                        onChange={(event) => void handleImageSelected(event.currentTarget.files?.[0])}
+                        aria-label="Choose image to send"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => mediaInputRef.current?.click()}
+                        title="Send an image"
+                        aria-label="Send an image"
+                        className="w-10 h-10 rounded-full bg-white border border-[#EFE0E7] hover:border-[#F42E85] text-[#D91F55] flex items-center justify-center transition-colors shrink-0 shadow-2xs"
+                      >
+                        <ImagePlus className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleVideoNote()}
+                        title={isRecordingNote ? 'Stop and send video note' : 'Record video note'}
+                        aria-label={isRecordingNote ? 'Stop and send video note' : 'Record video note'}
+                        className={`w-10 h-10 rounded-full border flex items-center justify-center transition-colors shrink-0 shadow-2xs ${
+                          isRecordingNote
+                            ? 'bg-rose-600 border-rose-600 text-white animate-pulse'
+                            : 'bg-white border-[#EFE0E7] hover:border-[#F42E85] text-[#D91F55]'
+                        }`}
+                      >
+                        <Video className="w-4 h-4" />
+                      </button>
                       {isProvider && (
                         <button
                           type="button"
@@ -908,6 +1134,100 @@ export function MessagesPage() {
               </div>
             )}
           </section>
+        </div>
+      )}
+
+      {incomingCall && currentConv && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-[#25131F]/55 backdrop-blur-sm p-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="incoming-call-title"
+            className="w-full max-w-sm rounded-[28px] bg-white p-6 text-center shadow-2xl"
+          >
+            <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-[#FCE7EF] text-[#D91F55]">
+              {incomingCall.mode === 'video' ? <Video className="h-7 w-7" /> : <Phone className="h-7 w-7" />}
+            </div>
+            <h2 id="incoming-call-title" className="text-xl font-semibold text-[#25131F]">
+              {incomingCall.mode === 'video' ? 'Incoming video call' : 'Incoming voice call'}
+            </h2>
+            <p className="mt-1 text-sm text-[#6B5362]">{incomingCall.callerName} is calling.</p>
+            <div className="mt-6 flex justify-center gap-3">
+              <button
+                type="button"
+                onClick={() => void rejectCall()}
+                className="h-11 rounded-full border border-[#EFE0E7] px-5 text-sm font-semibold text-[#6B5362]"
+              >
+                Decline
+              </button>
+              <button
+                type="button"
+                onClick={() => void acceptCall()}
+                className="h-11 rounded-full bg-emerald-600 px-5 text-sm font-semibold text-white"
+              >
+                Answer
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {callMode && (
+        <div className="fixed inset-0 z-[70] flex flex-col items-center justify-center bg-[#170e15] text-white">
+          {callMode === 'audio' && <audio ref={remoteAudioRef} autoPlay />}
+          <div className="absolute left-4 right-4 top-4 flex items-center justify-between">
+            <div>
+              <p className="text-base font-semibold">
+                {isProvider ? currentConv?.clientName : currentConv?.providerName}
+              </p>
+              <p className="text-xs text-white/70">
+                {callStatus === 'connected' ? 'Connected' : 'Calling…'}
+              </p>
+            </div>
+            <span className="rounded-full bg-white/10 px-3 py-1 text-xs capitalize">
+              {callMode === 'video' ? 'Video call' : 'Voice call'}
+            </span>
+          </div>
+          {callMode === 'video' ? (
+            <div className="absolute inset-0">
+              <video
+                ref={remoteVideoRef}
+                autoPlay
+                playsInline
+                className="h-full w-full object-cover"
+                aria-label="Other participant video"
+              />
+              <video
+                ref={localVideoRef}
+                autoPlay
+                muted
+                playsInline
+                className="absolute bottom-28 right-4 h-36 w-28 rounded-2xl border border-white/30 bg-black/50 object-cover shadow-xl sm:bottom-24 sm:right-6 sm:h-48 sm:w-36"
+                aria-label="Your camera preview"
+              />
+            </div>
+          ) : (
+            <div className="flex flex-col items-center gap-3">
+              <div className="flex h-28 w-28 items-center justify-center rounded-full bg-[#F42E85] text-4xl font-semibold">
+                {(isProvider ? currentConv?.clientInitials : currentConv?.providerName?.slice(0, 1)) || 'C'}
+              </div>
+              <p className="text-sm text-white/75">Microphone is active</p>
+            </div>
+          )}
+          {callMode === 'video' && !remoteStream && (
+            <p className="absolute left-1/2 top-1/2 -translate-x-1/2 rounded-full bg-black/45 px-3 py-1.5 text-sm">
+              Waiting for video…
+            </p>
+          )}
+          <button
+            type="button"
+            onClick={() => void endCall()}
+            className="absolute bottom-10 z-10 flex h-14 w-14 items-center justify-center rounded-full bg-rose-600 text-white shadow-xl hover:bg-rose-700"
+            aria-label="End call"
+            title="End call"
+          >
+            <PhoneOff className="h-6 w-6" />
+          </button>
         </div>
       )}
 

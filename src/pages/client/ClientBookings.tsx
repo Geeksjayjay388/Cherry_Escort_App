@@ -92,7 +92,7 @@ export function ClientBookings() {
             My bookings
           </h1>
           <p className="text-sm text-[#6B5362] mt-1">
-            Track pending requests, upcoming engagements, and mutual check-in consent in Nairobi.
+            Track pending requests, upcoming engagements, and mutual check-in consent across Kenya.
           </p>
         </div>
         <button
@@ -139,7 +139,7 @@ export function ClientBookings() {
           <p className="text-sm text-[#6B5362] max-w-sm mx-auto">
             {tab === 'pending'
               ? 'Submitted booking requests awaiting companion confirmation appear here.'
-              : 'Explore verified Nairobi companions to schedule your next evening.'}
+              : 'Explore companions across Kenya to schedule your next evening.'}
           </p>
           <button
             type="button"

@@ -67,7 +67,6 @@
         "availabilityLabel": { "type": "string", "maxLength": 60 },
         "isFeatured": { "type": "boolean" },
         "isDiscreetPortfolio": { "type": "boolean" },
-        "isDemoSample": { "type": "boolean" },
         "verificationStatus": { "type": "string", "enum": ["verified", "pending", "unverified", "rejected"] },
         "accountStatus": { "type": "string", "enum": ["active", "suspended"] },
         "joinedDate": { "type": "string", "maxLength": 30 },
@@ -102,7 +101,6 @@
         "isOnline",
         "availabilityLabel",
         "isFeatured",
-        "isDemoSample",
         "verificationStatus",
         "accountStatus",
         "cancellationPolicy",
@@ -352,27 +350,12 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["reporterId", "reporterRole", "reporterName", "targetType", "targetId", "targetName", "reason", "status", "createdAt", "updatedAt"]
-    },
-    "SeedMarker": {
-      "title": "SeedMarker",
-      "description": "One-time sentinel document tracking initial Nairobi sample companion seeding.",
-      "type": "object",
-      "properties": {
-        "seededBy": { "type": "string", "minLength": 1, "maxLength": 128 },
-        "version": { "type": "number" },
-        "createdAt": { "type": "string", "format": "date-time" }
-      },
-      "required": ["seededBy", "version", "createdAt"]
     }
   },
   "firestore": {
     "/admins/{userId}": {
       "schema": { "$ref": "#/entities/UserAccount" },
       "description": "Admin capability registry keyed by Firebase Auth UID."
-    },
-    "/meta/{docId}": {
-      "schema": { "$ref": "#/entities/SeedMarker" },
-      "description": "Sentinel markers guarding one-time initialization tasks."
     },
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserAccount" },

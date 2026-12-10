@@ -110,7 +110,7 @@ export function AgeGateModal({
                 Confirm your age
               </h2>
               <p className="text-xs text-[#6B5362] mt-1">
-                Nairobi Adult Companionship Marketplace
+                Kenya Adult Companionship Marketplace
               </p>
             </div>
           </div>
