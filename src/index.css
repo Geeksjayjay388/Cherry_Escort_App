@@ -166,6 +166,48 @@
   border-radius: 18px;
 }
 
+/* Let the client landing cover reach the edges of the screen while keeping
+   the sections below aligned to the normal content grid. */
+.client-home-main {
+  padding-top: 0;
+  background-image: linear-gradient(180deg, #fff 0, #fff9fa 22rem, #fff9fa 100%);
+}
+
+.client-home-main > [data-cherry-client-home] {
+  gap: 3rem;
+}
+
+.client-home-main > [data-cherry-home-hero] {
+  margin-inline: -0.875rem;
+  border-radius: 0 0 24px 24px;
+}
+
+@media (min-width: 640px) {
+  .client-home-main > [data-cherry-client-home] {
+    gap: 4rem;
+  }
+
+  .client-home-main > [data-cherry-home-hero] {
+    margin-inline: -1.5rem;
+    border-radius: 0 0 28px 28px;
+  }
+}
+
+@media (min-width: 1024px) {
+  .client-home-main {
+    padding-top: 2rem;
+  }
+
+  .client-home-main > [data-cherry-home-hero] {
+    margin-inline: 0;
+    border-radius: 24px;
+  }
+
+  .client-home-main > [data-cherry-client-home] {
+    gap: 5rem;
+  }
+}
+
 [data-cherry-chat] {
   height: calc(
     100dvh - 116px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)
@@ -174,16 +216,52 @@
   overscroll-behavior: contain;
 }
 
+[data-cherry-chat-shell] {
+  background: #fff;
+}
+
 [data-cherry-chat-stream] {
+  background-color: #F7F6F7;
+  background-image: none;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
 }
 
-[data-cherry-chat-composer] {
-  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 0.75rem);
-  background-color: rgb(255 249 250 / 96%);
+[data-cherry-chat-header] {
+  background-color: rgb(255 255 255 / 92%);
   -webkit-backdrop-filter: saturate(180%) blur(18px);
   backdrop-filter: saturate(180%) blur(18px);
+}
+
+[data-cherry-message-bubble="sent"] {
+  background-color: #C13F69;
+  border-color: transparent;
+  border-radius: 20px 20px 5px 20px;
+  color: #fff;
+}
+
+[data-cherry-message-bubble="received"] {
+  background-color: #fff;
+  border-color: #ECE7E9;
+  border-radius: 20px 20px 20px 5px;
+  color: #351923;
+}
+
+[data-cherry-message-bubble="sent"] [data-cherry-message-meta] {
+  color: rgb(255 255 255 / 76%);
+}
+
+[data-cherry-chat-composer] {
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 0.75rem);
+  background-color: rgb(255 255 255 / 96%);
+  -webkit-backdrop-filter: saturate(180%) blur(18px);
+  backdrop-filter: saturate(180%) blur(18px);
+}
+
+[data-cherry-chat-shell] button:focus-visible,
+[data-cherry-chat-shell] input:focus-visible,
+[data-cherry-chat-shell] textarea:focus-visible {
+  outline-color: #C13F69;
 }
 
 [data-cherry-chat] textarea {
@@ -202,6 +280,16 @@
 
   [data-cherry-chat-composer] {
     padding-bottom: 0.625rem;
+  }
+}
+
+@media (max-width: 767px) {
+  [data-cherry-chat] {
+    height: calc(100dvh - 116px - env(safe-area-inset-top, 0px));
+  }
+
+  [data-cherry-chat-shell] {
+    border-radius: 0;
   }
 }
 

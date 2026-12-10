@@ -4,6 +4,7 @@ interface CherryLogoProps {
   size?: 'sm' | 'md' | 'lg' | 'xl';
   variant?: 'dark' | 'light';
   iconOnly?: boolean;
+  showTagline?: boolean;
   className?: string;
 }
 
@@ -18,6 +19,7 @@ export function CherryLogo({
   size = 'md',
   variant = 'dark',
   iconOnly = false,
+  showTagline = false,
   className = '',
 }: CherryLogoProps) {
   const dims = SIZE_MAP[size];
@@ -94,10 +96,17 @@ export function CherryLogo({
         </defs>
       </svg>
       {!iconOnly && (
-        <span
-          className={`font-display font-semibold lowercase tracking-[-0.03em] leading-none ${dims.text} ${textColor}`}
-        >
-          cherry
+        <span className="flex flex-col items-start gap-1">
+          <span
+            className={`font-display font-semibold lowercase tracking-[-0.03em] leading-none ${dims.text} ${textColor}`}
+          >
+            cherry
+          </span>
+          {showTagline && (
+            <span className={`text-[9px] sm:text-[10px] font-medium tracking-[0.12em] uppercase leading-none ${variant === 'light' ? 'text-white/70' : 'text-[#8D8187]'}`}>
+              Good company, thoughtfully found
+            </span>
+          )}
         </span>
       )}
     </span>

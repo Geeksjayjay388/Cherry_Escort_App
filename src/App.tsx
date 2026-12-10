@@ -115,7 +115,17 @@ function CherryRouter() {
     </div>
   ) : null;
 
-  if (ageStatus !== 'verified') {
+  if (!authReady) {
+    return (
+      <div className="min-h-screen bg-[#FFF9FA] flex flex-col items-center justify-center gap-4 px-4">
+        <CherryLogo size="lg" variant="dark" />
+        <div className="w-7 h-7 rounded-full border-2 border-[#FCE7EF] border-t-[#F42E85] animate-spin" />
+        <p className="text-xs text-[#6B5362]">Loading Kenya-wide marketplace...</p>
+      </div>
+    );
+  }
+
+  if (!firebaseUser && ageStatus !== 'verified') {
     return (
       <div className="min-h-screen bg-[#25131F] relative overflow-hidden">
         {ageStatus === 'pending' && (
@@ -128,22 +138,11 @@ function CherryRouter() {
         )}
         <AgeGateModal
           status={ageStatus}
-          hasSignedInUser={Boolean(firebaseUser || auth.currentUser)}
           onConfirmAdult={handleConfirmAdult}
           onDenyUnder18={handleDenyUnder18}
           onResetGate={handleResetAgeGate}
         />
         <ToastContainer />
-      </div>
-    );
-  }
-
-  if (!authReady) {
-    return (
-      <div className="min-h-screen bg-[#FFF8FB] flex flex-col items-center justify-center gap-4 px-4">
-        <CherryLogo size="lg" variant="dark" />
-        <div className="w-7 h-7 rounded-full border-2 border-[#FCE7EF] border-t-[#F42E85] animate-spin" />
-        <p className="text-xs text-[#6B5362]">Loading Kenya-wide marketplace...</p>
       </div>
     );
   }

@@ -258,7 +258,7 @@ export interface Conversation {
   unreadByClient: number;
   unreadByProvider: number;
   isBlocked: boolean;
-  blockedBy?: 'client' | 'provider';
+  blockedBy?: 'client' | 'provider' | null;
 }
 
 export type NotificationType =

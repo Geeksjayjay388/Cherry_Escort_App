@@ -166,8 +166,8 @@ export function ClientDiscover() {
                 onClick={() => setViewMode(tab.id)}
                 className={`h-9 px-3 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
                   active
-                    ? 'bg-[#F42E85] text-white'
-                    : 'text-[#6B5362] hover:text-[#25131F]'
+                    ? 'bg-[#351923] text-white shadow-sm'
+                    : 'text-[#6B5362] hover:text-[#25131F] hover:bg-[#F7E9ED]'
                 }`}
               >
                 <Icon className="w-3.5 h-3.5" />
@@ -180,7 +180,7 @@ export function ClientDiscover() {
 
       {/* Search & Primary Filter Toolbar */}
       <div className="bg-transparent sm:bg-white sm:border sm:border-[#EFE0E7] rounded-2xl sm:p-4 space-y-3 sm:space-y-4">
-        <div className="flex flex-col md:flex-row gap-3">
+          <div className="flex flex-col md:flex-row gap-3">
           <div className="relative flex-1">
             <Search className="w-4 h-4 text-[#6B5362] absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
@@ -188,7 +188,7 @@ export function ClientDiscover() {
               value={exploreSearchQuery}
               onChange={(e) => setExploreSearchQuery(e.target.value)}
               placeholder="Search name, Westlands, language, or occasion..."
-              className="w-full h-11 pl-10 pr-4 rounded-xl border border-[#EFE0E7] bg-[#FFF8FB]/60 text-sm text-[#25131F] focus:border-[#F42E85] focus:bg-white focus:outline-none"
+              className="w-full h-11 pl-10 pr-4 rounded-2xl border border-[#EEE6E9] bg-white text-sm text-[#351923] placeholder:text-[#9A8B91] shadow-[0_2px_10px_rgba(53,25,35,0.04)] focus:border-[#C13F69] focus:bg-white focus:outline-none"
             />
             <div className="flex gap-2 overflow-x-auto no-scrollbar -mx-1 px-1 pb-1">
               {[
@@ -206,8 +206,8 @@ export function ClientDiscover() {
                   }}
                   className={`h-9 px-4 rounded-full text-xs font-semibold whitespace-nowrap transition-colors ${
                     quickFilter === filter.id
-                      ? 'bg-[#F42E85] text-white shadow-sm'
-                      : 'bg-white/80 sm:bg-[#F7EEF3] text-[#25131F] hover:bg-[#FCE7EF]'
+                      ? 'bg-[#351923] text-white shadow-sm'
+                      : 'bg-white sm:bg-[#F7E9ED]/70 text-[#5F4A52] hover:bg-[#F7E9ED]'
                   }`}
                 >
                   {filter.label}

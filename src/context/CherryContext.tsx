@@ -2155,7 +2155,7 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
             body: file,
           }
         );
-        const uploadResult: unknown = await uploadResponse.json();
+        const uploadResult: unknown = await uploadResponse.json().catch(() => null);
         if (
           !uploadResponse.ok ||
           typeof uploadResult !== 'object' ||
@@ -2171,7 +2171,9 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
             'error' in uploadResult &&
             typeof uploadResult.error === 'string'
               ? uploadResult.error
-              : 'Chat media could not be uploaded.';
+              : uploadResponse.status === 404
+              ? 'The secure chat media service is not deployed or is unavailable. Please contact support.'
+              : `Chat media could not be uploaded (HTTP ${uploadResponse.status}).`;
           throw new Error(errorMessage);
         }
         attachmentPath = uploadResult.path;
@@ -2229,6 +2231,11 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
           } catch (cleanupError) {
             console.error('Could not remove chat media after a failed message write.', cleanupError);
           }
+        }
+        if (error instanceof TypeError) {
+          throw new Error(
+            'Secure media uploads are unavailable because the chat upload service could not be reached. Please contact support.'
+          );
         }
         throw error;
       }
@@ -2589,11 +2596,21 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
     async (conversationId: string) => {
       const conv = conversations.find((c) => c.id === conversationId);
       if (!conv) return;
-      const nextBlocked = !conv.isBlocked;
+      const actingRole = activeRole === 'provider' ? 'provider' : 'client';
+      const canUnblock = conv.isBlocked && conv.blockedBy === actingRole;
+      if (conv.isBlocked && !canUnblock) {
+        pushToast({
+          title: 'This account blocked the conversation',
+          description: 'Only the person who blocked it can unblock it.',
+          variant: 'warning',
+        });
+        return;
+      }
+      const nextBlocked = !canUnblock;
       try {
         await updateDoc(doc(db, 'conversations', conversationId), {
           isBlocked: nextBlocked,
-          blockedBy: activeRole === 'provider' ? 'provider' : 'client',
+          blockedBy: nextBlocked ? actingRole : null,
           updatedAt: serverTimestamp(),
         });
         pushToast({

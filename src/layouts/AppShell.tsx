@@ -452,7 +452,7 @@ export function AppShell({ children }: AppShellProps) {
             <button
               type="button"
               onClick={toggleCurrency}
-              className="h-9 px-3 rounded-xl border border-[#EFE0E7] bg-[#FFF8FB] hover:border-[#F42E85] text-xs font-semibold text-[#25131F] inline-flex items-center gap-1 transition-colors whitespace-nowrap shrink-0"
+              className="hidden lg:inline-flex h-9 px-3 rounded-xl border border-[#EFE0E7] bg-[#FFF8FB] hover:border-[#F42E85] text-xs font-semibold text-[#25131F] items-center gap-1 transition-colors whitespace-nowrap shrink-0"
               aria-label="Toggle currency between KES and USD"
             >
               <span className={currency === 'KES' ? 'text-[#F42E85]' : 'text-[#6B5362]'}>KES</span>
@@ -524,7 +524,7 @@ export function AppShell({ children }: AppShellProps) {
           className={
             isMessagesRoute
               ? 'flex-1 w-full min-h-0 max-w-none mx-0 px-0 py-0 pb-0'
-              : 'flex-1 w-full max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 py-4 sm:py-5 lg:py-8 pb-24 lg:pb-12'
+              : `flex-1 w-full max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 py-4 sm:py-5 lg:py-8 pb-24 lg:pb-12 ${role === 'client' && clientRoute === 'home' ? 'client-home-main' : ''}`
           }
         >
           {children}

@@ -141,7 +141,7 @@ export function ProviderCard({
   }
 
   return (
-    <article className="group bg-white border border-[#F2DFE8] hover:border-[#FF8DB7] rounded-2xl sm:rounded-3xl overflow-hidden transition-all shadow-[0_3px_14px_rgba(74,34,57,0.06)] hover:shadow-[0_8px_24px_rgba(74,34,57,0.12)] flex flex-col">
+    <article className="group bg-white border border-[#EEE6E9] hover:border-[#D9A4B5] rounded-[20px] overflow-hidden transition-all shadow-[0_5px_18px_rgba(53,25,35,0.07)] hover:shadow-[0_10px_28px_rgba(53,25,35,0.12)] flex flex-col">
       <div className="relative aspect-[1/1.04] sm:aspect-[4/4.7] overflow-hidden bg-[#FCE7EF]">
         <button
           type="button"
@@ -170,11 +170,11 @@ export function ProviderCard({
             e.stopPropagation();
             onToggleSave(provider.id);
           }}
-          className="absolute top-2.5 right-2.5 w-9 h-9 rounded-full bg-white/90 hover:bg-white text-[#F42E85] backdrop-blur-xs flex items-center justify-center shadow-sm transition-colors"
+          className="absolute top-2.5 right-2.5 w-10 h-10 rounded-full bg-white/90 hover:bg-white text-[#9F3154] backdrop-blur-md flex items-center justify-center shadow-[0_2px_10px_rgba(0,0,0,.12)] transition-colors"
           aria-label={isSaved ? 'Remove from saved' : 'Save companion'}
         >
-          <Heart
-            className={`w-4.5 h-4.5 ${isSaved ? 'fill-[#F42E85] text-[#F42E85]' : 'text-[#25131F]'}`}
+            <Heart
+            className={`w-4.5 h-4.5 ${isSaved ? 'fill-[#C13F69] text-[#C13F69]' : 'text-[#351923]'}`}
           />
         </button>
       </div>

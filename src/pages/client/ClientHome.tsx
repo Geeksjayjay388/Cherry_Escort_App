@@ -118,9 +118,9 @@ export function ClientHome() {
   })();
 
   return (
-    <div className="space-y-10 sm:space-y-12">
+    <div data-cherry-client-home="" className="space-y-12 sm:space-y-16 lg:space-y-20">
       {/* Hero Banner & Search Bar */}
-      <section data-cherry-home-hero="" className="relative rounded-[28px] overflow-hidden bg-[#25131F] text-white border border-[#EFE0E7] shadow-sm">
+      <section data-cherry-home-hero="" className="relative min-h-[460px] sm:min-h-[500px] flex items-end sm:items-center overflow-hidden bg-[#25131F] text-white border border-[#EFE0E7] shadow-[0_22px_60px_rgba(53,25,35,0.2)]">
         <div className="absolute inset-0">
           <SafeImage
             src={ASSET_IMAGES.heroSunset}
@@ -128,12 +128,13 @@ export function ClientHome() {
             className="w-full h-full object-cover"
             objectPosition="object-center"
           />
-          <div className="absolute inset-0 bg-gradient-to-r from-[#25131F]/92 via-[#25131F]/76 to-[#25131F]/42" />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#25131F]/96 via-[#25131F]/62 to-[#25131F]/12 sm:bg-gradient-to-r sm:from-[#25131F]/92 sm:via-[#25131F]/72 sm:to-[#25131F]/20" />
+          <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_78%_22%,rgba(255,178,194,0.22),transparent_38%)]" />
         </div>
 
-        <div className="relative z-10 p-4 sm:p-8 lg:p-11 flex flex-col gap-4 sm:gap-5 max-w-3xl">
-          <div className="flex flex-wrap items-center gap-2.5 text-xs text-white/85">
-            <label className="inline-flex items-center gap-1.5 bg-white/10 px-2.5 py-1.5 rounded-lg border border-white/15">
+        <div className="relative z-10 w-full p-6 pb-8 sm:p-10 lg:p-14 flex flex-col gap-6 sm:gap-7 max-w-4xl">
+          <div className="flex flex-wrap items-center gap-2.5 text-xs text-white/90">
+            <label className="inline-flex items-center gap-1.5 bg-white/12 px-3 py-2 rounded-full border border-white/20 backdrop-blur-xl shadow-sm">
               <MapPin className="w-3.5 h-3.5 text-[#FF8DB7]" />
               <span className="sr-only">Select a location in Kenya</span>
               <select
@@ -162,30 +163,36 @@ export function ClientHome() {
             <button
               type="button"
               onClick={requestUserLocation}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white/12 hover:bg-white/20 border border-white/20 text-white font-medium transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-full bg-white/12 hover:bg-white/20 border border-white/20 text-white font-medium backdrop-blur-xl transition-colors"
             >
               <LocateFixed className="w-3.5 h-3.5 text-[#FF8DB7]" />
               <span>{locationLabel}</span>
             </button>
 
-            <span className="text-white/75">{availableNow.length} available nearby today</span>
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-black/20 px-3 py-2 text-white/90 backdrop-blur-xl border border-white/10">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-300 shadow-[0_0_8px_rgba(110,231,183,.9)]" />
+              {availableNow.length} available nearby
+            </span>
           </div>
 
           <div>
-            <p className="text-sm text-[#FF8DB7] font-medium">
+            <p className="text-[11px] uppercase tracking-[0.22em] text-[#FFD1DE] font-semibold">
               {greeting}, {firstName}
             </p>
-            <h1 className="font-display text-2xl sm:text-4xl lg:text-[2.75rem] font-bold leading-[1.12] mt-1 text-balance">
-              Find your next great company.
+            <h1 className="font-display text-[2.65rem] sm:text-6xl lg:text-[4rem] font-semibold leading-[1.01] mt-3 text-balance tracking-[-0.06em]">
+              Make tonight<br className="hidden sm:block" /> a little brighter.
             </h1>
+            <p className="mt-4 max-w-lg text-sm sm:text-base leading-relaxed text-white/82">
+              Meet interesting people for the moments worth making time for.
+            </p>
           </div>
 
           <form
             onSubmit={handleSearchSubmit}
-            className="flex flex-col sm:flex-row gap-2 bg-white p-1.5 rounded-2xl shadow-lg shadow-black/20"
+            className="flex flex-col sm:flex-row gap-2 bg-white/95 p-1.5 rounded-[20px] shadow-[0_14px_35px_rgba(0,0,0,0.22)] ring-1 ring-white/50 backdrop-blur-xl"
           >
             <div className="relative flex-1 flex items-center">
-              <Search className="w-4.5 h-4.5 text-[#6B5362] absolute left-3.5" />
+              <Search className="w-4.5 h-4.5 text-[#9F3154] absolute left-3.5" />
               <input
                 type="text"
                 value={searchInput}
@@ -196,7 +203,7 @@ export function ClientHome() {
             </div>
             <button
               type="submit"
-              className="h-11 px-6 rounded-xl bg-[#F42E85] hover:bg-[#D91F55] text-white text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
+              className="h-11 px-6 rounded-[15px] bg-[#C13F69] hover:bg-[#9F3154] text-white text-sm font-semibold transition-colors whitespace-nowrap shrink-0 shadow-[0_4px_12px_rgba(159,49,84,.28)]"
             >
               Explore
             </button>
@@ -206,7 +213,7 @@ export function ClientHome() {
 
       {/* Quick access to active bookings (if any) */}
       {activeBookings.length > 0 && (
-        <section className="bg-white border border-[#EFE0E7] rounded-2xl p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <section className="bg-white border border-[#EEE6E9] rounded-[22px] p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-5 shadow-[0_8px_28px_rgba(53,25,35,0.05)]">
           <div className="flex items-center gap-3.5 min-w-0">
             <div className="w-11 h-11 rounded-xl bg-[#FCE7EF] text-[#D91F55] flex items-center justify-center shrink-0">
               <CalendarCheck className="w-5 h-5" />
@@ -236,12 +243,12 @@ export function ClientHome() {
       )}
 
       {/* Browse all providers in a scrollable, responsive directory */}
-      <section className="space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+      <section className="space-y-7 sm:space-y-8">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
           <div>
-            <p className="text-xs font-semibold text-[#D91F55]">Curated for you</p>
-            <h2 className="font-display text-xl sm:text-3xl font-bold text-[#25131F] mt-0.5">
-              Discover people
+            <p className="text-[11px] uppercase tracking-[0.18em] font-semibold text-[#9F3154]">A good place to start</p>
+            <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[#351923] mt-1">
+              Find your kind of company
             </h2>
           </div>
           <button
@@ -255,7 +262,7 @@ export function ClientHome() {
         </div>
 
         {nearbySorted.length > 0 ? (
-          <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-5">
+          <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-6">
             {nearbySorted.map((provider) => (
               <ProviderCard
                 key={provider.id}
@@ -277,11 +284,11 @@ export function ClientHome() {
 
       {/* Closest to you */}
       {nearbySorted.length > 0 && (
-        <section className="space-y-5">
+        <section className="space-y-7 sm:space-y-8">
           <div className="flex items-end justify-between gap-4">
             <div>
-              <p className="text-xs font-medium text-[#D91F55]">Sorted by distance</p>
-              <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[#25131F] mt-0.5">
+              <p className="text-[11px] uppercase tracking-[0.18em] font-semibold text-[#9F3154]">Around your neighborhood</p>
+              <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[#351923] mt-1">
                 People near you
               </h2>
             </div>
@@ -346,9 +353,9 @@ export function ClientHome() {
       )}
 
       {/* Popular categories */}
-      <section className="space-y-4">
+      <section className="space-y-5">
         <div className="flex items-center justify-between">
-          <h2 className="font-display text-xl sm:text-2xl font-semibold text-[#25131F]">
+          <h2 className="font-display text-xl sm:text-2xl font-semibold text-[#351923]">
             Popular occasions
           </h2>
           <button
@@ -365,7 +372,7 @@ export function ClientHome() {
               key={cat}
               type="button"
               onClick={() => navigateClient('explore', { category: cat, search: '' })}
-              className="h-10 px-4 rounded-xl bg-white border border-[#EFE0E7] hover:border-[#F42E85] hover:text-[#D91F55] text-xs font-medium text-[#25131F] transition-colors whitespace-nowrap shrink-0"
+              className="h-11 px-5 rounded-full bg-white border border-[#EEE6E9] hover:border-[#C13F69] hover:text-[#9F3154] text-xs font-medium text-[#351923] shadow-[0_2px_8px_rgba(53,25,35,0.04)] transition-colors whitespace-nowrap shrink-0"
             >
               {cat}
             </button>
@@ -374,11 +381,11 @@ export function ClientHome() {
       </section>
 
       {/* Featured Companions */}
-      <section className="space-y-5">
+      <section className="space-y-7 sm:space-y-8">
         <div className="flex items-end justify-between gap-4">
           <div>
-            <p className="text-xs font-medium text-[#D91F55]">Curated selection</p>
-            <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[#25131F] mt-0.5">
+            <p className="text-[11px] uppercase tracking-[0.18em] font-semibold text-[#9F3154]">The Cherry edit</p>
+            <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[#351923] mt-1">
               Featured companions
             </h2>
           </div>
@@ -393,7 +400,7 @@ export function ClientHome() {
         </div>
 
         {featuredProviders.length > 0 ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-7">
             {featuredProviders.map((provider) => (
               <ProviderCard
                 key={provider.id}

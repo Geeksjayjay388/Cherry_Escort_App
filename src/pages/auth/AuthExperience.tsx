@@ -299,7 +299,7 @@ export function AuthExperience() {
 
       {/* Top bar */}
       <header className="relative z-10 w-full max-w-7xl mx-auto px-5 sm:px-6 lg:px-10 py-5 flex items-center justify-between gap-4">
-        <CherryLogo size="md" variant="light" />
+        <CherryLogo size="md" variant="light" showTagline />
         <div className="flex items-center gap-3">
           <span className="hidden sm:inline-flex items-center gap-1.5 text-xs text-[#FF8DB7] font-medium">
             <MapPin className="w-3.5 h-3.5" />
@@ -324,8 +324,9 @@ export function AuthExperience() {
               Kenya · Verified 18+ companionship · KES &amp; USD
             </p>
 
-            <h1 className="font-display text-3xl sm:text-5xl lg:text-[3.6rem] font-semibold leading-[1.08] tracking-[-0.02em] text-balance max-w-2xl">
-              Curated company for unforgettable evenings across Kenya.
+            <h1 className="font-display text-[2.65rem] sm:text-5xl lg:text-[3.6rem] font-semibold leading-[1.04] tracking-[-0.045em] text-balance max-w-2xl">
+              Curated company for unforgettable evenings across{' '}
+              <span className="font-serif italic font-medium text-[#FF8DB7] tracking-[-0.035em]">Kenya.</span>
             </h1>
 
             <p className="text-sm sm:text-lg text-white/80 leading-relaxed max-w-xl">
