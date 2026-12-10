@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { useCherry } from '../../hooks/useCherry';
+import { useBackOverlay } from '../../hooks/useBackOverlay';
 import { SafeImage } from '../../components/SafeImage';
 import { NairobiMap } from '../../components/NairobiMap';
 import { formatCurrency, formatCurrencyDual, formatTime12h } from '../../utils/format';
@@ -27,7 +28,7 @@ export function ProviderDetailPage() {
     currency,
     selectedProviderId,
     getProviderDistanceKm,
-    navigateClient,
+    goBack,
     toggleSaveProvider,
     openBookingModal,
     startOrOpenConversation,
@@ -39,6 +40,7 @@ export function ProviderDetailPage() {
 
   const [activePhotoIndex, setActivePhotoIndex] = useState(0);
   const [lightboxOpen, setLightboxOpen] = useState(false);
+  useBackOverlay(lightboxOpen, () => setLightboxOpen(false));
 
   if (!provider) {
     return (
@@ -48,10 +50,10 @@ export function ProviderDetailPage() {
         </p>
         <button
           type="button"
-          onClick={() => navigateClient('explore')}
+          onClick={() => goBack('explore')}
           className="h-10 px-5 rounded-xl bg-[#F42E85] text-white text-xs font-semibold"
         >
-          Back to discover
+          Back
         </button>
       </div>
     );
@@ -68,11 +70,11 @@ export function ProviderDetailPage() {
       <div className="flex items-center justify-between gap-4">
         <button
           type="button"
-          onClick={() => navigateClient('explore')}
+          onClick={() => goBack('explore')}
           className="inline-flex items-center gap-2 text-sm font-medium text-[#6B5362] hover:text-[#25131F] min-h-[44px]"
         >
           <ArrowLeft className="w-4 h-4" />
-          Back to discover
+          Back
         </button>
 
         <div className="flex items-center gap-2">

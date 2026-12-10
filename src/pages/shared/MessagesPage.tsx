@@ -10,7 +10,10 @@ import {
   Flag,
   ImagePlus,
   Lock,
+  Maximize2,
   MessageCircle,
+  Mic,
+  MicOff,
   Navigation,
   Phone,
   PhoneOff,
@@ -19,11 +22,16 @@ import {
   Send,
   ShieldCheck,
   Smartphone,
+  SwitchCamera,
   Wallet,
   Video,
+  VideoOff,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import { useCherry } from '../../hooks/useCherry';
+import { useBackOverlay } from '../../hooks/useBackOverlay';
 import { SafeImage } from '../../components/SafeImage';
 import { ChatAttachment } from '../../components/ChatAttachment';
 import { useChatCall } from '../../hooks/useChatCall';
@@ -62,6 +70,11 @@ export function MessagesPage() {
     paymentRequests,
     activeConversationId,
     setActiveConversationId,
+    mobileChatOpen,
+    openConversation,
+    closeMobileChat,
+    pendingCallAccept,
+    setPendingCallAccept,
     sendMessage,
     sendChatMedia,
     pushToast,
@@ -83,11 +96,11 @@ export function MessagesPage() {
   const isProvider = activeRole === 'provider';
   const [draft, setDraft] = useState('');
   const [chatSearch, setChatSearch] = useState('');
-  const [mobileShowChat, setMobileShowChat] = useState(Boolean(activeConversationId));
   const [isDesktop, setIsDesktop] = useState(() =>
     typeof window !== 'undefined' ? window.matchMedia('(min-width: 768px)').matches : true
   );
   const chatContainerRef = useRef<HTMLDivElement | null>(null);
+  const chatStreamRef = useRef<HTMLDivElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const mediaInputRef = useRef<HTMLInputElement | null>(null);
   const videoInputRef = useRef<HTMLInputElement | null>(null);
@@ -96,7 +109,7 @@ export function MessagesPage() {
   const recordingTimeoutRef = useRef<number | null>(null);
   const [isRecordingNote, setIsRecordingNote] = useState(false);
   const [uploadingMediaLabel, setUploadingMediaLabel] = useState<string | null>(null);
-  const [mobileKeyboardHeight, setMobileKeyboardHeight] = useState<number | null>(null);
+  const [mobileChatFrame, setMobileChatFrame] = useState<{ top: number; height: number } | null>(null);
   const [pendingMediaPreview, setPendingMediaPreview] = useState<{
     file: File;
     mediaType: 'image' | 'video_note';
@@ -125,39 +138,70 @@ export function MessagesPage() {
     const vv = window.visualViewport;
     if (!vv) return;
 
+    const resetDocumentScroll = () => {
+      if (window.innerWidth < 1024 && (window.scrollY !== 0 || window.scrollX !== 0)) {
+        window.scrollTo(0, 0);
+      }
+    };
+
+    const scrollStreamToBottom = () => {
+      const stream = chatStreamRef.current;
+      if (stream) {
+        stream.scrollTop = stream.scrollHeight;
+      }
+    };
+
     const updateChatViewport = () => {
       if (window.innerWidth >= 1024) {
-        setMobileKeyboardHeight(null);
+        setMobileChatFrame(null);
         return;
       }
+
+      resetDocumentScroll();
+
       const active = document.activeElement;
       const inChat =
         Boolean(active) &&
         (active?.tagName === 'TEXTAREA' || active?.tagName === 'INPUT') &&
         Boolean(active?.closest('[data-cherry-chat]'));
       const fullHeight = Math.max(window.innerHeight, window.screen?.height || 0);
-      const keyboardVisible = inChat && (window.innerHeight - vv.height > 110 || fullHeight - vv.height > 140);
+      const keyboardVisible =
+        inChat && (window.innerHeight - vv.height > 100 || fullHeight - vv.height > 130);
+
+      const headerEl = document.querySelector('[data-cherry-header]');
+      const headerHeight = headerEl ? Math.round(headerEl.getBoundingClientRect().height) : 52;
+
       if (keyboardVisible) {
-        const topOffset = Math.max(0, chatContainerRef.current?.getBoundingClientRect().top ?? 52);
-        setMobileKeyboardHeight(Math.max(260, Math.round(vv.height - topOffset)));
+        const top = Math.max(0, Math.round(vv.offsetTop + headerHeight));
+        const height = Math.max(220, Math.round(vv.height - headerHeight));
+        setMobileChatFrame({ top, height });
         window.requestAnimationFrame(() => {
-          messagesEndRef.current?.scrollIntoView({ behavior: 'auto' });
+          resetDocumentScroll();
+          scrollStreamToBottom();
         });
       } else {
-        setMobileKeyboardHeight(null);
+        setMobileChatFrame(null);
       }
     };
 
+    const onFocusIn = () => {
+      resetDocumentScroll();
+      window.setTimeout(updateChatViewport, 40);
+      window.setTimeout(updateChatViewport, 220);
+    };
     const onFocusOut = () => window.setTimeout(updateChatViewport, 90);
+
     vv.addEventListener('resize', updateChatViewport);
     vv.addEventListener('scroll', updateChatViewport);
-    window.addEventListener('focusin', updateChatViewport);
+    window.addEventListener('focusin', onFocusIn);
     window.addEventListener('focusout', onFocusOut);
+    window.addEventListener('scroll', resetDocumentScroll, { passive: true });
     return () => {
       vv.removeEventListener('resize', updateChatViewport);
       vv.removeEventListener('scroll', updateChatViewport);
-      window.removeEventListener('focusin', updateChatViewport);
+      window.removeEventListener('focusin', onFocusIn);
       window.removeEventListener('focusout', onFocusOut);
+      window.removeEventListener('scroll', resetDocumentScroll);
     };
   }, []);
 
@@ -174,6 +218,13 @@ export function MessagesPage() {
   const [mpesaPhone, setMpesaPhone] = useState('');
   const [processingPayment, setProcessingPayment] = useState(false);
   const [releasingId, setReleasingId] = useState<string | null>(null);
+
+  useBackOverlay(Boolean(pendingMediaPreview), () => {
+    setPendingMediaPreview(null);
+    setMediaCaption('');
+  });
+  useBackOverlay(payReqModalOpen, () => setPayReqModalOpen(false));
+  useBackOverlay(Boolean(checkoutTarget), () => setCheckoutTarget(null));
 
   const scopedConversations = useMemo(() => {
     const q = chatSearch.trim().toLowerCase();
@@ -210,13 +261,24 @@ export function MessagesPage() {
     incomingCall,
     callMode,
     callStatus,
+    callDurationSec,
     localStream,
     remoteStream,
+    isMuted,
+    isSpeakerOn,
+    isVideoPaused,
+    switchingToVideo,
+    isAcceptingCall,
     error: callError,
     startCall,
     acceptCall,
     rejectCall,
     endCall,
+    toggleMute,
+    toggleSpeaker,
+    toggleVideoPause,
+    switchToVideo,
+    flipCamera,
   } = useChatCall({
     conversationId: currentConv?.id ?? null,
     uid,
@@ -228,20 +290,51 @@ export function MessagesPage() {
       ? currentConv?.clientName ?? 'Cherry member'
       : currentConv?.providerName ?? 'Companion',
   });
+  const [isSelfPrimary, setIsSelfPrimary] = useState(false);
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
   const remoteVideoRef = useRef<HTMLVideoElement | null>(null);
   const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
+  const hasLocalVideo = Boolean(localStream && localStream.getVideoTracks().length > 0);
+  const hasRemoteVideo = Boolean(
+    remoteStream && remoteStream.getVideoTracks().some((track) => track.readyState === 'live')
+  );
 
   useEffect(() => {
-    if (localVideoRef.current) localVideoRef.current.srcObject = localStream;
-    if (remoteVideoRef.current) remoteVideoRef.current.srcObject = remoteStream;
-    if (remoteAudioRef.current) remoteAudioRef.current.srcObject = remoteStream;
-  }, [localStream, remoteStream, callMode]);
+    if (!callMode || !hasLocalVideo) setIsSelfPrimary(false);
+  }, [callMode, hasLocalVideo]);
+
+  useEffect(() => {
+    if (localVideoRef.current) {
+      localVideoRef.current.srcObject = localStream;
+      if (localStream) void localVideoRef.current.play().catch(() => {});
+    }
+    if (remoteVideoRef.current) {
+      remoteVideoRef.current.srcObject = remoteStream;
+      remoteVideoRef.current.volume = isSpeakerOn ? 1 : 0.35;
+      if (remoteStream) void remoteVideoRef.current.play().catch(() => {});
+    }
+    if (remoteAudioRef.current) {
+      remoteAudioRef.current.srcObject = remoteStream;
+      remoteAudioRef.current.volume = isSpeakerOn ? 1 : 0.35;
+      if (remoteStream) void remoteAudioRef.current.play().catch(() => {});
+    }
+  }, [localStream, remoteStream, callMode, isSpeakerOn]);
 
   useEffect(() => {
     if (!callError) return;
     pushToast({ title: 'Call issue', description: callError, variant: 'warning' });
   }, [callError, pushToast]);
+
+  useEffect(() => {
+    if (
+      pendingCallAccept &&
+      currentConv?.id === pendingCallAccept.conversationId &&
+      incomingCall?.id === pendingCallAccept.callId
+    ) {
+      setPendingCallAccept(null);
+      void acceptCall();
+    }
+  }, [pendingCallAccept, currentConv?.id, incomingCall?.id, setPendingCallAccept, acceptCall]);
 
   // Bookings shared between the current chat participants
   const conversationBookings = useMemo(() => {
@@ -271,16 +364,14 @@ export function MessagesPage() {
     [heldEscrowInConv]
   );
 
-  // Ensure activeConversationId is synced so CherryContext subscribes to messages & opens chat on mobile
+  // Keep desktop pre-subscribed to first conversation without forcing mobile chat open
   useEffect(() => {
-    if (activeConversationId) {
-      setMobileShowChat(true);
-    } else if (scopedConversations[0]?.id) {
+    if (!activeConversationId && scopedConversations[0]?.id) {
       setActiveConversationId(scopedConversations[0].id);
     }
   }, [activeConversationId, scopedConversations, setActiveConversationId]);
 
-  const isChatVisible = isDesktop || mobileShowChat;
+  const isChatVisible = isDesktop || mobileChatOpen;
 
   useEffect(() => {
     if (!currentConv || !isChatVisible) return;
@@ -300,12 +391,13 @@ export function MessagesPage() {
   }, [currentConv, activeMessages, isProvider, uid, isChatVisible, markConversationRead]);
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    const stream = chatStreamRef.current;
+    if (!stream) return;
+    stream.scrollTo({ top: stream.scrollHeight, behavior: 'smooth' });
   }, [activeMessages.length, currentConv?.id]);
 
   const handleSelectConv = (id: string) => {
-    setActiveConversationId(id);
-    setMobileShowChat(true);
+    openConversation(id);
     void markConversationRead(id);
   };
 
@@ -546,7 +638,18 @@ export function MessagesPage() {
     <div
       ref={chatContainerRef}
       data-cherry-chat=""
-      style={mobileKeyboardHeight ? { height: `${mobileKeyboardHeight}px` } : undefined}
+      style={
+        mobileChatFrame
+          ? {
+              position: 'fixed',
+              left: 0,
+              right: 0,
+              top: `${mobileChatFrame.top}px`,
+              height: `${mobileChatFrame.height}px`,
+              zIndex: 25,
+            }
+          : undefined
+      }
       className="h-[calc(100dvh-116px)] min-h-0 lg:h-[calc(100dvh-64px)]"
     >
       {conversations.length === 0 ? (
@@ -577,7 +680,7 @@ export function MessagesPage() {
           {/* Conversation list */}
           <aside
             className={`md:col-span-4 border-r border-[#EFE0E7] flex flex-col overflow-hidden bg-white ${
-              mobileShowChat ? 'hidden md:flex' : 'flex'
+              mobileChatOpen ? 'hidden md:flex' : 'flex'
             }`}
           >
             <div className="px-5 pt-5 pb-4 border-b border-[#EEE6E9] space-y-4 bg-white">
@@ -692,7 +795,7 @@ export function MessagesPage() {
           {/* Conversation */}
           <section
             className={`md:col-span-8 flex flex-col overflow-hidden ${
-              mobileShowChat ? 'flex' : 'hidden md:flex'
+              mobileChatOpen ? 'flex' : 'hidden md:flex'
             }`}
           >
             {currentConv ? (
@@ -702,8 +805,8 @@ export function MessagesPage() {
                   <div className="flex items-center gap-2 min-w-0 flex-1">
                     <button
                       type="button"
-                      onClick={() => setMobileShowChat(false)}
-                        className="md:hidden min-w-[40px] min-h-[40px] flex items-center justify-center rounded-full text-[#9F3154] hover:bg-[#F7E9ED]/70"
+                      onClick={closeMobileChat}
+                      className="md:hidden min-w-[40px] min-h-[40px] flex items-center justify-center rounded-full text-[#9F3154] hover:bg-[#F7E9ED]/70"
                       aria-label="Back to chats"
                     >
                       <ArrowLeft className="w-5 h-5" />
@@ -889,7 +992,7 @@ export function MessagesPage() {
                 )}
 
                 {/* Conversation messages */}
-                <div data-cherry-chat-stream="" className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-8 py-6 space-y-3">
+                <div ref={chatStreamRef} data-cherry-chat-stream="" className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-8 py-6 space-y-3">
                   <div className="flex justify-center mb-2">
                     <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/90 border border-[#ECE7E9] text-[10px] sm:text-[11px] text-[#756B70] shadow-[0_1px_4px_rgba(35,23,29,0.04)]">
                       <Lock className="w-3 h-3 text-[#9F3154]" />
@@ -1293,97 +1396,440 @@ export function MessagesPage() {
         </div>
       )}
 
+      {/* Apple iOS Incoming Call Sheet */}
       {incomingCall && currentConv && (
-        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-[#25131F]/55 backdrop-blur-sm p-4">
+        <div className="fixed inset-0 z-[75] flex items-center justify-center bg-[#12070E]/75 backdrop-blur-xl p-4">
           <div
             role="dialog"
             aria-modal="true"
             aria-labelledby="incoming-call-title"
-            className="w-full max-w-sm rounded-[28px] bg-white p-6 text-center shadow-2xl"
+            className="cherry-sheet-enter w-full max-w-sm rounded-[36px] bg-gradient-to-b from-[#2E1624]/95 via-[#22101B]/95 to-[#180B13]/95 border border-white/15 p-7 text-center text-white shadow-[0_32px_90px_rgba(0,0,0,0.65)] backdrop-blur-2xl"
           >
-            <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-[#FCE7EF] text-[#D91F55]">
-              {incomingCall.mode === 'video' ? <Video className="h-7 w-7" /> : <Phone className="h-7 w-7" />}
+            <div className="relative mx-auto mb-5 w-24 h-24 flex items-center justify-center">
+              <span className="absolute inset-0 rounded-full bg-[#C13F69]/35 animate-ping" />
+              <span className="absolute -inset-2 rounded-full border border-[#FFB3CA]/30 animate-pulse" />
+              <div className="relative flex h-24 w-24 items-center justify-center rounded-full bg-gradient-to-br from-[#C13F69] to-[#8F294E] text-white shadow-xl ring-2 ring-white/25 overflow-hidden">
+                {!isProvider && currentConv.providerPhoto ? (
+                  <SafeImage
+                    src={currentConv.providerPhoto}
+                    alt={incomingCall.callerName}
+                    fallbackName={incomingCall.callerName}
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <span className="font-display text-3xl font-semibold">
+                    {incomingCall.callerName.slice(0, 1).toUpperCase()}
+                  </span>
+                )}
+              </div>
             </div>
-            <h2 id="incoming-call-title" className="text-xl font-semibold text-[#25131F]">
-              {incomingCall.mode === 'video' ? 'Incoming video call' : 'Incoming voice call'}
+
+            <p className="text-[11px] uppercase tracking-[0.22em] text-[#FFB3CA] font-semibold">
+              {incomingCall.mode === 'video' ? 'Cherry Video' : 'Cherry Audio'}
+            </p>
+            <h2 id="incoming-call-title" className="font-display mt-1.5 text-2xl font-semibold tracking-tight">
+              {incomingCall.callerName}
             </h2>
-            <p className="mt-1 text-sm text-[#6B5362]">{incomingCall.callerName} is calling.</p>
-            <div className="mt-6 flex justify-center gap-3">
-              <button
-                type="button"
-                onClick={() => void rejectCall()}
-                className="h-11 rounded-full border border-[#EFE0E7] px-5 text-sm font-semibold text-[#6B5362]"
-              >
-                Decline
-              </button>
-              <button
-                type="button"
-                onClick={() => void acceptCall()}
-                className="h-11 rounded-full bg-emerald-600 px-5 text-sm font-semibold text-white"
-              >
-                Answer
-              </button>
+            <p className="mt-1 text-sm text-white/70">
+              {isAcceptingCall
+                ? 'Connecting…'
+                : incomingCall.mode === 'video'
+                ? 'Incoming video call…'
+                : 'Incoming voice call…'}
+            </p>
+
+            <div className="mt-8 flex items-center justify-center gap-8">
+              <div className="flex flex-col items-center gap-2">
+                <button
+                  type="button"
+                  disabled={isAcceptingCall}
+                  onClick={() => void rejectCall()}
+                  className="h-16 w-16 rounded-full bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white flex items-center justify-center shadow-[0_12px_28px_rgba(225,29,72,0.45)] active:scale-95 transition-transform"
+                  aria-label="Decline call"
+                >
+                  <PhoneOff className="h-6 w-6" />
+                </button>
+                <span className="text-xs font-medium text-white/80">Decline</span>
+              </div>
+
+              <div className="flex flex-col items-center gap-2">
+                <button
+                  type="button"
+                  disabled={isAcceptingCall}
+                  onClick={() => void acceptCall()}
+                  className="h-16 w-16 rounded-full bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-white flex items-center justify-center shadow-[0_12px_28px_rgba(16,185,129,0.45)] active:scale-95 transition-transform"
+                  aria-label="Answer call"
+                >
+                  {incomingCall.mode === 'video' ? (
+                    <Video className="h-6 w-6" />
+                  ) : (
+                    <Phone className="h-6 w-6" />
+                  )}
+                </button>
+                <span className="text-xs font-medium text-white/80">
+                  {isAcceptingCall ? 'Joining…' : 'Accept'}
+                </span>
+              </div>
             </div>
           </div>
         </div>
       )}
 
+      {/* Apple iOS FaceTime / Phone Call Experience */}
       {callMode && (
-        <div className="fixed inset-0 z-[70] flex flex-col items-center justify-center bg-[#170e15] text-white">
+        <div className="fixed inset-0 z-[75] flex flex-col justify-between bg-[#140A10] text-white select-none overflow-hidden">
           {callMode === 'audio' && <audio ref={remoteAudioRef} autoPlay />}
-          <div className="absolute left-4 right-4 top-4 flex items-center justify-between">
-            <div>
-              <p className="text-base font-semibold">
-                {isProvider ? currentConv?.clientName : currentConv?.providerName}
-              </p>
-              <p className="text-xs text-white/70">
-                {callStatus === 'connected' ? 'Connected' : 'Calling…'}
-              </p>
+
+          {/* Ambient backdrop for audio calls */}
+          {callMode === 'audio' && (
+            <div className="absolute inset-0 pointer-events-none overflow-hidden">
+              <div className="absolute -top-24 left-1/2 -translate-x-1/2 w-[520px] h-[520px] rounded-full bg-[#C13F69]/25 blur-[110px]" />
+              <div className="absolute bottom-0 right-0 w-[420px] h-[420px] rounded-full bg-[#8F294E]/20 blur-[100px]" />
             </div>
-            <span className="rounded-full bg-white/10 px-3 py-1 text-xs capitalize">
-              {callMode === 'video' ? 'Video call' : 'Voice call'}
-            </span>
-          </div>
-          {callMode === 'video' ? (
-            <div className="absolute inset-0">
-              <video
-                ref={remoteVideoRef}
-                autoPlay
-                playsInline
-                className="h-full w-full object-cover"
-                aria-label="Other participant video"
-              />
-              <video
-                ref={localVideoRef}
-                autoPlay
-                muted
-                playsInline
-                className="absolute bottom-28 right-4 h-36 w-28 rounded-2xl border border-white/30 bg-black/50 object-cover shadow-xl sm:bottom-24 sm:right-6 sm:h-48 sm:w-36"
-                aria-label="Your camera preview"
-              />
-            </div>
-          ) : (
-            <div className="flex flex-col items-center gap-3">
-              <div className="flex h-28 w-28 items-center justify-center rounded-full bg-[#F42E85] text-4xl font-semibold">
-                {(isProvider ? currentConv?.clientInitials : currentConv?.providerName?.slice(0, 1)) || 'C'}
+          )}
+
+          {/* Video Call Dual Stage: Tapping your PiP card swaps it to fullscreen! */}
+          {callMode === 'video' && (
+            <div className="absolute inset-0 bg-[#0E070B]">
+              {/* Remote participant video (fullscreen by default, shrinks to PiP when isSelfPrimary=true) */}
+              <div
+                role={isSelfPrimary ? 'button' : undefined}
+                tabIndex={isSelfPrimary ? 0 : undefined}
+                onClick={isSelfPrimary ? () => setIsSelfPrimary(false) : undefined}
+                onKeyDown={
+                  isSelfPrimary
+                    ? (e) => {
+                        if (e.key === 'Enter' || e.key === ' ') setIsSelfPrimary(false);
+                      }
+                    : undefined
+                }
+                aria-label={isSelfPrimary ? 'Tap to enlarge remote video' : undefined}
+                className={
+                  isSelfPrimary
+                    ? 'group absolute top-20 right-4 z-30 h-44 w-32 sm:h-52 sm:w-38 rounded-[24px] overflow-hidden border border-white/30 bg-[#24101C] shadow-[0_18px_46px_rgba(0,0,0,0.55)] cursor-pointer transition-all duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] active:scale-95'
+                    : 'absolute inset-0 z-10 bg-[#140A10] transition-all duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]'
+                }
+              >
+                <video
+                  ref={remoteVideoRef}
+                  autoPlay
+                  playsInline
+                  className="h-full w-full object-cover"
+                  aria-label="Other participant video"
+                />
+                {!hasRemoteVideo && (
+                  <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#180C13]/85 backdrop-blur-sm p-3 text-center">
+                    <div className="w-16 h-16 rounded-full bg-[#C13F69]/30 border border-white/20 flex items-center justify-center font-display text-2xl font-semibold mb-2">
+                      {(isProvider
+                        ? currentConv?.clientInitials
+                        : currentConv?.providerName?.slice(0, 1)) || 'C'}
+                    </div>
+                    <p className="text-xs text-white/75">
+                      {callStatus === 'connected' ? 'Waiting for video…' : 'Ringing…'}
+                    </p>
+                  </div>
+                )}
+                {isSelfPrimary && (
+                  <span className="absolute bottom-2 right-2 w-7 h-7 rounded-full bg-black/55 backdrop-blur-md border border-white/25 flex items-center justify-center text-white/90">
+                    <Maximize2 className="w-3.5 h-3.5" />
+                  </span>
+                )}
               </div>
-              <p className="text-sm text-white/75">Microphone is active</p>
+
+              {/* Local participant self-view (floating PiP by default; becomes HUGE fullscreen when tapped!) */}
+              <div
+                role={!isSelfPrimary ? 'button' : undefined}
+                tabIndex={!isSelfPrimary ? 0 : undefined}
+                onClick={
+                  !isSelfPrimary
+                    ? () => {
+                        if (!hasLocalVideo) {
+                          void toggleVideoPause();
+                        } else {
+                          setIsSelfPrimary(true);
+                        }
+                      }
+                    : undefined
+                }
+                onKeyDown={
+                  !isSelfPrimary
+                    ? (e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          if (!hasLocalVideo) {
+                            void toggleVideoPause();
+                          } else {
+                            setIsSelfPrimary(true);
+                          }
+                        }
+                      }
+                    : undefined
+                }
+                aria-label={
+                  !isSelfPrimary
+                    ? hasLocalVideo
+                      ? 'Tap your video to make it large'
+                      : 'Tap to turn camera on'
+                    : undefined
+                }
+                className={
+                  isSelfPrimary
+                    ? 'absolute inset-0 z-10 bg-[#140A10] transition-all duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]'
+                    : 'group absolute top-20 right-4 z-30 h-44 w-32 sm:h-52 sm:w-38 rounded-[24px] overflow-hidden border border-white/35 bg-[#24101C] shadow-[0_18px_46px_rgba(0,0,0,0.55)] cursor-pointer transition-all duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] hover:scale-[1.03] active:scale-95'
+                }
+              >
+                <video
+                  ref={localVideoRef}
+                  autoPlay
+                  muted
+                  playsInline
+                  className={`h-full w-full object-cover ${
+                    !hasLocalVideo || isVideoPaused ? 'opacity-0' : 'opacity-100'
+                  }`}
+                  aria-label="Your camera preview"
+                />
+                {(!hasLocalVideo || isVideoPaused) && (
+                  <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#23111C]/95 backdrop-blur-md text-center p-3">
+                    {!hasLocalVideo ? (
+                      <>
+                        <Video className="w-6 h-6 text-[#FFB3CA] mb-1.5" />
+                        <span className="text-[11px] font-semibold text-white/85">
+                          Tap to turn camera on
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <VideoOff className="w-6 h-6 text-[#FFB3CA] mb-1.5" />
+                        <span className="text-[11px] font-semibold text-white/85">Camera paused</span>
+                      </>
+                    )}
+                  </div>
+                )}
+                {!isSelfPrimary && (
+                  <>
+                    <span className="absolute top-2 left-2 rounded-full bg-black/50 backdrop-blur-md px-2 py-0.5 text-[10px] font-medium text-white/90">
+                      You
+                    </span>
+                    {hasLocalVideo && (
+                      <span className="absolute bottom-2 right-2 w-7 h-7 rounded-full bg-black/55 backdrop-blur-md border border-white/25 flex items-center justify-center text-white/90">
+                        <Maximize2 className="w-3.5 h-3.5" />
+                      </span>
+                    )}
+                  </>
+                )}
+              </div>
             </div>
           )}
-          {callMode === 'video' && !remoteStream && (
-            <p className="absolute left-1/2 top-1/2 -translate-x-1/2 rounded-full bg-black/45 px-3 py-1.5 text-sm">
-              Waiting for video…
-            </p>
+
+          {/* Top iOS Glass Status Header */}
+          <div className="relative z-40 px-4 sm:px-6 pt-[calc(1rem+env(safe-area-inset-top))] flex items-center justify-between gap-3 pointer-events-none">
+            <div className="inline-flex items-center gap-3 rounded-full bg-black/38 backdrop-blur-2xl border border-white/15 pl-2 pr-4 py-1.5 shadow-lg pointer-events-auto">
+              <div className="w-9 h-9 rounded-full bg-gradient-to-br from-[#C13F69] to-[#8F294E] flex items-center justify-center text-xs font-semibold overflow-hidden shrink-0">
+                {!isProvider && currentConv?.providerPhoto ? (
+                  <SafeImage
+                    src={currentConv.providerPhoto}
+                    alt={currentConv.providerName}
+                    fallbackName={currentConv.providerName}
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  (isProvider ? currentConv?.clientInitials : currentConv?.providerName?.slice(0, 1)) || 'C'
+                )}
+              </div>
+              <div className="min-w-0">
+                <p className="text-sm font-semibold leading-tight truncate">
+                  {isProvider ? currentConv?.clientName : currentConv?.providerName}
+                </p>
+                <p className="text-[11px] text-white/75 tabular-nums flex items-center gap-1.5">
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      callStatus === 'connected' ? 'bg-emerald-400' : 'bg-[#FFB3CA] animate-pulse'
+                    }`}
+                  />
+                  {callStatus === 'connected'
+                    ? `${String(Math.floor(callDurationSec / 60)).padStart(2, '0')}:${String(
+                        callDurationSec % 60
+                      ).padStart(2, '0')}`
+                    : 'Ringing…'}
+                  {isMuted ? ' · Muted' : ''}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 pointer-events-auto">
+              {callMode === 'video' && hasLocalVideo && (
+                <button
+                  type="button"
+                  onClick={() => void flipCamera()}
+                  className="w-10 h-10 rounded-full bg-black/38 hover:bg-black/55 backdrop-blur-2xl border border-white/15 text-white flex items-center justify-center transition-colors"
+                  aria-label="Flip camera"
+                  title="Flip camera"
+                >
+                  <SwitchCamera className="w-4.5 h-4.5" />
+                </button>
+              )}
+              {callMode === 'video' && hasLocalVideo && (
+                <button
+                  type="button"
+                  onClick={() => setIsSelfPrimary((v) => !v)}
+                  className="h-10 px-3.5 rounded-full bg-black/38 hover:bg-black/55 backdrop-blur-2xl border border-white/15 text-xs font-semibold text-white/90 inline-flex items-center gap-1.5"
+                >
+                  <Maximize2 className="w-3.5 h-3.5 text-[#FFB3CA]" />
+                  <span>{isSelfPrimary ? 'Show them' : 'Enlarge me'}</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Center Identity Stage (Audio Calls) */}
+          {callMode === 'audio' && (
+            <div className="relative z-20 flex-1 flex flex-col items-center justify-center px-6 text-center">
+              <div className="relative mb-6 flex items-center justify-center">
+                {callStatus !== 'connected' && (
+                  <>
+                    <span className="absolute -inset-6 rounded-full border border-[#FFB3CA]/25 animate-ping" />
+                    <span className="absolute -inset-3 rounded-full border border-[#FFB3CA]/35 animate-pulse" />
+                  </>
+                )}
+                <div className="relative flex h-32 w-32 items-center justify-center rounded-full bg-gradient-to-br from-[#C13F69] to-[#7A203F] text-4xl font-display font-semibold shadow-[0_24px_60px_rgba(193,63,105,0.45)] ring-4 ring-white/15 overflow-hidden">
+                  {!isProvider && currentConv?.providerPhoto ? (
+                    <SafeImage
+                      src={currentConv.providerPhoto}
+                      alt={currentConv.providerName}
+                      fallbackName={currentConv.providerName}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    (isProvider ? currentConv?.clientInitials : currentConv?.providerName?.slice(0, 1)) || 'C'
+                  )}
+                </div>
+              </div>
+
+              <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight">
+                {isProvider ? currentConv?.clientName : currentConv?.providerName}
+              </h2>
+              <p className="mt-2 text-sm text-white/75 tabular-nums">
+                {callStatus === 'connected'
+                  ? `Connected · ${String(Math.floor(callDurationSec / 60)).padStart(2, '0')}:${String(
+                      callDurationSec % 60
+                    ).padStart(2, '0')}`
+                  : 'Calling… Ringing'}
+              </p>
+            </div>
           )}
-          <button
-            type="button"
-            onClick={() => void endCall()}
-            className="absolute bottom-10 z-10 flex h-14 w-14 items-center justify-center rounded-full bg-rose-600 text-white shadow-xl hover:bg-rose-700"
-            aria-label="End call"
-            title="End call"
-          >
-            <PhoneOff className="h-6 w-6" />
-          </button>
+
+          {/* Bottom iOS Frosted Glass Call Control Dock */}
+          <div className="relative z-40 px-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))] flex flex-col items-center gap-3">
+            {callMode === 'video' && (
+              <p className="text-[11px] font-medium text-white/75 bg-black/35 backdrop-blur-md px-3 py-1 rounded-full border border-white/10">
+                {isSelfPrimary
+                  ? 'Viewing your camera full screen · Tap corner preview to swap'
+                  : 'Tap your corner preview to make your video huge'}
+              </p>
+            )}
+
+            <div className="w-full max-w-md rounded-[32px] bg-[#21101B]/78 backdrop-blur-2xl border border-white/18 px-3 py-3.5 shadow-[0_24px_70px_rgba(0,0,0,0.55)] flex items-center justify-around gap-1.5">
+              {/* Mute */}
+              <button
+                type="button"
+                onClick={toggleMute}
+                className="flex flex-col items-center gap-1.5 min-w-[60px] group"
+                aria-label={isMuted ? 'Unmute microphone' : 'Mute microphone'}
+              >
+                <span
+                  className={`w-13 h-13 rounded-full flex items-center justify-center transition-all ${
+                    isMuted
+                      ? 'bg-white text-[#25131F] shadow-lg'
+                      : 'bg-white/15 hover:bg-white/25 text-white'
+                  }`}
+                >
+                  {isMuted ? <MicOff className="w-5 h-5" /> : <Mic className="w-5 h-5" />}
+                </span>
+                <span className="text-[11px] font-medium text-white/85">
+                  {isMuted ? 'Unmute' : 'Mute'}
+                </span>
+              </button>
+
+              {/* Speaker */}
+              <button
+                type="button"
+                onClick={toggleSpeaker}
+                className="flex flex-col items-center gap-1.5 min-w-[60px]"
+                aria-label={isSpeakerOn ? 'Turn speaker off' : 'Turn speaker on'}
+              >
+                <span
+                  className={`w-13 h-13 rounded-full flex items-center justify-center transition-all ${
+                    isSpeakerOn
+                      ? 'bg-white text-[#25131F] shadow-lg'
+                      : 'bg-white/15 hover:bg-white/25 text-white'
+                  }`}
+                >
+                  {isSpeakerOn ? <Volume2 className="w-5 h-5" /> : <VolumeX className="w-5 h-5" />}
+                </span>
+                <span className="text-[11px] font-medium text-white/85">Speaker</span>
+              </button>
+
+              {/* Video Call Toggle / Pause Video */}
+              {callMode === 'audio' ? (
+                <button
+                  type="button"
+                  disabled={switchingToVideo || callStatus !== 'connected'}
+                  onClick={() => void switchToVideo()}
+                  className="flex flex-col items-center gap-1.5 min-w-[60px] disabled:opacity-45"
+                  aria-label="Switch to video call"
+                >
+                  <span className="w-13 h-13 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition-all">
+                    <Video className="w-5 h-5 text-[#FFB3CA]" />
+                  </span>
+                  <span className="text-[11px] font-medium text-white/85">
+                    {switchingToVideo ? 'Starting…' : 'Video'}
+                  </span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void toggleVideoPause()}
+                  className="flex flex-col items-center gap-1.5 min-w-[60px]"
+                  aria-label={
+                    !hasLocalVideo
+                      ? 'Turn camera on'
+                      : isVideoPaused
+                      ? 'Resume video'
+                      : 'Pause video'
+                  }
+                >
+                  <span
+                    className={`w-13 h-13 rounded-full flex items-center justify-center transition-all ${
+                      !hasLocalVideo || isVideoPaused
+                        ? 'bg-white text-[#25131F] shadow-lg'
+                        : 'bg-white/15 hover:bg-white/25 text-white'
+                    }`}
+                  >
+                    {!hasLocalVideo || isVideoPaused ? (
+                      <VideoOff className="w-5 h-5" />
+                    ) : (
+                      <Video className="w-5 h-5" />
+                    )}
+                  </span>
+                  <span className="text-[11px] font-medium text-white/85">
+                    {!hasLocalVideo ? 'Camera on' : isVideoPaused ? 'Resume' : 'Pause'}
+                  </span>
+                </button>
+              )}
+
+              {/* End Call */}
+              <button
+                type="button"
+                onClick={() => void endCall()}
+                className="flex flex-col items-center gap-1.5 min-w-[60px]"
+                aria-label="End call"
+              >
+                <span className="w-13 h-13 rounded-full bg-rose-600 hover:bg-rose-500 text-white flex items-center justify-center shadow-[0_10px_28px_rgba(225,29,72,0.5)] transition-all">
+                  <PhoneOff className="w-5 h-5" />
+                </span>
+                <span className="text-[11px] font-medium text-white/85">End</span>
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

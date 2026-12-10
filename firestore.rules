@@ -805,7 +805,8 @@ service cloud.firestore {
             ]) &&
             data.keys().hasOnly([
               'callerId', 'callerName', 'calleeId', 'calleeName',
-              'mode', 'offer', 'answer', 'status', 'createdAt', 'updatedAt'
+              'mode', 'offer', 'answer', 'reOffer', 'reAnswer',
+              'status', 'createdAt', 'updatedAt'
             ]) &&
             isValidId(data.callerId) &&
             isValidId(data.calleeId) &&
@@ -822,12 +823,29 @@ service cloud.firestore {
               data.answer.type == 'answer' &&
               isValidString(data.answer.sdp, 1, 16000)
             )) &&
+            (!('reOffer' in data) || data.reOffer == null || (
+              data.reOffer is map &&
+              data.reOffer.keys().hasAll(['type', 'sdp', 'by']) &&
+              data.reOffer.keys().hasOnly(['type', 'sdp', 'by']) &&
+              data.reOffer.type == 'offer' &&
+              isValidString(data.reOffer.sdp, 1, 16000) &&
+              isValidId(data.reOffer.by)
+            )) &&
+            (!('reAnswer' in data) || data.reAnswer == null || (
+              data.reAnswer is map &&
+              data.reAnswer.keys().hasAll(['type', 'sdp', 'by']) &&
+              data.reAnswer.keys().hasOnly(['type', 'sdp', 'by']) &&
+              data.reAnswer.type == 'answer' &&
+              isValidString(data.reAnswer.sdp, 1, 16000) &&
+              isValidId(data.reAnswer.by)
+            )) &&
             data.status in ['ringing', 'connected', 'rejected', 'ended'] &&
             data.createdAt is timestamp &&
             data.updatedAt is timestamp;
         }
 
-        allow get, list: if isCallParticipant();
+        allow get: if isValidId(callId) && isCallParticipant();
+        allow list: if isCallParticipant();
 
         allow create: if isVerifiedUser() &&
           isValidId(conversationId) &&
@@ -845,10 +863,12 @@ service cloud.firestore {
           );
 
         allow update: if isCallParticipant() &&
+          isValidId(callId) &&
           isValidSession(incoming()) &&
           incoming().callerId == existing().callerId &&
           incoming().calleeId == existing().calleeId &&
-          incoming().mode == existing().mode &&
+          incoming().callerName == existing().callerName &&
+          incoming().calleeName == existing().calleeName &&
           incoming().offer == existing().offer &&
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time &&
@@ -856,9 +876,30 @@ service cloud.firestore {
             (
               request.auth.uid == existing().calleeId &&
               existing().status == 'ringing' &&
+              incoming().mode == existing().mode &&
               incoming().status in ['connected', 'rejected'] &&
               incoming().diff(existing()).affectedKeys().hasOnly(['answer', 'status', 'updatedAt']) &&
               (incoming().status != 'connected' || 'answer' in incoming())
+            ) ||
+            (
+              request.auth.uid in [existing().callerId, existing().calleeId] &&
+              existing().status == 'connected' &&
+              incoming().status == 'connected' &&
+              (
+                (
+                  incoming().diff(existing()).affectedKeys().hasOnly(['mode', 'reOffer', 'reAnswer', 'updatedAt']) &&
+                  'reOffer' in incoming() &&
+                  incoming().reOffer is map &&
+                  incoming().reOffer.by == request.auth.uid &&
+                  (!('reAnswer' in incoming()) || incoming().reAnswer == null)
+                ) ||
+                (
+                  incoming().diff(existing()).affectedKeys().hasOnly(['reAnswer', 'updatedAt']) &&
+                  'reAnswer' in incoming() &&
+                  incoming().reAnswer is map &&
+                  incoming().reAnswer.by == request.auth.uid
+                )
+              )
             ) ||
             (
               request.auth.uid in [existing().callerId, existing().calleeId] &&
@@ -870,7 +911,8 @@ service cloud.firestore {
         allow delete: if false;
 
         match /callerCandidates/{candidateId} {
-          allow get, list: if isCallParticipant();
+          allow get: if isValidId(candidateId) && isCallParticipant();
+          allow list: if isCallParticipant();
           allow create: if isVerifiedUser() &&
             isValidId(candidateId) &&
             request.auth.uid == get(/databases/$(database)/documents/conversations/$(conversationId)/calls/$(callId)).data.callerId &&
@@ -884,7 +926,8 @@ service cloud.firestore {
         }
 
         match /calleeCandidates/{candidateId} {
-          allow get, list: if isCallParticipant();
+          allow get: if isValidId(candidateId) && isCallParticipant();
+          allow list: if isCallParticipant();
           allow create: if isVerifiedUser() &&
             isValidId(candidateId) &&
             request.auth.uid == get(/databases/$(database)/documents/conversations/$(conversationId)/calls/$(callId)).data.calleeId &&

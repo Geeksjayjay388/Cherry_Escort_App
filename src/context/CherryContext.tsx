@@ -119,6 +119,7 @@ interface CherryContextValue {
   adminRoute: AdminRoute;
   selectedProviderId: string | null;
   activeConversationId: string | null;
+  mobileChatOpen: boolean;
   exploreSearchQuery: string;
   exploreCategoryFilter: string;
   bookingModalProviderId: string | null;
@@ -126,6 +127,8 @@ interface CherryContextValue {
   emergencyModalOpen: boolean;
   liveNotificationBanner: AppNotification | null;
   dismissLiveNotificationBanner: () => void;
+  pendingCallAccept: { conversationId: string; callId: string } | null;
+  setPendingCallAccept: (pending: { conversationId: string; callId: string } | null) => void;
   toasts: ToastItem[];
   // Unread counters
   unreadClientMessages: number;
@@ -142,11 +145,14 @@ interface CherryContextValue {
   ) => void;
   navigateProvider: (route: ProviderRoute, options?: { conversationId?: string }) => void;
   navigateAdmin: (route: AdminRoute) => void;
+  openConversation: (conversationId: string) => void;
+  closeMobileChat: () => void;
+  goBack: (fallbackClientRoute?: ClientRoute) => void;
   setExploreSearchQuery: (q: string) => void;
   setExploreCategoryFilter: (cat: string) => void;
   setActiveConversationId: (id: string | null) => void;
   openBookingModal: (providerId: string) => void;
-  closeBookingModal: () => void;
+  closeBookingModal: (skipHistoryBack?: boolean) => void;
   openReportModal: (target: ReportTarget) => void;
   closeReportModal: () => void;
   setEmergencyModalOpen: (open: boolean) => void;
@@ -264,12 +270,17 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
   const [adminRoute, setAdminRoute] = useState<AdminRoute>('overview');
   const [selectedProviderId, setSelectedProviderId] = useState<string | null>(null);
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
+  const [mobileChatOpen, setMobileChatOpen] = useState(false);
   const [exploreSearchQuery, setExploreSearchQuery] = useState('');
   const [exploreCategoryFilter, setExploreCategoryFilter] = useState('All');
   const [bookingModalProviderId, setBookingModalProviderId] = useState<string | null>(null);
   const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
-  const [emergencyModalOpen, setEmergencyModalOpen] = useState(false);
+  const [emergencyModalOpen, setEmergencyModalOpenState] = useState(false);
   const [liveNotificationBanner, setLiveNotificationBanner] = useState<AppNotification | null>(null);
+  const [pendingCallAccept, setPendingCallAccept] = useState<{
+    conversationId: string;
+    callId: string;
+  } | null>(null);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
   const initialNotifBootedRef = useRef(false);
@@ -1076,51 +1087,427 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
     [reports]
   );
 
+  // Browser & mobile Back button history navigation
+  type CherryNavSnapshot = {
+    role: UserRole;
+    clientRoute: ClientRoute;
+    providerRoute: ProviderRoute;
+    adminRoute: AdminRoute;
+    selectedProviderId: string | null;
+    activeConversationId: string | null;
+    mobileChatOpen: boolean;
+    modal: 'booking' | 'report' | 'emergency' | null;
+    bookingModalProviderId: string | null;
+    reportTarget: ReportTarget | null;
+  };
+  type CherryHistoryState = CherryNavSnapshot & {
+    __cherryNav: true;
+    depth: number;
+  };
+
+  const navSnapshotRef = useRef<CherryNavSnapshot>({
+    role: activeRole,
+    clientRoute,
+    providerRoute,
+    adminRoute,
+    selectedProviderId,
+    activeConversationId,
+    mobileChatOpen,
+    modal: bookingModalProviderId
+      ? 'booking'
+      : reportTarget
+      ? 'report'
+      : emergencyModalOpen
+      ? 'emergency'
+      : null,
+    bookingModalProviderId,
+    reportTarget,
+  });
+  navSnapshotRef.current = {
+    role: activeRole,
+    clientRoute,
+    providerRoute,
+    adminRoute,
+    selectedProviderId,
+    activeConversationId,
+    mobileChatOpen,
+    modal: bookingModalProviderId
+      ? 'booking'
+      : reportTarget
+      ? 'report'
+      : emergencyModalOpen
+      ? 'emergency'
+      : null,
+    bookingModalProviderId,
+    reportTarget,
+  };
+
+  const historyDepthRef = useRef(0);
+  const historyBootedRef = useRef(false);
+  const historyStackRef = useRef<CherryHistoryState[]>([]);
+
+  const applyNavSnapshot = useCallback(
+    (snap: CherryNavSnapshot) => {
+      if (isSystemAdmin) setAdminViewActive(snap.role === 'admin');
+      setClientRoute(snap.clientRoute);
+      setProviderRoute(snap.providerRoute);
+      setAdminRoute(snap.adminRoute);
+      setSelectedProviderId(snap.selectedProviderId);
+      setActiveConversationId(snap.activeConversationId);
+      setMobileChatOpen(snap.mobileChatOpen);
+      setBookingModalProviderId(snap.modal === 'booking' ? snap.bookingModalProviderId : null);
+      setReportTarget(snap.modal === 'report' ? snap.reportTarget : null);
+      setEmergencyModalOpenState(snap.modal === 'emergency');
+    },
+    [isSystemAdmin]
+  );
+
+  const isSameVisibleAct = (a: CherryNavSnapshot, b: CherryNavSnapshot): boolean => {
+    if (
+      a.role !== b.role ||
+      a.modal !== b.modal ||
+      a.bookingModalProviderId !== b.bookingModalProviderId
+    ) {
+      return false;
+    }
+    if (a.role === 'client') {
+      if (a.clientRoute !== b.clientRoute) return false;
+      if (a.clientRoute === 'provider-detail' && a.selectedProviderId !== b.selectedProviderId) {
+        return false;
+      }
+      if (a.clientRoute === 'messages') {
+        if (a.mobileChatOpen !== b.mobileChatOpen) return false;
+        if (a.mobileChatOpen && a.activeConversationId !== b.activeConversationId) return false;
+      }
+      return true;
+    }
+    if (a.role === 'provider') {
+      if (a.providerRoute !== b.providerRoute) return false;
+      if (a.providerRoute === 'messages') {
+        if (a.mobileChatOpen !== b.mobileChatOpen) return false;
+        if (a.mobileChatOpen && a.activeConversationId !== b.activeConversationId) return false;
+      }
+      return true;
+    }
+    return a.adminRoute === b.adminRoute;
+  };
+
+  const pushHistoryAct = useCallback((next: CherryNavSnapshot) => {
+    if (typeof window === 'undefined' || window.location.pathname === '/get-app') return;
+    const prev = navSnapshotRef.current;
+    if (isSameVisibleAct(prev, next)) return;
+
+    const currentHistory = window.history.state as (CherryHistoryState & { __cherryOverlay?: string }) | null;
+    if (currentHistory?.__cherryNav && currentHistory.modal && next.modal === null) {
+      const updatedState: CherryHistoryState = {
+        ...next,
+        __cherryNav: true,
+        depth: currentHistory.depth,
+      };
+      window.history.replaceState(updatedState, '');
+      historyDepthRef.current = updatedState.depth;
+      historyStackRef.current[updatedState.depth] = updatedState;
+      navSnapshotRef.current = next;
+      return;
+    }
+
+    const nextDepth = historyDepthRef.current + 1;
+    const entry: CherryHistoryState = { ...next, __cherryNav: true, depth: nextDepth };
+    window.history.pushState(entry, '');
+    historyDepthRef.current = nextDepth;
+    historyStackRef.current = [...historyStackRef.current.slice(0, nextDepth), entry];
+    navSnapshotRef.current = next;
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (!authReady || !firebaseUser || needsOnboarding || window.location.pathname === '/get-app') {
+      historyBootedRef.current = false;
+      return;
+    }
+
+    if (!historyBootedRef.current) {
+      historyBootedRef.current = true;
+      const rootEntry: CherryHistoryState = {
+        ...navSnapshotRef.current,
+        __cherryNav: true,
+        depth: 0,
+      };
+      window.history.replaceState(rootEntry, '');
+      historyDepthRef.current = 0;
+      historyStackRef.current = [rootEntry];
+    }
+
+    const onPopState = (event: PopStateEvent) => {
+      const state = event.state as CherryHistoryState | null;
+      if (state?.__cherryNav) {
+        historyDepthRef.current = typeof state.depth === 'number' ? state.depth : 0;
+        historyStackRef.current[historyDepthRef.current] = state;
+        navSnapshotRef.current = state;
+        applyNavSnapshot(state);
+        return;
+      }
+
+      // If somehow popped past our root entry while still inside an active subview/chat/modal,
+      // bring the user safely back to their home screen rather than dropping them.
+      const cur = navSnapshotRef.current;
+      const isAtRootScreen =
+        !cur.modal &&
+        !cur.mobileChatOpen &&
+        ((cur.role === 'client' && cur.clientRoute === 'home') ||
+          (cur.role === 'provider' && cur.providerRoute === 'dashboard') ||
+          (cur.role === 'admin' && cur.adminRoute === 'overview'));
+      if (!isAtRootScreen) {
+        const rootSnap: CherryHistoryState = {
+          __cherryNav: true,
+          depth: 0,
+          role: cur.role,
+          clientRoute: 'home',
+          providerRoute: 'dashboard',
+          adminRoute: 'overview',
+          selectedProviderId: null,
+          activeConversationId: cur.activeConversationId,
+          mobileChatOpen: false,
+          modal: null,
+          bookingModalProviderId: null,
+          reportTarget: null,
+        };
+        window.history.pushState(rootSnap, '');
+        historyDepthRef.current = 0;
+        historyStackRef.current = [rootSnap];
+        navSnapshotRef.current = rootSnap;
+        applyNavSnapshot(rootSnap);
+      }
+    };
+
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [authReady, firebaseUser, needsOnboarding, applyNavSnapshot]);
+
   // Navigation helpers
   const navigateClient = useCallback(
     (
       route: ClientRoute,
       options?: { providerId?: string; search?: string; category?: string; conversationId?: string }
     ) => {
+      const nextProviderId = options?.providerId ?? navSnapshotRef.current.selectedProviderId;
+      const nextConvId =
+        options?.conversationId !== undefined
+          ? options.conversationId
+          : navSnapshotRef.current.activeConversationId;
+      const nextMobileChatOpen =
+        route === 'messages' ? options?.conversationId !== undefined : false;
+
       if (options?.providerId) setSelectedProviderId(options.providerId);
       if (options?.search !== undefined) setExploreSearchQuery(options.search);
       if (options?.category !== undefined) setExploreCategoryFilter(options.category);
       if (options?.conversationId !== undefined) setActiveConversationId(options.conversationId);
+      setMobileChatOpen(nextMobileChatOpen);
       setClientRoute(route);
+      setBookingModalProviderId(null);
+      setReportTarget(null);
+      setEmergencyModalOpenState(false);
+
+      pushHistoryAct({
+        ...navSnapshotRef.current,
+        role: isSystemAdmin && adminViewActive ? 'admin' : 'client',
+        clientRoute: route,
+        selectedProviderId: nextProviderId,
+        activeConversationId: nextConvId,
+        mobileChatOpen: nextMobileChatOpen,
+        modal: null,
+        bookingModalProviderId: null,
+        reportTarget: null,
+      });
       window.scrollTo({ top: 0, behavior: 'smooth' });
     },
-    []
+    [pushHistoryAct, isSystemAdmin, adminViewActive]
   );
 
   const navigateProvider = useCallback(
     (route: ProviderRoute, options?: { conversationId?: string }) => {
+      const nextConvId =
+        options?.conversationId !== undefined
+          ? options.conversationId
+          : navSnapshotRef.current.activeConversationId;
+      const nextMobileChatOpen =
+        route === 'messages' ? options?.conversationId !== undefined : false;
+
       if (options?.conversationId !== undefined) setActiveConversationId(options.conversationId);
+      setMobileChatOpen(nextMobileChatOpen);
       setProviderRoute(route);
+      setBookingModalProviderId(null);
+      setReportTarget(null);
+      setEmergencyModalOpenState(false);
+
+      pushHistoryAct({
+        ...navSnapshotRef.current,
+        role: isSystemAdmin && adminViewActive ? 'admin' : 'provider',
+        providerRoute: route,
+        activeConversationId: nextConvId,
+        mobileChatOpen: nextMobileChatOpen,
+        modal: null,
+        bookingModalProviderId: null,
+        reportTarget: null,
+      });
       window.scrollTo({ top: 0, behavior: 'smooth' });
     },
-    []
+    [pushHistoryAct, isSystemAdmin, adminViewActive]
   );
 
-  const navigateAdmin = useCallback((route: AdminRoute) => {
-    setAdminRoute(route);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, []);
+  const navigateAdmin = useCallback(
+    (route: AdminRoute) => {
+      setAdminRoute(route);
+      setBookingModalProviderId(null);
+      setReportTarget(null);
+      setEmergencyModalOpenState(false);
+      pushHistoryAct({
+        ...navSnapshotRef.current,
+        role: 'admin',
+        adminRoute: route,
+        mobileChatOpen: false,
+        modal: null,
+        bookingModalProviderId: null,
+        reportTarget: null,
+      });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    [pushHistoryAct]
+  );
 
-  const openBookingModal = useCallback((providerId: string) => {
-    setBookingModalProviderId(providerId);
-  }, []);
+  const openConversation = useCallback(
+    (conversationId: string) => {
+      setActiveConversationId(conversationId);
+      setMobileChatOpen(true);
+      pushHistoryAct({
+        ...navSnapshotRef.current,
+        activeConversationId: conversationId,
+        mobileChatOpen: true,
+        modal: null,
+        bookingModalProviderId: null,
+        reportTarget: null,
+      });
+    },
+    [pushHistoryAct]
+  );
 
-  const closeBookingModal = useCallback(() => {
+  const closeMobileChat = useCallback(() => {
+    const prev = historyStackRef.current[historyDepthRef.current - 1];
+    const route = navSnapshotRef.current.role === 'provider' ? prev?.providerRoute : prev?.clientRoute;
+    if (
+      typeof window !== 'undefined' &&
+      historyDepthRef.current > 0 &&
+      prev &&
+      route === 'messages' &&
+      !prev.mobileChatOpen
+    ) {
+      window.history.back();
+      return;
+    }
+    setMobileChatOpen(false);
+    pushHistoryAct({
+      ...navSnapshotRef.current,
+      mobileChatOpen: false,
+      modal: null,
+      bookingModalProviderId: null,
+      reportTarget: null,
+    });
+  }, [pushHistoryAct]);
+
+  const goBack = useCallback(
+    (fallbackClientRoute: ClientRoute = 'home') => {
+      if (typeof window !== 'undefined' && historyDepthRef.current > 0) {
+        window.history.back();
+        return;
+      }
+      if (navSnapshotRef.current.mobileChatOpen) {
+        setMobileChatOpen(false);
+        return;
+      }
+      if (navSnapshotRef.current.role === 'provider') {
+        navigateProvider('dashboard');
+      } else if (navSnapshotRef.current.role === 'admin') {
+        navigateAdmin('overview');
+      } else {
+        navigateClient(fallbackClientRoute);
+      }
+    },
+    [navigateClient, navigateProvider, navigateAdmin]
+  );
+
+  const openBookingModal = useCallback(
+    (providerId: string) => {
+      setBookingModalProviderId(providerId);
+      pushHistoryAct({
+        ...navSnapshotRef.current,
+        modal: 'booking',
+        bookingModalProviderId: providerId,
+        reportTarget: null,
+      });
+    },
+    [pushHistoryAct]
+  );
+
+  const closeBookingModal = useCallback((skipHistoryBack = false) => {
+    if (
+      !skipHistoryBack &&
+      typeof window !== 'undefined' &&
+      (window.history.state as CherryHistoryState | null)?.modal === 'booking' &&
+      historyDepthRef.current > 0
+    ) {
+      window.history.back();
+      return;
+    }
     setBookingModalProviderId(null);
   }, []);
 
-  const openReportModal = useCallback((target: ReportTarget) => {
-    setReportTarget(target);
-  }, []);
+  const openReportModal = useCallback(
+    (target: ReportTarget) => {
+      setReportTarget(target);
+      pushHistoryAct({
+        ...navSnapshotRef.current,
+        modal: 'report',
+        reportTarget: target,
+        bookingModalProviderId: null,
+      });
+    },
+    [pushHistoryAct]
+  );
 
   const closeReportModal = useCallback(() => {
+    if (
+      typeof window !== 'undefined' &&
+      (window.history.state as CherryHistoryState | null)?.modal === 'report' &&
+      historyDepthRef.current > 0
+    ) {
+      window.history.back();
+      return;
+    }
     setReportTarget(null);
   }, []);
+
+  const setEmergencyModalOpen = useCallback(
+    (open: boolean) => {
+      if (open) {
+        setEmergencyModalOpenState(true);
+        pushHistoryAct({
+          ...navSnapshotRef.current,
+          modal: 'emergency',
+          bookingModalProviderId: null,
+          reportTarget: null,
+        });
+      } else if (
+        typeof window !== 'undefined' &&
+        (window.history.state as CherryHistoryState | null)?.modal === 'emergency' &&
+        historyDepthRef.current > 0
+      ) {
+        window.history.back();
+      } else {
+        setEmergencyModalOpenState(false);
+      }
+    },
+    [pushHistoryAct]
+  );
 
   // Auth actions
   const signInWithGoogle = useCallback(async () => {
@@ -1263,8 +1650,17 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
       if (!isSystemAdmin) return;
       setAdminViewActive(enabled);
       if (enabled) setAdminRoute('overview');
+      pushHistoryAct({
+        ...navSnapshotRef.current,
+        role: enabled ? 'admin' : userAccount?.role ?? 'client',
+        adminRoute: enabled ? 'overview' : navSnapshotRef.current.adminRoute,
+        mobileChatOpen: false,
+        modal: null,
+        bookingModalProviderId: null,
+        reportTarget: null,
+      });
     },
-    [isSystemAdmin]
+    [isSystemAdmin, pushHistoryAct, userAccount?.role]
   );
 
   const logout = useCallback(async () => {
@@ -1300,6 +1696,17 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
     (providerId: string) => {
       setSelectedProviderId(providerId);
       setClientRoute('provider-detail');
+      setMobileChatOpen(false);
+      pushHistoryAct({
+        ...navSnapshotRef.current,
+        role: isSystemAdmin && adminViewActive ? 'admin' : 'client',
+        clientRoute: 'provider-detail',
+        selectedProviderId: providerId,
+        mobileChatOpen: false,
+        modal: null,
+        bookingModalProviderId: null,
+        reportTarget: null,
+      });
       window.scrollTo({ top: 0, behavior: 'smooth' });
 
       if (firebaseUser?.uid && userAccount) {
@@ -1318,7 +1725,7 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
         }).catch(() => {});
       }
     },
-    [firebaseUser?.uid, userAccount]
+    [firebaseUser?.uid, userAccount, pushHistoryAct, isSystemAdmin, adminViewActive]
   );
 
   const recordSwipe = useCallback(
@@ -1957,8 +2364,7 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
       }
 
       if (existingConv) {
-        setActiveConversationId(existingConv.id);
-        setClientRoute('messages');
+        navigateClient('messages', { conversationId: existingConv.id });
         if (initialPrompt?.trim() && !existingConv.isBlocked) {
           const text = initialPrompt.trim().slice(0, 1200);
           const batch = writeBatch(db);
@@ -2048,8 +2454,7 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
 
       try {
         await batch.commit();
-        setActiveConversationId(convId);
-        setClientRoute('messages');
+        navigateClient('messages', { conversationId: convId });
         return convId;
       } catch (err) {
         pushToast({
@@ -2060,7 +2465,7 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
         handleFirestoreError(err, OperationType.WRITE, `conversations/${convId}`);
       }
     },
-    [firebaseUser?.uid, userAccount, providers, conversations, pushToast]
+    [firebaseUser?.uid, userAccount, providers, conversations, pushToast, navigateClient]
   );
 
   const sendMessage = useCallback(
@@ -2756,6 +3161,7 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
     adminRoute,
     selectedProviderId,
     activeConversationId,
+    mobileChatOpen,
     exploreSearchQuery,
     exploreCategoryFilter,
     bookingModalProviderId,
@@ -2763,6 +3169,8 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
     emergencyModalOpen,
     liveNotificationBanner,
     dismissLiveNotificationBanner,
+    pendingCallAccept,
+    setPendingCallAccept,
     toasts,
     unreadClientMessages,
     unreadProviderMessages,
@@ -2774,6 +3182,9 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
     navigateClient,
     navigateProvider,
     navigateAdmin,
+    openConversation,
+    closeMobileChat,
+    goBack,
     setExploreSearchQuery,
     setExploreCategoryFilter,
     setActiveConversationId,

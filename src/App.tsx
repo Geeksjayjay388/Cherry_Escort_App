@@ -23,6 +23,9 @@ const AdminDashboard = lazy(() => import('./pages/admin/AdminDashboard').then((m
 const BookingWizardModal = lazy(() => import('./components/BookingWizardModal').then((m) => ({ default: m.BookingWizardModal })));
 const ReportModal = lazy(() => import('./components/SafetyModals').then((m) => ({ default: m.ReportModal })));
 const EmergencyModal = lazy(() => import('./components/SafetyModals').then((m) => ({ default: m.EmergencyModal })));
+const GlobalIncomingCallSheet = lazy(() =>
+  import('./components/GlobalIncomingCallSheet').then((m) => ({ default: m.GlobalIncomingCallSheet }))
+);
 const FloatingCherryInstall = lazy(() => import('./components/FloatingCherryInstall').then((m) => ({ default: m.FloatingCherryInstall })));
 const GetAppPage = lazy(() => import('./pages/shared/GetAppPage').then((m) => ({ default: m.GetAppPage })));
 import { ASSET_IMAGES } from './services/marketplaceData';
@@ -218,6 +221,7 @@ function CherryRouter() {
       <BookingWizardModal />
       <ReportModal />
       <EmergencyModal />
+      <GlobalIncomingCallSheet />
       <FloatingCherryInstall />
       <ToastContainer />
     </>

@@ -12,6 +12,13 @@ import {
   where,
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
+import {
+  playCallConnectedChime,
+  playCallEndedTone,
+  startIncomingRingtone,
+  startOutgoingRingback,
+  stopCallRinging,
+} from '../utils/callSounds';
 
 type CallMode = 'audio' | 'video';
 type CallRole = 'caller' | 'callee';
@@ -31,8 +38,23 @@ interface ChatCallOptions {
 }
 
 const rtcConfig: RTCConfiguration = {
-  iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
+  iceServers: [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' },
+  ],
+  iceCandidatePoolSize: 4,
 };
+
+const MAX_RING_AGE_MS = 65_000;
+
+function isFreshRingingCall(data: Record<string, unknown>): boolean {
+  if (data.status !== 'ringing') return false;
+  const createdAt = data.createdAt as { toMillis?: () => number } | undefined;
+  if (createdAt && typeof createdAt.toMillis === 'function') {
+    return Date.now() - createdAt.toMillis() < MAX_RING_AGE_MS;
+  }
+  return true;
+}
 
 export function useChatCall({
   conversationId,
@@ -45,16 +67,29 @@ export function useChatCall({
   const [callId, setCallId] = useState<string | null>(null);
   const [callMode, setCallMode] = useState<CallMode | null>(null);
   const [callStatus, setCallStatus] = useState<'ringing' | 'connected' | null>(null);
+  const [callDurationSec, setCallDurationSec] = useState(0);
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
   const [remoteStream, setRemoteStream] = useState<MediaStream | null>(null);
+  const [isMuted, setIsMuted] = useState(false);
+  const [isSpeakerOn, setIsSpeakerOn] = useState(true);
+  const [isVideoPaused, setIsVideoPaused] = useState(false);
+  const [facingMode, setFacingMode] = useState<'user' | 'environment'>('user');
+  const [switchingToVideo, setSwitchingToVideo] = useState(false);
+  const [isAcceptingCall, setIsAcceptingCall] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
   const peerRef = useRef<RTCPeerConnection | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
   const callDocUnsubRef = useRef<(() => void) | null>(null);
   const candidatesUnsubRef = useRef<(() => void) | null>(null);
   const ringTimeoutRef = useRef<number | null>(null);
+  const processedReOfferRef = useRef<string | null>(null);
+  const processedReAnswerRef = useRef<string | null>(null);
+  const wasConnectedRef = useRef(false);
+  const activeSessionRef = useRef<{ convId: string; sessionId: string } | null>(null);
 
   const releaseMedia = useCallback(() => {
+    stopCallRinging();
     if (ringTimeoutRef.current !== null) {
       window.clearTimeout(ringTimeoutRef.current);
       ringTimeoutRef.current = null;
@@ -67,9 +102,47 @@ export function useChatCall({
     peerRef.current = null;
     localStreamRef.current?.getTracks().forEach((track) => track.stop());
     localStreamRef.current = null;
+    processedReOfferRef.current = null;
+    processedReAnswerRef.current = null;
+    wasConnectedRef.current = false;
+    activeSessionRef.current = null;
     setLocalStream(null);
     setRemoteStream(null);
+    setIsMuted(false);
+    setIsVideoPaused(false);
+    setIsSpeakerOn(true);
+    setFacingMode('user');
+    setSwitchingToVideo(false);
+    setIsAcceptingCall(false);
+    setCallDurationSec(0);
   }, []);
+
+  // Call duration timer while connected
+  useEffect(() => {
+    if (callStatus !== 'connected') {
+      setCallDurationSec(0);
+      return;
+    }
+    if (!wasConnectedRef.current) {
+      wasConnectedRef.current = true;
+      playCallConnectedChime();
+    }
+    const timer = window.setInterval(() => {
+      setCallDurationSec((s) => s + 1);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [callStatus]);
+
+  // Incoming ringtone sound while incomingCall modal is visible
+  useEffect(() => {
+    if (incomingCall && !callId) {
+      startIncomingRingtone();
+      return () => {
+        stopCallRinging();
+      };
+    }
+    return undefined;
+  }, [incomingCall, callId]);
 
   const listenCandidates = useCallback(
     (convId: string, sessionId: string, peer: RTCPeerConnection, source: string) => {
@@ -80,15 +153,16 @@ export function useChatCall({
           snapshot.docChanges().forEach((change) => {
             if (change.type !== 'added') return;
             const data = change.doc.data();
+            const candidateText = String(data.candidate || '').trim();
+            if (!candidateText) return;
             void peer
               .addIceCandidate({
-                candidate: String(data.candidate || ''),
+                candidate: candidateText,
                 sdpMid: typeof data.sdpMid === 'string' ? data.sdpMid : null,
                 sdpMLineIndex: typeof data.sdpMLineIndex === 'number' ? data.sdpMLineIndex : null,
               })
               .catch((candidateError: unknown) => {
                 console.error('Could not apply remote call candidate.', candidateError);
-                setError('Call connection failed while negotiating your network.');
               });
           });
         },
@@ -107,12 +181,24 @@ export function useChatCall({
       peerRef.current = peer;
       peer.ontrack = (event) => {
         const [stream] = event.streams;
-        if (stream) setRemoteStream(stream);
+        if (stream) {
+          // Clone wrapper reference so React state updates reliably when a video track is added later
+          setRemoteStream(new MediaStream(stream.getTracks()));
+        } else {
+          setRemoteStream((prev) => {
+            const next = prev ? new MediaStream(prev.getTracks()) : new MediaStream();
+            if (!next.getTracks().some((t) => t.id === event.track.id)) {
+              next.addTrack(event.track);
+            }
+            return next;
+          });
+        }
       };
       peer.onicecandidate = (event) => {
-        if (!event.candidate) return;
+        if (!event.candidate || !event.candidate.candidate) return;
         const target = role === 'caller' ? 'callerCandidates' : 'calleeCandidates';
         const candidate = event.candidate.toJSON();
+        if (!candidate.candidate) return;
         void setDoc(doc(collection(db, 'conversations', convId, 'calls', sessionId, target)), {
           candidate: candidate.candidate,
           sdpMid: candidate.sdpMid ?? null,
@@ -120,12 +206,15 @@ export function useChatCall({
           createdAt: serverTimestamp(),
         }).catch((candidateError: unknown) => {
           console.error('Could not send call network candidate.', candidateError);
-          setError('Call connection could not be established. Please try again.');
         });
       };
       peer.onconnectionstatechange = () => {
-        if (peer.connectionState === 'connected') setCallStatus('connected');
+        if (peer.connectionState === 'connected') {
+          stopCallRinging();
+          setCallStatus('connected');
+        }
         if (peer.connectionState === 'failed') {
+          stopCallRinging();
           setError('The call could not connect. This network may require a TURN relay.');
         }
       };
@@ -155,20 +244,35 @@ export function useChatCall({
         async (snapshot) => {
           if (!snapshot.exists()) return;
           const data = snapshot.data();
+
           if (data.status === 'ended' || data.status === 'rejected') {
+            if (wasConnectedRef.current) {
+              playCallEndedTone();
+            } else {
+              stopCallRinging();
+            }
+            activeSessionRef.current = null;
+            wasConnectedRef.current = false;
             releaseMedia();
             setCallId(null);
             setCallMode(null);
             setCallStatus(null);
             return;
           }
+
+          if (data.mode === 'video') {
+            setCallMode((prev) => (prev === 'audio' ? 'video' : prev));
+          }
+
           if (data.status === 'connected') {
+            stopCallRinging();
             setCallStatus('connected');
             if (ringTimeoutRef.current !== null) {
               window.clearTimeout(ringTimeoutRef.current);
               ringTimeoutRef.current = null;
             }
           }
+
           if (role === 'caller' && data.answer && !peer.remoteDescription) {
             try {
               await peer.setRemoteDescription(data.answer as RTCSessionDescriptionInit);
@@ -178,6 +282,51 @@ export function useChatCall({
               setError('Could not connect the call. Please try again.');
             }
           }
+
+          // Handle live Voice -> Video upgrade renegotiation from remote party
+          if (
+            data.reOffer &&
+            typeof data.reOffer.sdp === 'string' &&
+            data.reOffer.by !== uid &&
+            processedReOfferRef.current !== data.reOffer.sdp
+          ) {
+            processedReOfferRef.current = data.reOffer.sdp;
+            try {
+              await peer.setRemoteDescription({
+                type: 'offer',
+                sdp: data.reOffer.sdp,
+              });
+              const reAnswer = await peer.createAnswer();
+              await peer.setLocalDescription(reAnswer);
+              await updateDoc(doc(db, 'conversations', convId, 'calls', sessionId), {
+                reAnswer: {
+                  type: 'answer',
+                  sdp: reAnswer.sdp || '',
+                  by: uid,
+                },
+                updatedAt: serverTimestamp(),
+              });
+            } catch (reError) {
+              console.error('Could not accept video upgrade offer.', reError);
+            }
+          }
+
+          if (
+            data.reAnswer &&
+            typeof data.reAnswer.sdp === 'string' &&
+            data.reAnswer.by !== uid &&
+            processedReAnswerRef.current !== data.reAnswer.sdp
+          ) {
+            processedReAnswerRef.current = data.reAnswer.sdp;
+            try {
+              await peer.setRemoteDescription({
+                type: 'answer',
+                sdp: data.reAnswer.sdp,
+              });
+            } catch (reAnsError) {
+              console.error('Could not apply video upgrade answer.', reAnsError);
+            }
+          }
         },
         (snapshotError) => {
           console.error('Could not listen for call updates.', snapshotError);
@@ -185,7 +334,7 @@ export function useChatCall({
         }
       );
     },
-    [releaseMedia, listenCandidates]
+    [releaseMedia, listenCandidates, uid]
   );
 
   useEffect(() => {
@@ -200,7 +349,7 @@ export function useChatCall({
         limit(5)
       ),
       (snapshot) => {
-        const ringing = snapshot.docs.find((item) => item.data().status === 'ringing');
+        const ringing = snapshot.docs.find((item) => isFreshRingingCall(item.data()));
         if (ringing && ringing.id !== callId) {
           const data = ringing.data();
           setIncomingCall({
@@ -221,8 +370,16 @@ export function useChatCall({
   const startCall = useCallback(
     async (mode: CallMode) => {
       if (!conversationId || !uid || callId) return;
+      if (!remoteUserId) {
+        setError('This chat does not have a connected recipient for calling yet.');
+        return;
+      }
       setError(null);
+      wasConnectedRef.current = false;
+      startOutgoingRingback();
       try {
+        const safeCallerName = displayName.trim().slice(0, 80) || 'Cherry member';
+        const safeCalleeName = remoteUserName.trim().slice(0, 80) || 'Cherry member';
         const sessionRef = doc(collection(db, 'conversations', conversationId, 'calls'));
         const peer = makePeer(conversationId, sessionRef.id, 'caller');
         setCallId(sessionRef.id);
@@ -232,17 +389,20 @@ export function useChatCall({
         const offer = await peer.createOffer();
         await setDoc(sessionRef, {
           callerId: uid,
-          callerName: displayName,
+          callerName: safeCallerName,
           calleeId: remoteUserId,
-          calleeName: remoteUserName,
+          calleeName: safeCalleeName,
           mode,
           offer: { type: offer.type, sdp: offer.sdp },
           status: 'ringing',
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
+        activeSessionRef.current = { convId: conversationId, sessionId: sessionRef.id };
         watchCallSession(conversationId, sessionRef.id, peer, 'caller');
         ringTimeoutRef.current = window.setTimeout(() => {
+          stopCallRinging();
+          activeSessionRef.current = null;
           void updateDoc(sessionRef, { status: 'ended', updatedAt: serverTimestamp() }).catch(
             (timeoutError: unknown) => {
               console.error('Could not expire unanswered call.', timeoutError);
@@ -277,15 +437,16 @@ export function useChatCall({
   );
 
   const acceptCall = useCallback(async () => {
-    if (!conversationId || !uid || !incomingCall) return;
+    if (!conversationId || !uid || !incomingCall || isAcceptingCall) return;
     setError(null);
+    setIsAcceptingCall(true);
+    stopCallRinging();
     const sessionId = incomingCall.id;
+    const requestedMode = incomingCall.mode;
     try {
       const peer = makePeer(conversationId, sessionId, 'callee');
       setCallId(sessionId);
-      setCallMode(incomingCall.mode);
-      setCallStatus('ringing');
-      await addLocalMedia(incomingCall.mode, peer);
+      await addLocalMedia(requestedMode, peer);
       const sessionRef = doc(db, 'conversations', conversationId, 'calls', sessionId);
       const session = await getDoc(sessionRef);
       const data = session.data();
@@ -301,7 +462,9 @@ export function useChatCall({
         status: 'connected',
         updatedAt: serverTimestamp(),
       });
+      activeSessionRef.current = { convId: conversationId, sessionId };
       watchCallSession(conversationId, sessionId, peer, 'callee');
+      setCallMode(requestedMode);
       setCallStatus('connected');
       setIncomingCall(null);
     } catch (callError) {
@@ -310,11 +473,14 @@ export function useChatCall({
       setCallMode(null);
       setCallStatus(null);
       setError(callError instanceof Error ? callError.message : 'Could not answer the call.');
+    } finally {
+      setIsAcceptingCall(false);
     }
   }, [
     conversationId,
     uid,
     incomingCall,
+    isAcceptingCall,
     makePeer,
     addLocalMedia,
     listenCandidates,
@@ -323,7 +489,8 @@ export function useChatCall({
   ]);
 
   const rejectCall = useCallback(async () => {
-    if (!conversationId || !incomingCall) return;
+    if (!conversationId || !incomingCall || isAcceptingCall) return;
+    stopCallRinging();
     try {
       await updateDoc(doc(db, 'conversations', conversationId, 'calls', incomingCall.id), {
         status: 'rejected',
@@ -334,10 +501,13 @@ export function useChatCall({
       console.error('Could not reject incoming call.', callError);
       setError('Could not decline the call. Please try again.');
     }
-  }, [conversationId, incomingCall]);
+  }, [conversationId, incomingCall, isAcceptingCall]);
 
   const endCall = useCallback(async () => {
     if (!conversationId || !callId) return;
+    playCallEndedTone();
+    wasConnectedRef.current = false;
+    activeSessionRef.current = null;
     try {
       await updateDoc(doc(db, 'conversations', conversationId, 'calls', callId), {
         status: 'ended',
@@ -354,8 +524,177 @@ export function useChatCall({
     }
   }, [conversationId, callId, releaseMedia]);
 
+  const toggleMute = useCallback(() => {
+    const stream = localStreamRef.current;
+    if (!stream) return;
+    setIsMuted((prev) => {
+      const next = !prev;
+      stream.getAudioTracks().forEach((track) => {
+        track.enabled = !next;
+      });
+      return next;
+    });
+  }, []);
+
+  const toggleSpeaker = useCallback(() => {
+    setIsSpeakerOn((prev) => !prev);
+  }, []);
+
+  const toggleVideoPause = useCallback(async () => {
+    const stream = localStreamRef.current;
+    const peer = peerRef.current;
+    if (!stream) return;
+
+    const videoTracks = stream.getVideoTracks();
+    if (videoTracks.length > 0) {
+      setIsVideoPaused((prev) => {
+        const next = !prev;
+        videoTracks.forEach((track) => {
+          track.enabled = !next;
+        });
+        return next;
+      });
+      return;
+    }
+
+    // Remote upgraded call to video; receiver hasn't started local camera yet -> start local camera cleanly
+    if (peer && conversationId && callId) {
+      if (peer.signalingState !== 'stable') {
+        setError('Finishing call connection. Please tap again in a second.');
+        return;
+      }
+      try {
+        const camStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode },
+        });
+        const [videoTrack] = camStream.getVideoTracks();
+        if (!videoTrack) return;
+        stream.addTrack(videoTrack);
+        const emptyVideoTransceiver = peer
+          .getTransceivers()
+          .find((t) => t.receiver.track?.kind === 'video' && !t.sender.track);
+        if (emptyVideoTransceiver) {
+          await emptyVideoTransceiver.sender.replaceTrack(videoTrack);
+          emptyVideoTransceiver.direction = 'sendrecv';
+        } else {
+          peer.addTrack(videoTrack, stream);
+        }
+        setLocalStream(new MediaStream(stream.getTracks()));
+        setIsVideoPaused(false);
+        const reOffer = await peer.createOffer();
+        await peer.setLocalDescription(reOffer);
+        await updateDoc(doc(db, 'conversations', conversationId, 'calls', callId), {
+          mode: 'video',
+          reOffer: { type: 'offer', sdp: reOffer.sdp || '', by: uid },
+          reAnswer: null,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (camErr) {
+        setError(camErr instanceof Error ? camErr.message : 'Could not enable camera.');
+      }
+    }
+  }, [callId, conversationId, facingMode, uid]);
+
+  const switchToVideo = useCallback(async () => {
+    const peer = peerRef.current;
+    const stream = localStreamRef.current;
+    if (!peer || !stream || !conversationId || !callId || switchingToVideo) return;
+    if (callStatus !== 'connected') {
+      setError('Wait until the call connects before switching to video.');
+      return;
+    }
+    if (peer.signalingState !== 'stable') {
+      setError('Finishing call connection. Please tap again in a second.');
+      return;
+    }
+    setSwitchingToVideo(true);
+    try {
+      if (stream.getVideoTracks().length === 0) {
+        const camStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode },
+        });
+        const [videoTrack] = camStream.getVideoTracks();
+        if (!videoTrack) throw new Error('No camera track available.');
+        stream.addTrack(videoTrack);
+        const emptyVideoTransceiver = peer
+          .getTransceivers()
+          .find((t) => t.receiver.track?.kind === 'video' && !t.sender.track);
+        if (emptyVideoTransceiver) {
+          await emptyVideoTransceiver.sender.replaceTrack(videoTrack);
+          emptyVideoTransceiver.direction = 'sendrecv';
+        } else {
+          peer.addTrack(videoTrack, stream);
+        }
+        setLocalStream(new MediaStream(stream.getTracks()));
+      } else {
+        stream.getVideoTracks().forEach((t) => {
+          t.enabled = true;
+        });
+      }
+      setIsVideoPaused(false);
+      setCallMode('video');
+      const reOffer = await peer.createOffer();
+      await peer.setLocalDescription(reOffer);
+      await updateDoc(doc(db, 'conversations', conversationId, 'calls', callId), {
+        mode: 'video',
+        reOffer: {
+          type: 'offer',
+          sdp: reOffer.sdp || '',
+          by: uid,
+        },
+        reAnswer: null,
+        updatedAt: serverTimestamp(),
+      });
+    } catch (upgradeErr) {
+      setError(
+        upgradeErr instanceof Error
+          ? upgradeErr.message
+          : 'Could not switch to video call. Check camera permissions.'
+      );
+    } finally {
+      setSwitchingToVideo(false);
+    }
+  }, [callId, callStatus, conversationId, facingMode, switchingToVideo, uid]);
+
+  const flipCamera = useCallback(async () => {
+    const peer = peerRef.current;
+    const stream = localStreamRef.current;
+    if (!peer || !stream || stream.getVideoTracks().length === 0) return;
+    const nextFacing = facingMode === 'user' ? 'environment' : 'user';
+    try {
+      const nextStream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: nextFacing },
+      });
+      const [newTrack] = nextStream.getVideoTracks();
+      if (!newTrack) return;
+      const oldTrack = stream.getVideoTracks()[0];
+      const sender = peer.getSenders().find((s) => s.track?.kind === 'video');
+      if (sender) {
+        await sender.replaceTrack(newTrack);
+      }
+      if (oldTrack) {
+        stream.removeTrack(oldTrack);
+        oldTrack.stop();
+      }
+      stream.addTrack(newTrack);
+      newTrack.enabled = !isVideoPaused;
+      setLocalStream(new MediaStream(stream.getTracks()));
+      setFacingMode(nextFacing);
+    } catch {
+      setError('Could not switch camera on this device.');
+    }
+  }, [facingMode, isVideoPaused]);
+
   useEffect(
     () => () => {
+      const active = activeSessionRef.current;
+      if (active) {
+        activeSessionRef.current = null;
+        void updateDoc(doc(db, 'conversations', active.convId, 'calls', active.sessionId), {
+          status: 'ended',
+          updatedAt: serverTimestamp(),
+        }).catch(() => {});
+      }
       releaseMedia();
     },
     [conversationId, releaseMedia]
@@ -365,12 +704,23 @@ export function useChatCall({
     incomingCall,
     callMode,
     callStatus,
+    callDurationSec,
     localStream,
     remoteStream,
+    isMuted,
+    isSpeakerOn,
+    isVideoPaused,
+    switchingToVideo,
+    isAcceptingCall,
     error,
     startCall,
     acceptCall,
     rejectCall,
     endCall,
+    toggleMute,
+    toggleSpeaker,
+    toggleVideoPause,
+    switchToVideo,
+    flipCamera,
   };
 }

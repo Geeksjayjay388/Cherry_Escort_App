@@ -78,13 +78,13 @@ export function BookingWizardModal() {
       ? dayAvail.slots
       : ['13:00', '17:00', '18:30', '19:30', '20:30'];
 
-  const handleResetAndClose = () => {
+  const handleResetAndClose = (skipHistoryBack = false) => {
     setStep(0);
     setSelectedServiceId('');
     setVenueNotes('');
     setClientNotes('');
     setCreatedBooking(null);
-    closeBookingModal();
+    closeBookingModal(skipHistoryBack);
   };
 
   const handleSubmit = async () => {
@@ -143,7 +143,7 @@ export function BookingWizardModal() {
           </div>
           <button
             type="button"
-            onClick={handleResetAndClose}
+            onClick={() => handleResetAndClose()}
             className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-[#6B5362] hover:bg-[#FCE7EF]/60 hover:text-[#25131F]"
             aria-label="Close booking wizard"
           >
@@ -496,7 +496,7 @@ export function BookingWizardModal() {
                 <button
                   type="button"
                   onClick={() => {
-                    handleResetAndClose();
+                    handleResetAndClose(true);
                     navigateClient('bookings');
                   }}
                   className="flex-1 h-11 px-4 rounded-xl border border-[#EFE0E7] text-sm font-medium text-[#25131F] hover:bg-[#FFF8FB]"
@@ -507,7 +507,7 @@ export function BookingWizardModal() {
                   type="button"
                   onClick={() => {
                     const pid = provider.id;
-                    handleResetAndClose();
+                    handleResetAndClose(true);
                     void startOrOpenConversation(
                       pid,
                       `Hi ${provider.displayName.split(' ')[0]}, I just sent booking request ${createdBooking.referenceCode}.`
