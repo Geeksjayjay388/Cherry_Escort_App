@@ -136,7 +136,7 @@ export function AppShell({ children }: AppShellProps) {
       : 'Executive console';
 
   return (
-    <div className="min-h-screen bg-[#FFF8FB] text-[#25131F] flex">
+    <div data-cherry-app="" className="min-h-screen bg-[#FFF8FB] text-[#25131F] flex">
       {/* Desktop Sidebar ONLY (hidden on mobile & small tablet) */}
       <aside
         className={`hidden lg:flex lg:flex-col lg:w-64 lg:fixed lg:inset-y-0 lg:left-0 z-30 border-r ${
@@ -427,7 +427,7 @@ export function AppShell({ children }: AppShellProps) {
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0 lg:pl-64">
         {/* Compact Top Bar (<=52px mobile, 64px desktop) */}
-        <header className="sticky top-0 z-30 h-[52px] lg:h-16 bg-white/92 backdrop-blur-md border-b border-[#EFE0E7] px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
+        <header data-cherry-header="" className="sticky top-0 z-30 h-[52px] lg:h-16 bg-white/92 backdrop-blur-md border-b border-[#EFE0E7] px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
           {/* Left: Logo on mobile, contextual heading on desktop */}
           <div className="flex items-center gap-3 min-w-0">
             <button
@@ -533,6 +533,7 @@ export function AppShell({ children }: AppShellProps) {
 
       {/* Fixed Bottom Navigation Bar — Mobile & Tablet ONLY (< lg) */}
       <nav
+        data-cherry-tab-bar=""
         className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#EFE0E7] pb-safe"
         aria-label="Mobile navigation"
       >

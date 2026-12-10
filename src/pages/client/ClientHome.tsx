@@ -118,9 +118,9 @@ export function ClientHome() {
   })();
 
   return (
-    <div className="space-y-7 sm:space-y-9">
+    <div className="space-y-10 sm:space-y-12">
       {/* Hero Banner & Search Bar */}
-      <section className="relative rounded-[28px] overflow-hidden bg-[#25131F] text-white border border-[#EFE0E7] shadow-sm">
+      <section data-cherry-home-hero="" className="relative rounded-[28px] overflow-hidden bg-[#25131F] text-white border border-[#EFE0E7] shadow-sm">
         <div className="absolute inset-0">
           <SafeImage
             src={ASSET_IMAGES.heroSunset}
@@ -236,7 +236,7 @@ export function ClientHome() {
       )}
 
       {/* Browse all providers in a scrollable, responsive directory */}
-      <section className="space-y-4">
+      <section className="space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
           <div>
             <p className="text-xs font-semibold text-[#D91F55]">Curated for you</p>
@@ -255,7 +255,7 @@ export function ClientHome() {
         </div>
 
         {nearbySorted.length > 0 ? (
-          <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5 sm:gap-5">
+          <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-5">
             {nearbySorted.map((provider) => (
               <ProviderCard
                 key={provider.id}
@@ -277,7 +277,7 @@ export function ClientHome() {
 
       {/* Closest to you */}
       {nearbySorted.length > 0 && (
-        <section className="space-y-4">
+        <section className="space-y-5">
           <div className="flex items-end justify-between gap-4">
             <div>
               <p className="text-xs font-medium text-[#D91F55]">Sorted by distance</p>
@@ -346,7 +346,7 @@ export function ClientHome() {
       )}
 
       {/* Popular categories */}
-      <section className="space-y-3">
+      <section className="space-y-4">
         <div className="flex items-center justify-between">
           <h2 className="font-display text-xl sm:text-2xl font-semibold text-[#25131F]">
             Popular occasions
@@ -374,7 +374,7 @@ export function ClientHome() {
       </section>
 
       {/* Featured Companions */}
-      <section className="space-y-4">
+      <section className="space-y-5">
         <div className="flex items-end justify-between gap-4">
           <div>
             <p className="text-xs font-medium text-[#D91F55]">Curated selection</p>
@@ -393,7 +393,7 @@ export function ClientHome() {
         </div>
 
         {featuredProviders.length > 0 ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-6">
             {featuredProviders.map((provider) => (
               <ProviderCard
                 key={provider.id}
@@ -423,7 +423,7 @@ export function ClientHome() {
       </section>
 
       {/* Available Now & Recently Viewed Split */}
-      <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+      <section className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
         <div className="lg:col-span-7 space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="font-display text-2xl font-semibold text-[#25131F]">
@@ -493,7 +493,7 @@ export function ClientHome() {
               Profiles you open while exploring Nairobi will appear here for quick access.
             </div>
           ) : (
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-2 gap-4">
               {recentlyViewed.map((p) => (
                 <button
                   key={p.id}
@@ -524,7 +524,7 @@ export function ClientHome() {
       </section>
 
       {/* Interactive Nairobi Map Preview */}
-      <section className="space-y-4">
+      <section className="space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
           <div>
             <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[#25131F]">

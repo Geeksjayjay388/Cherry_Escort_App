@@ -25,8 +25,8 @@ export default defineConfig(() => {
           short_name: 'cherry',
           description:
             'Discreet 18+ companionship marketplace across Kenya with verified profiles, nearby swipe matching, and private chat.',
-          theme_color: '#F42E85',
-          background_color: '#25131F',
+          theme_color: '#C13F69',
+          background_color: '#191316',
           display: 'standalone',
           start_url: '/',
           scope: '/',

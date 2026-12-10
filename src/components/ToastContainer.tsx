@@ -58,32 +58,32 @@ export function ToastContainer() {
 
   return (
     <div
-      className="fixed top-4 right-4 left-4 sm:left-auto sm:w-96 z-50 flex flex-col gap-2 pointer-events-none"
+      className="fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] lg:bottom-4 right-3 left-3 sm:left-auto sm:right-4 sm:w-[min(22rem,calc(100vw-2rem))] z-50 flex max-h-[42dvh] flex-col gap-1.5 overflow-y-auto pointer-events-none"
       aria-live="polite"
     >
       {liveNotificationBanner && (
-        <div className="pointer-events-auto flex items-start gap-3 bg-[#25131F] text-white border border-[#F42E85]/50 rounded-2xl px-4 py-3.5 shadow-xl">
-          <div className="w-8 h-8 rounded-full bg-[#F42E85] text-white flex items-center justify-center shrink-0 mt-0.5">
-            <BellRing className="w-4 h-4" />
+        <div className="pointer-events-auto flex items-center gap-2.5 bg-[#25131F] text-white border border-[#F42E85]/35 rounded-xl px-3 py-2.5 shadow-lg shadow-[#25131F]/10">
+          <div className="w-7 h-7 rounded-full bg-[#F42E85] text-white flex items-center justify-center shrink-0">
+            <BellRing className="w-3.5 h-3.5" />
           </div>
           <button
             type="button"
             onClick={handleOpenLiveBanner}
             className="min-w-0 flex-1 text-left"
           >
-            <p className="text-[11px] font-semibold text-[#FF8DB7]">Live alert · Tap to view</p>
-            <p className="text-sm font-semibold leading-snug">{liveNotificationBanner.title}</p>
-            <p className="text-xs text-white/80 mt-0.5 line-clamp-2">
+            <p className="text-[10px] font-semibold text-[#FF8DB7]">Live alert · Tap to view</p>
+            <p className="text-xs font-semibold leading-snug line-clamp-1">{liveNotificationBanner.title}</p>
+            <p className="text-[11px] text-white/80 mt-0.5 line-clamp-1">
               {liveNotificationBanner.body}
             </p>
           </button>
           <button
             type="button"
             onClick={dismissLiveNotificationBanner}
-            className="text-white/60 hover:text-white p-1 -mr-1 rounded-md transition-colors"
+            className="min-w-8 min-h-8 flex items-center justify-center text-white/60 hover:text-white rounded-full transition-colors shrink-0"
             aria-label="Dismiss alert"
           >
-            <X className="w-4 h-4" />
+            <X className="w-3.5 h-3.5" />
           </button>
         </div>
       )}
@@ -109,22 +109,22 @@ export function ToastContainer() {
         return (
           <div
             key={toast.id}
-            className="pointer-events-auto flex items-start gap-3 bg-white border border-[#EFE0E7] rounded-xl px-4 py-3 shadow-lg shadow-[#25131F]/10"
+            className="pointer-events-auto flex items-center gap-2.5 bg-white border border-[#EFE0E7] rounded-xl px-3 py-2 shadow-md shadow-[#25131F]/8"
           >
-            <Icon className={`w-4.5 h-4.5 mt-0.5 shrink-0 ${iconColor}`} />
+            <Icon className={`w-4 h-4 shrink-0 ${iconColor}`} />
             <div className="min-w-0 flex-1">
-              <p className="text-sm font-semibold text-[#25131F] leading-snug">{toast.title}</p>
+              <p className="text-xs font-semibold text-[#25131F] leading-snug line-clamp-1">{toast.title}</p>
               {toast.description && (
-                <p className="text-xs text-[#6B5362] mt-0.5 leading-relaxed">{toast.description}</p>
+                <p className="text-[11px] text-[#6B5362] mt-0.5 leading-snug line-clamp-1">{toast.description}</p>
               )}
             </div>
             <button
               type="button"
               onClick={() => dismissToast(toast.id)}
-              className="text-[#6B5362] hover:text-[#25131F] p-1 -mr-1 rounded-md transition-colors"
+              className="min-w-8 min-h-8 flex items-center justify-center text-[#6B5362] hover:text-[#25131F] rounded-full transition-colors shrink-0"
               aria-label="Dismiss notification"
             >
-              <X className="w-4 h-4" />
+              <X className="w-3.5 h-3.5" />
             </button>
           </div>
         );

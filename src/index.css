@@ -1,14 +1,15 @@
 @import "tailwindcss";
 
 @theme {
-  --color-cherry-pink: #F42E85;
-  --color-cherry-secondary: #FF8DB7;
-  --color-cherry-blush: #FCE7EF;
-  --color-cherry-red: #D91F55;
-  --color-cherry-plum: #25131F;
-  --color-cherry-canvas: #FFF8FB;
-  --color-cherry-border: #EFE0E7;
-  --color-cherry-muted: #6B5362;
+  --color-cherry-pink: #C13F69;
+  --color-cherry-secondary: #E6A4B8;
+  --color-cherry-blush: #F7E9ED;
+  --color-cherry-red: #9F3154;
+  --color-cherry-plum: #351923;
+  --color-cherry-canvas: #FFF9FA;
+  --color-cherry-border: #EEE6E9;
+  --color-cherry-muted: #8D8187;
+  --color-cherry-dark: #191316;
 
   --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", sans-serif;
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
@@ -18,9 +19,10 @@
 @layer base {
   html {
     font-family: var(--font-sans);
-    background-color: #FFF8FB;
-    color: #25131F;
+    background-color: #FFF9FA;
+    color: #351923;
     scroll-behavior: smooth;
+    overflow-x: clip;
     -webkit-tap-highlight-color: transparent;
   }
 
@@ -39,8 +41,12 @@
   }
 
   :focus-visible {
-    outline: 2px solid #F42E85;
+    outline: 2px solid #C13F69;
     outline-offset: 2px;
+  }
+
+  body {
+    min-width: 320px;
   }
 }
 
@@ -56,6 +62,160 @@
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
+/* Keep the existing utility-based screens visually consistent with the Cherry iOS palette. */
+[class~="bg-[#FFF8FB]"] {
+  background-color: #FFF9FA;
+}
+
+[class~="bg-[#25131F]"] {
+  background-color: #351923;
+}
+
+[class~="text-[#25131F]"] {
+  color: #351923;
+}
+
+[class~="bg-[#F42E85]"] {
+  background-color: #C13F69;
+}
+
+[class~="text-[#F42E85]"] {
+  color: #C13F69;
+}
+
+[class~="border-[#F42E85]"] {
+  border-color: #C13F69;
+}
+
+[class~="bg-[#D91F55]"] {
+  background-color: #9F3154;
+}
+
+[class~="text-[#D91F55]"] {
+  color: #9F3154;
+}
+
+[class~="bg-[#FCE7EF]"] {
+  background-color: #F7E9ED;
+}
+
+[class~="border-[#EFE0E7]"],
+[class~="border-[#F2DFE8]"],
+[class~="border-[#F8CCE0]"] {
+  border-color: #EEE6E9;
+}
+
+[class~="text-[#6B5362]"],
+[class~="text-[#7D6976]"],
+[class~="text-[#8A7280]"] {
+  color: #8D8187;
+}
+
+[class~="text-[#FF8DB7]"] {
+  color: #E6A4B8;
+}
+
+[class~="hover:bg-[#D91F55]"]:hover {
+  background-color: #9F3154;
+}
+
+[class~="hover:bg-[#F42E85]"]:hover {
+  background-color: #C13F69;
+}
+
+[class~="hover:border-[#F42E85]"]:hover {
+  border-color: #C13F69;
+}
+
+[class~="hover:text-[#D91F55]"]:hover {
+  color: #9F3154;
+}
+
+[class~="rounded-2xl"]:not([class~="rounded-tr-xs"]):not([class~="rounded-tl-xs"]),
+[class~="rounded-3xl"]:not([class~="rounded-tr-xs"]):not([class~="rounded-tl-xs"]) {
+  border-radius: 16px;
+}
+
+[data-cherry-app] {
+  background-color: #FFF9FA;
+  color: #351923;
+}
+
+[data-cherry-header] {
+  padding-top: env(safe-area-inset-top, 0px);
+  height: calc(52px + env(safe-area-inset-top, 0px));
+  background-color: rgb(255 249 250 / 94%);
+  border-color: #EEE6E9;
+  -webkit-backdrop-filter: saturate(180%) blur(18px);
+  backdrop-filter: saturate(180%) blur(18px);
+}
+
+[data-cherry-tab-bar] {
+  background-color: rgb(255 249 250 / 94%);
+  border-color: #EEE6E9;
+  -webkit-backdrop-filter: saturate(180%) blur(18px);
+  backdrop-filter: saturate(180%) blur(18px);
+}
+
+[data-cherry-tab-bar] button {
+  transition: color 160ms ease, background-color 160ms ease;
+}
+
+[data-cherry-home-hero] {
+  border-color: rgb(255 255 255 / 14%);
+  border-radius: 18px;
+}
+
+[data-cherry-chat] {
+  height: calc(
+    100dvh - 116px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)
+  );
+  min-height: 0;
+  overscroll-behavior: contain;
+}
+
+[data-cherry-chat-stream] {
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+[data-cherry-chat-composer] {
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 0.75rem);
+  background-color: rgb(255 249 250 / 96%);
+  -webkit-backdrop-filter: saturate(180%) blur(18px);
+  backdrop-filter: saturate(180%) blur(18px);
+}
+
+[data-cherry-chat] textarea {
+  scroll-margin-bottom: 1rem;
+}
+
+@media (min-width: 1024px) {
+  [data-cherry-header] {
+    height: 64px;
+    padding-top: 0;
+  }
+
+  [data-cherry-chat] {
+    height: calc(100dvh - 64px);
+  }
+
+  [data-cherry-chat-composer] {
+    padding-bottom: 0.625rem;
+  }
+}
+
+button:not(:disabled),
+a[href] {
+  transition-property: color, background-color, border-color, box-shadow, transform;
+  transition-duration: 160ms;
+  transition-timing-function: ease-out;
+}
+
+button:not(:disabled):active {
+  transform: scale(0.98);
+}
+
 /* Custom subtle scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
@@ -67,12 +227,12 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #DFC9D4;
+  background: #D8CDD1;
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #C4A2B3;
+  background: #B7A9AE;
 }
 
 .no-scrollbar::-webkit-scrollbar {
