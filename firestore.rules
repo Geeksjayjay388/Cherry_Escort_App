@@ -286,7 +286,7 @@ service cloud.firestore {
             ) ||
             (
               data.messageType == 'video_note' &&
-              data.attachmentContentType in ['video/webm', 'video/mp4'] &&
+              data.attachmentContentType in ['video/webm', 'video/mp4', 'video/quicktime'] &&
               data.attachmentPath is string &&
               data.attachmentPath.matches('^conversations/[a-zA-Z0-9_\\-]+/media/[a-zA-Z0-9_\\-]+/[a-zA-Z0-9_\\-]+$') &&
               data.attachmentPath.matches('^conversations/' + conversationId + '/media/' + data.senderId + '/.*$')
@@ -298,6 +298,26 @@ service cloud.firestore {
         isValidString(data.text, 1, 1200) &&
         data.read is bool &&
         (!('bookingRef' in data) || isValidOptionalString(data.bookingRef, 30)) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidChatMedia(data) {
+      return data.keys().hasAll(['senderId', 'mediaType', 'contentType', 'chunkCount', 'byteSize', 'createdAt']) &&
+        data.keys().hasOnly(['senderId', 'mediaType', 'contentType', 'chunkCount', 'byteSize', 'createdAt']) &&
+        isValidId(data.senderId) &&
+        data.mediaType in ['image', 'video_note'] &&
+        data.contentType in ['image/jpeg', 'image/png', 'image/webp', 'video/webm', 'video/mp4', 'video/quicktime'] &&
+        data.chunkCount is int && data.chunkCount >= 1 && data.chunkCount <= 20 &&
+        data.byteSize is int && data.byteSize >= 1 && data.byteSize <= 10485760 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidChatMediaChunk(data) {
+      return data.keys().hasAll(['senderId', 'index', 'data', 'createdAt']) &&
+        data.keys().hasOnly(['senderId', 'index', 'data', 'createdAt']) &&
+        isValidId(data.senderId) &&
+        data.index is int && data.index >= 0 && data.index < 20 &&
+        data.data is string && data.data.size() >= 1 && data.data.size() <= 750000 &&
         data.createdAt is timestamp;
     }
 
@@ -706,6 +726,64 @@ service cloud.firestore {
           );
 
         allow delete: if isAdmin();
+      }
+
+      match /media/{mediaId} {
+        allow get: if isSignedIn() && isValidId(conversationId) && isValidId(mediaId) && (
+          get(/databases/$(database)/documents/conversations/$(conversationId)).data.clientId == request.auth.uid ||
+          get(/databases/$(database)/documents/conversations/$(conversationId)).data.providerOwnerUid == request.auth.uid ||
+          isAdmin()
+        );
+        allow list: if isSignedIn() && isValidId(conversationId) && (
+          get(/databases/$(database)/documents/conversations/$(conversationId)).data.clientId == request.auth.uid ||
+          get(/databases/$(database)/documents/conversations/$(conversationId)).data.providerOwnerUid == request.auth.uid ||
+          isAdmin()
+        );
+
+        allow create: if isVerifiedUser() &&
+          isValidId(conversationId) &&
+          isValidId(mediaId) &&
+          isValidChatMedia(incoming()) &&
+          incoming().senderId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          get(/databases/$(database)/documents/conversations/$(conversationId)).data.isBlocked == false &&
+          (
+            get(/databases/$(database)/documents/conversations/$(conversationId)).data.clientId == request.auth.uid ||
+            get(/databases/$(database)/documents/conversations/$(conversationId)).data.providerOwnerUid == request.auth.uid
+          );
+
+        allow update: if false;
+        allow delete: if isAdmin();
+
+        match /chunks/{chunkId} {
+          allow get: if isSignedIn() && isValidId(conversationId) && isValidId(mediaId) && isValidId(chunkId) && (
+            get(/databases/$(database)/documents/conversations/$(conversationId)).data.clientId == request.auth.uid ||
+            get(/databases/$(database)/documents/conversations/$(conversationId)).data.providerOwnerUid == request.auth.uid ||
+            isAdmin()
+          );
+          allow list: if isSignedIn() && isValidId(conversationId) && isValidId(mediaId) && (
+            get(/databases/$(database)/documents/conversations/$(conversationId)).data.clientId == request.auth.uid ||
+            get(/databases/$(database)/documents/conversations/$(conversationId)).data.providerOwnerUid == request.auth.uid ||
+            isAdmin()
+          );
+
+          allow create: if isVerifiedUser() &&
+            isValidId(conversationId) &&
+            isValidId(mediaId) &&
+            isValidId(chunkId) &&
+            isValidChatMediaChunk(incoming()) &&
+            incoming().senderId == request.auth.uid &&
+            incoming().createdAt == request.time &&
+            get(/databases/$(database)/documents/conversations/$(conversationId)/media/$(mediaId)).data.senderId == request.auth.uid &&
+            get(/databases/$(database)/documents/conversations/$(conversationId)).data.isBlocked == false &&
+            (
+              get(/databases/$(database)/documents/conversations/$(conversationId)).data.clientId == request.auth.uid ||
+              get(/databases/$(database)/documents/conversations/$(conversationId)).data.providerOwnerUid == request.auth.uid
+            );
+
+          allow update: if false;
+          allow delete: if isAdmin();
+        }
       }
 
       match /calls/{callId} {

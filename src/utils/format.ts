@@ -207,33 +207,57 @@ export function getUpcomingDates(daysCount = 14): Array<{
 export async function compressImageToDataUrl(
   file: File,
   maxWidth = 640,
-  quality = 0.72
+  quality = 0.76,
+  maxLength = 175000
 ): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onerror = () => reject(new Error('Could not read file'));
+    reader.onerror = () => reject(new Error('Could not read image file'));
     reader.onload = () => {
       const img = new Image();
       img.onerror = () => {
-        if (typeof reader.result === 'string') resolve(reader.result);
-        else reject(new Error('Invalid image'));
+        if (typeof reader.result === 'string' && reader.result.length <= maxLength) {
+          resolve(reader.result);
+        } else {
+          reject(new Error('Unsupported image format. Please choose a JPEG, PNG, or WebP photo.'));
+        }
       };
       img.onload = () => {
-        const scale = Math.min(1, maxWidth / img.width);
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.round(img.width * scale);
-        canvas.height = Math.round(img.height * scale);
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          resolve(reader.result as string);
-          return;
+        const longestSide = Math.max(img.width, img.height, 1);
+        let targetScale = Math.min(1, maxWidth / longestSide);
+        let bestDataUrl = '';
+
+        for (let pass = 0; pass < 4; pass++) {
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(64, Math.round(img.width * targetScale));
+          canvas.height = Math.max(64, Math.round(img.height * targetScale));
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            if (typeof reader.result === 'string' && reader.result.length <= maxLength) {
+              resolve(reader.result);
+              return;
+            }
+            reject(new Error('Image processing unavailable in this browser'));
+            return;
+          }
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+          const qualities = [quality, 0.62, 0.5, 0.38, 0.3];
+          for (const q of qualities) {
+            bestDataUrl = canvas.toDataURL('image/jpeg', q);
+            if (bestDataUrl.length <= maxLength) {
+              resolve(bestDataUrl);
+              return;
+            }
+          }
+          targetScale *= 0.72;
         }
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        let dataUrl = canvas.toDataURL('image/jpeg', quality);
-        if (dataUrl.length > 180000) {
-          dataUrl = canvas.toDataURL('image/jpeg', 0.55);
+
+        if (bestDataUrl.length <= maxLength) {
+          resolve(bestDataUrl);
+        } else {
+          reject(new Error('Image is too large even after compression. Please pick a smaller photo.'));
         }
-        resolve(dataUrl);
       };
       img.src = reader.result as string;
     };

@@ -48,12 +48,12 @@ import {
 } from '../types';
 import {
   auth,
-  chatMediaEndpoint,
   db,
   googleProvider,
   handleFirestoreError,
   OperationType,
 } from '../lib/firebase';
+import { uploadChatMediaAttachment } from '../lib/chatMedia';
 import {
   getKenyaCityLabel,
   NAIROBI_CENTER,
@@ -2121,127 +2121,60 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
         throw new Error('This conversation is unavailable.');
       }
 
-      const contentType = file.type.split(';', 1)[0].trim().toLowerCase();
-      const allowedTypes =
-        mediaType === 'image'
-          ? ['image/jpeg', 'image/png', 'image/webp']
-          : ['video/webm', 'video/mp4'];
-      const maxBytes = mediaType === 'image' ? 10 * 1024 * 1024 : 25 * 1024 * 1024;
-      if (!allowedTypes.includes(contentType) || file.size === 0 || file.size > maxBytes) {
-        throw new Error(
-          mediaType === 'image'
-            ? 'Choose a JPEG, PNG, or WebP image smaller than 10 MB.'
-            : 'Video notes must be WebM or MP4 and smaller than 25 MB.'
-        );
-      }
-
       const isSenderProvider = conv.providerOwnerUid === uid && activeRole === 'provider';
       const senderRole = isSenderProvider ? 'provider' : 'client';
       const recipientId = isSenderProvider ? conv.clientId : conv.providerOwnerUid;
       const recipientRole = isSenderProvider ? 'client' : 'provider';
       const messageId = generateId('msg');
-      const label = mediaType === 'image' ? 'Photo' : 'Video note';
-      const idToken = await user.getIdToken();
-      let attachmentPath: string | null = null;
+      const mediaId = generateId('med');
+      const label = mediaType === 'image' ? 'Photo' : 'Video';
 
+      const { attachmentPath, contentType: uploadedContentType } =
+        await uploadChatMediaAttachment({
+          conversationId,
+          senderId: uid,
+          mediaId,
+          file,
+          mediaType,
+        });
+
+      const batch = writeBatch(db);
+      batch.set(doc(db, 'conversations', conversationId, 'messages', messageId), {
+        senderId: uid,
+        senderRole,
+        messageType: mediaType,
+        attachmentPath,
+        attachmentContentType: uploadedContentType,
+        text: label,
+        read: false,
+        createdAt: serverTimestamp(),
+      });
+      batch.update(doc(db, 'conversations', conversationId), {
+        lastMessageText: label,
+        lastMessageSenderId: uid,
+        unreadByClient: isSenderProvider ? conv.unreadByClient + 1 : conv.unreadByClient,
+        unreadByProvider: isSenderProvider ? conv.unreadByProvider : conv.unreadByProvider + 1,
+        updatedAt: serverTimestamp(),
+      });
+      batch.set(doc(db, 'notifications', generateId('ntf')), {
+        senderId: uid,
+        recipientId,
+        recipientRole,
+        type: 'message',
+        title: `New message from ${isSenderProvider ? conv.providerName : conv.clientName}`,
+        body: label,
+        read: false,
+        relatedConversationId: conversationId,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
       try {
-        const uploadResponse = await fetch(
-          `${chatMediaEndpoint}/upload?${new URLSearchParams({ conversationId, mediaType })}`,
-          {
-            method: 'POST',
-            headers: {
-              Authorization: `Bearer ${idToken}`,
-              'Content-Type': contentType,
-            },
-            body: file,
-          }
-        );
-        const uploadResult: unknown = await uploadResponse.json().catch(() => null);
-        if (
-          !uploadResponse.ok ||
-          typeof uploadResult !== 'object' ||
-          uploadResult === null ||
-          !('path' in uploadResult) ||
-          typeof uploadResult.path !== 'string' ||
-          !('contentType' in uploadResult) ||
-          typeof uploadResult.contentType !== 'string'
-        ) {
-          const errorMessage =
-            typeof uploadResult === 'object' &&
-            uploadResult !== null &&
-            'error' in uploadResult &&
-            typeof uploadResult.error === 'string'
-              ? uploadResult.error
-              : uploadResponse.status === 404
-              ? 'The secure chat media service is not deployed or is unavailable. Please contact support.'
-              : `Chat media could not be uploaded (HTTP ${uploadResponse.status}).`;
-          throw new Error(errorMessage);
-        }
-        attachmentPath = uploadResult.path;
-        const uploadedContentType = uploadResult.contentType;
-
-        const batch = writeBatch(db);
-        batch.set(doc(db, 'conversations', conversationId, 'messages', messageId), {
-          senderId: uid,
-          senderRole,
-          messageType: mediaType,
-          attachmentPath,
-          attachmentContentType: uploadedContentType,
-          text: label,
-          read: false,
-          createdAt: serverTimestamp(),
-        });
-        batch.update(doc(db, 'conversations', conversationId), {
-          lastMessageText: label,
-          lastMessageSenderId: uid,
-          unreadByClient: isSenderProvider ? conv.unreadByClient + 1 : conv.unreadByClient,
-          unreadByProvider: isSenderProvider ? conv.unreadByProvider : conv.unreadByProvider + 1,
-          updatedAt: serverTimestamp(),
-        });
-        batch.set(doc(db, 'notifications', generateId('ntf')), {
-          senderId: uid,
-          recipientId,
-          recipientRole,
-          type: 'message',
-          title: `New message from ${isSenderProvider ? conv.providerName : conv.clientName}`,
-          body: label,
-          read: false,
-          relatedConversationId: conversationId,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
         await batch.commit();
-      } catch (error) {
-        if (attachmentPath) {
-          try {
-            const cleanupResponse = await fetch(
-              `${chatMediaEndpoint}/upload?${new URLSearchParams({
-                conversationId,
-                path: attachmentPath,
-              })}`,
-              {
-                method: 'DELETE',
-                headers: { Authorization: `Bearer ${idToken}` },
-              }
-            );
-            if (!cleanupResponse.ok) {
-              console.error('Could not remove chat media after a failed message write.', {
-                status: cleanupResponse.status,
-              });
-            }
-          } catch (cleanupError) {
-            console.error('Could not remove chat media after a failed message write.', cleanupError);
-          }
-        }
-        if (error instanceof TypeError) {
-          throw new Error(
-            'Secure media uploads are unavailable because the chat upload service could not be reached. Please contact support.'
-          );
-        }
-        throw error;
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `conversations/${conversationId}/messages`);
       }
     },
-    [firebaseUser?.uid, conversations, activeRole]
+    [firebaseUser, conversations, activeRole]
   );
 
   // Companion initiates a custom payment request inside chat (held in Cherry escrow upon payment)

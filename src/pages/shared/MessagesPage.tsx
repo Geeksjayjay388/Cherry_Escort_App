@@ -6,6 +6,7 @@ import {
   Check,
   CheckCheck,
   CreditCard,
+  Film,
   Flag,
   ImagePlus,
   Lock,
@@ -86,12 +87,30 @@ export function MessagesPage() {
   const [isDesktop, setIsDesktop] = useState(() =>
     typeof window !== 'undefined' ? window.matchMedia('(min-width: 768px)').matches : true
   );
+  const chatContainerRef = useRef<HTMLDivElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const mediaInputRef = useRef<HTMLInputElement | null>(null);
+  const videoInputRef = useRef<HTMLInputElement | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const recorderStreamRef = useRef<MediaStream | null>(null);
   const recordingTimeoutRef = useRef<number | null>(null);
   const [isRecordingNote, setIsRecordingNote] = useState(false);
+  const [uploadingMediaLabel, setUploadingMediaLabel] = useState<string | null>(null);
+  const [mobileKeyboardHeight, setMobileKeyboardHeight] = useState<number | null>(null);
+  const [pendingMediaPreview, setPendingMediaPreview] = useState<{
+    file: File;
+    mediaType: 'image' | 'video_note';
+    previewUrl: string;
+    source: 'photo' | 'video' | 'note';
+  } | null>(null);
+  const [mediaCaption, setMediaCaption] = useState('');
+
+  useEffect(() => {
+    const url = pendingMediaPreview?.previewUrl;
+    return () => {
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [pendingMediaPreview?.previewUrl]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -99,6 +118,47 @@ export function MessagesPage() {
     const onChange = () => setIsDesktop(mq.matches);
     mq.addEventListener('change', onChange);
     return () => mq.removeEventListener('change', onChange);
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const vv = window.visualViewport;
+    if (!vv) return;
+
+    const updateChatViewport = () => {
+      if (window.innerWidth >= 1024) {
+        setMobileKeyboardHeight(null);
+        return;
+      }
+      const active = document.activeElement;
+      const inChat =
+        Boolean(active) &&
+        (active?.tagName === 'TEXTAREA' || active?.tagName === 'INPUT') &&
+        Boolean(active?.closest('[data-cherry-chat]'));
+      const fullHeight = Math.max(window.innerHeight, window.screen?.height || 0);
+      const keyboardVisible = inChat && (window.innerHeight - vv.height > 110 || fullHeight - vv.height > 140);
+      if (keyboardVisible) {
+        const topOffset = Math.max(0, chatContainerRef.current?.getBoundingClientRect().top ?? 52);
+        setMobileKeyboardHeight(Math.max(260, Math.round(vv.height - topOffset)));
+        window.requestAnimationFrame(() => {
+          messagesEndRef.current?.scrollIntoView({ behavior: 'auto' });
+        });
+      } else {
+        setMobileKeyboardHeight(null);
+      }
+    };
+
+    const onFocusOut = () => window.setTimeout(updateChatViewport, 90);
+    vv.addEventListener('resize', updateChatViewport);
+    vv.addEventListener('scroll', updateChatViewport);
+    window.addEventListener('focusin', updateChatViewport);
+    window.addEventListener('focusout', onFocusOut);
+    return () => {
+      vv.removeEventListener('resize', updateChatViewport);
+      vv.removeEventListener('scroll', updateChatViewport);
+      window.removeEventListener('focusin', updateChatViewport);
+      window.removeEventListener('focusout', onFocusOut);
+    };
   }, []);
 
   // Companion Request Payment modal state
@@ -257,18 +317,80 @@ export function MessagesPage() {
     await sendMessage(currentConv.id, textToSend);
   };
 
-  const handleImageSelected = async (file?: File) => {
+  const stageMediaPreview = (
+    file: File,
+    mediaType: 'image' | 'video_note',
+    source: 'photo' | 'video' | 'note'
+  ) => {
+    if (mediaType === 'image' && !file.type.startsWith('image/')) {
+      pushToast({
+        title: 'Unsupported photo format',
+        description: 'Please choose a JPEG, PNG, or WebP image.',
+        variant: 'warning',
+      });
+      return;
+    }
+    if (mediaType === 'video_note') {
+      if (!file.type.startsWith('video/')) {
+        pushToast({
+          title: 'Unsupported video format',
+          description: 'Please choose an MP4, WebM, or QuickTime video.',
+          variant: 'warning',
+        });
+        return;
+      }
+      if (file.size > 9_500_000) {
+        pushToast({
+          title: 'Video is too large',
+          description: 'Please select or record a video under 9.5 MB.',
+          variant: 'warning',
+        });
+        return;
+      }
+    }
+    const previewUrl = URL.createObjectURL(file);
+    setPendingMediaPreview({ file, mediaType, previewUrl, source });
+  };
+
+  const handleImageSelected = (file?: File) => {
     if (!currentConv || !file) return;
+    stageMediaPreview(file, 'image', 'photo');
+    if (mediaInputRef.current) mediaInputRef.current.value = '';
+  };
+
+  const handleVideoFileSelected = (file?: File) => {
+    if (!currentConv || !file) return;
+    stageMediaPreview(file, 'video_note', 'video');
+    if (videoInputRef.current) videoInputRef.current.value = '';
+  };
+
+  const handleConfirmSendPendingMedia = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!currentConv || !pendingMediaPreview || uploadingMediaLabel) return;
+    const { file, mediaType, source } = pendingMediaPreview;
+    const caption = mediaCaption.trim();
+    setUploadingMediaLabel(
+      mediaType === 'image'
+        ? 'Sending photo...'
+        : source === 'note'
+        ? 'Sending video note...'
+        : 'Sending video...'
+    );
     try {
-      await sendChatMedia(currentConv.id, file, 'image');
+      await sendChatMedia(currentConv.id, file, mediaType);
+      if (caption) {
+        await sendMessage(currentConv.id, caption);
+      }
+      setPendingMediaPreview(null);
+      setMediaCaption('');
     } catch (error) {
       pushToast({
-        title: 'Image could not be sent',
+        title: mediaType === 'image' ? 'Photo could not be sent' : 'Video could not be sent',
         description: error instanceof Error ? error.message : 'Please try again.',
         variant: 'warning',
       });
     } finally {
-      if (mediaInputRef.current) mediaInputRef.current.value = '';
+      setUploadingMediaLabel(null);
     }
   };
 
@@ -279,8 +401,8 @@ export function MessagesPage() {
     }
     if (!currentConv || !navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
       pushToast({
-        title: 'Video notes unavailable',
-        description: 'This browser does not support camera recording.',
+        title: 'Live camera unavailable',
+        description: 'Use the video upload button to send a video from your device.',
         variant: 'warning',
       });
       return;
@@ -288,7 +410,7 @@ export function MessagesPage() {
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'user', width: { ideal: 720 } },
+        video: { facingMode: 'user', width: { ideal: 640 } },
         audio: true,
       });
       recorderStreamRef.current = stream;
@@ -297,7 +419,10 @@ export function MessagesPage() {
       );
       if (!mimeType) throw new Error('This browser does not support a compatible video format.');
 
-      const recorder = new MediaRecorder(stream, { mimeType });
+      const recorder = new MediaRecorder(stream, {
+        mimeType,
+        videoBitsPerSecond: 700_000,
+      });
       recorderRef.current = recorder;
       const chunks: BlobPart[] = [];
       recorder.ondataavailable = (event) => {
@@ -311,7 +436,7 @@ export function MessagesPage() {
         });
       };
       recorder.onstop = () => {
-        const recorded = new File([new Blob(chunks, { type: mimeType })], `video-note-${Date.now()}`, {
+        const recorded = new File([new Blob(chunks, { type: mimeType })], `video-note-${Date.now()}.webm`, {
           type: mimeType.split(';')[0],
         });
         stream.getTracks().forEach((track) => track.stop());
@@ -322,15 +447,7 @@ export function MessagesPage() {
           window.clearTimeout(recordingTimeoutRef.current);
           recordingTimeoutRef.current = null;
         }
-        if (recorded.size > 25 * 1024 * 1024) {
-          pushToast({
-            title: 'Video note is too large',
-            description: 'Keep video notes under 25 MB and try a shorter recording.',
-            variant: 'warning',
-          });
-          return;
-        }
-        void handleImageSelectedForVideo(recorded);
+        stageMediaPreview(recorded, 'video_note', 'note');
       };
       recorder.start();
       setIsRecordingNote(true);
@@ -342,19 +459,6 @@ export function MessagesPage() {
       pushToast({
         title: 'Camera permission needed',
         description: error instanceof Error ? error.message : 'Allow camera and microphone access to record a video note.',
-        variant: 'warning',
-      });
-    }
-  };
-
-  const handleImageSelectedForVideo = async (file: File) => {
-    if (!currentConv) return;
-    try {
-      await sendChatMedia(currentConv.id, file, 'video_note');
-    } catch (error) {
-      pushToast({
-        title: 'Video note could not be sent',
-        description: error instanceof Error ? error.message : 'Please try again.',
         variant: 'warning',
       });
     }
@@ -439,7 +543,12 @@ export function MessagesPage() {
   const quickReplies = isProvider ? QUICK_REPLIES_PROVIDER : QUICK_REPLIES_CLIENT;
 
   return (
-    <div data-cherry-chat="" className="h-[calc(100dvh-116px)] min-h-0 lg:h-[calc(100dvh-64px)]">
+    <div
+      ref={chatContainerRef}
+      data-cherry-chat=""
+      style={mobileKeyboardHeight ? { height: `${mobileKeyboardHeight}px` } : undefined}
+      className="h-[calc(100dvh-116px)] min-h-0 lg:h-[calc(100dvh-64px)]"
+    >
       {conversations.length === 0 ? (
         <div className="bg-white border border-[#EFE0E7] rounded-3xl p-10 sm:p-14 text-center space-y-3.5 max-w-lg mx-auto mt-4">
           <div className="w-14 h-14 rounded-full bg-[#FCE7EF] text-[#D91F55] flex items-center justify-center mx-auto">
@@ -537,7 +646,7 @@ export function MessagesPage() {
                         </p>
                         <span
                           className={`text-[11px] tabular-nums shrink-0 ${
-                            unread > 0 ? 'font-semibold text-[#F42E85]' : 'text-[#8A7280]'
+                            unread > 0 ? 'font-semibold text-red-600' : 'text-[#8A7280]'
                           }`}
                         >
                           {formatRelativeTime(conv.lastMessageAt)}
@@ -568,7 +677,7 @@ export function MessagesPage() {
                           </span>
                         </p>
                         {unread > 0 && (
-                          <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-[#F42E85] text-white text-[10px] font-bold flex items-center justify-center tabular-nums shrink-0">
+                          <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-red-600 text-white text-[10px] font-bold flex items-center justify-center tabular-nums shrink-0">
                             {unread}
                           </span>
                         )}
@@ -642,6 +751,28 @@ export function MessagesPage() {
                   </div>
 
                   <div className="flex items-center gap-1 shrink-0">
+                    {!currentConv.isBlocked && !callMode && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => void startCall('audio')}
+                          className="w-9 h-9 rounded-full bg-[#F7E9ED] hover:bg-[#C13F69] text-[#9F3154] hover:text-white inline-flex items-center justify-center transition-colors"
+                          title="Voice call"
+                          aria-label="Start voice call"
+                        >
+                          <Phone className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void startCall('video')}
+                          className="w-9 h-9 rounded-full bg-[#F7E9ED] hover:bg-[#C13F69] text-[#9F3154] hover:text-white inline-flex items-center justify-center transition-colors"
+                          title="Video call"
+                          aria-label="Start video call"
+                        >
+                          <Video className="w-4 h-4" />
+                        </button>
+                      </>
+                    )}
                     {isProvider && !currentConv.isBlocked ? (
                       <button
                         type="button"
@@ -758,7 +889,7 @@ export function MessagesPage() {
                 )}
 
                 {/* Conversation messages */}
-                <div data-cherry-chat-stream="" className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-8 py-6 space-y-3 bg-[#F7F6F7]">
+                <div data-cherry-chat-stream="" className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-8 py-6 space-y-3">
                   <div className="flex justify-center mb-2">
                     <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/90 border border-[#ECE7E9] text-[10px] sm:text-[11px] text-[#756B70] shadow-[0_1px_4px_rgba(35,23,29,0.04)]">
                       <Lock className="w-3 h-3 text-[#9F3154]" />
@@ -962,18 +1093,20 @@ export function MessagesPage() {
                       return (
                         <div
                           key={msg.id}
-                          className={`flex ${isMine ? 'justify-end' : 'justify-start'}`}
+                          className={`flex px-1.5 ${isMine ? 'justify-end' : 'justify-start'}`}
                         >
                           <div
                             data-cherry-message-bubble={isMine ? 'sent' : 'received'}
-                            className={`relative max-w-[82%] sm:max-w-[70%] px-3.5 py-2 text-[13.5px] leading-snug shadow-xs ${
-                              isMine
-                                ? 'bg-[#8F294E] text-white border border-transparent rounded-2xl rounded-br-sm'
-                                : 'bg-white text-[#351923] border border-[#EEE6E9] rounded-2xl rounded-bl-sm'
+                            className={`relative max-w-[82%] sm:max-w-[70%] px-3.5 py-2.5 text-[13.5px] leading-snug ${
+                              isMine ? 'text-white' : 'text-[#351923]'
                             }`}
                           >
                             {msg.bookingRef && (
-                              <p className="text-[10px] font-mono font-semibold text-[#D91F55] mb-1">
+                              <p
+                                className={`text-[10px] font-mono font-semibold mb-1 ${
+                                  isMine ? 'text-[#FFD1E0]' : 'text-[#9F3154]'
+                                }`}
+                              >
                                 Booking {msg.bookingRef}
                               </p>
                             )}
@@ -981,6 +1114,7 @@ export function MessagesPage() {
                               <ChatAttachment
                                 conversationId={msg.conversationId}
                                 messageId={msg.id}
+                                attachmentPath={msg.attachmentPath}
                                 contentType={msg.attachmentContentType}
                                 isMine={isMine}
                               />
@@ -989,23 +1123,28 @@ export function MessagesPage() {
                               <p className="whitespace-pre-wrap break-words">{msg.text}</p>
                             )}
                             <div className="flex items-center justify-end gap-1.5 mt-1 select-none">
-                              <span data-cherry-message-meta="" className="text-[10px] text-[#7D6976] tabular-nums">
+                              <span
+                                data-cherry-message-meta=""
+                                className={`text-[10px] tabular-nums ${
+                                  isMine ? 'text-white/80' : 'text-[#7D6976]'
+                                }`}
+                              >
                                 {formatMessageClock(msg.timestamp)}
                               </span>
                               {isMine &&
                                 (msg.read ? (
                                   <CheckCheck
-                                    className="w-4 h-4 stroke-[2.4] text-[#0EA5E9] shrink-0"
+                                    className="w-4 h-4 stroke-[2.5] text-[#38BDF8] shrink-0"
                                     aria-label="Read"
                                   />
                                 ) : msg.isPending ? (
                                   <Check
-                                    className="w-4 h-4 stroke-[2.4] text-[#64748B] shrink-0"
+                                    className="w-4 h-4 stroke-[2.4] text-white/70 shrink-0"
                                     aria-label="Sent"
                                   />
                                 ) : (
                                   <CheckCheck
-                                    className="w-4 h-4 stroke-[2.4] text-[#64748B] shrink-0"
+                                    className="w-4 h-4 stroke-[2.4] text-white/70 shrink-0"
                                     aria-label="Delivered"
                                   />
                                 ))}
@@ -1037,7 +1176,13 @@ export function MessagesPage() {
                     )}
                   </div>
                 ) : (
-                  <div data-cherry-chat-composer="" className="px-3 sm:px-6 pt-3 pb-[calc(env(safe-area-inset-bottom)+0.85rem)] lg:pb-4 bg-white/95 backdrop-blur-xl border-t border-[#EEE6E9] space-y-3 shrink-0">
+                  <div data-cherry-chat-composer="" className="px-2.5 sm:px-6 pt-2.5 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] lg:pb-4 bg-white/95 backdrop-blur-xl border-t border-[#EEE6E9] space-y-2.5 shrink-0">
+                    {uploadingMediaLabel && (
+                      <div className="flex items-center gap-2 text-xs font-medium text-[#9F3154] bg-[#F7E9ED] px-3 py-1.5 rounded-full w-fit">
+                        <span className="w-3 h-3 rounded-full border-2 border-[#C13F69]/30 border-t-[#C13F69] animate-spin" />
+                        <span>{uploadingMediaLabel}</span>
+                      </div>
+                    )}
                     <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
                       {quickReplies.map((qr) => (
                         <button
@@ -1051,30 +1196,50 @@ export function MessagesPage() {
                       ))}
                     </div>
 
-                    <form onSubmit={handleSend} className="flex items-center gap-2">
+                    <form onSubmit={handleSend} className="flex items-center gap-1.5 sm:gap-2">
                       <input
                         ref={mediaInputRef}
                         type="file"
-                        accept="image/jpeg,image/png,image/webp"
+                        accept="image/*"
                         className="hidden"
                         onChange={(event) => void handleImageSelected(event.currentTarget.files?.[0])}
-                        aria-label="Choose image to send"
+                        aria-label="Choose photo to send"
+                      />
+                      <input
+                        ref={videoInputRef}
+                        type="file"
+                        accept="video/mp4,video/webm,video/quicktime,video/*"
+                        className="hidden"
+                        onChange={(event) => void handleVideoFileSelected(event.currentTarget.files?.[0])}
+                        aria-label="Choose video to send"
                       />
                       <button
                         type="button"
+                        disabled={Boolean(uploadingMediaLabel)}
                         onClick={() => mediaInputRef.current?.click()}
-                        title="Send an image"
-                        aria-label="Send an image"
-                        className="w-10 h-10 rounded-full bg-white border border-[#EFE0E7] hover:border-[#F42E85] text-[#D91F55] flex items-center justify-center transition-colors shrink-0 shadow-2xs"
+                        title="Send photo"
+                        aria-label="Send photo"
+                        className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white border border-[#EFE0E7] hover:border-[#F42E85] text-[#D91F55] disabled:opacity-50 flex items-center justify-center transition-colors shrink-0 shadow-2xs"
                       >
                         <ImagePlus className="w-4 h-4" />
                       </button>
                       <button
                         type="button"
+                        disabled={Boolean(uploadingMediaLabel)}
+                        onClick={() => videoInputRef.current?.click()}
+                        title="Send video"
+                        aria-label="Send video"
+                        className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white border border-[#EFE0E7] hover:border-[#F42E85] text-[#D91F55] disabled:opacity-50 flex items-center justify-center transition-colors shrink-0 shadow-2xs"
+                      >
+                        <Film className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={Boolean(uploadingMediaLabel)}
                         onClick={() => void handleVideoNote()}
                         title={isRecordingNote ? 'Stop and send video note' : 'Record video note'}
                         aria-label={isRecordingNote ? 'Stop and send video note' : 'Record video note'}
-                        className={`w-10 h-10 rounded-full border flex items-center justify-center transition-colors shrink-0 shadow-2xs ${
+                        className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full border flex items-center justify-center transition-colors shrink-0 shadow-2xs disabled:opacity-50 ${
                           isRecordingNote
                             ? 'bg-rose-600 border-rose-600 text-white animate-pulse'
                             : 'bg-white border-[#EFE0E7] hover:border-[#F42E85] text-[#D91F55]'
@@ -1088,9 +1253,9 @@ export function MessagesPage() {
                           onClick={openRequestPaymentModal}
                           title="Request payment in chat"
                           aria-label="Request payment"
-                          className="w-11 h-11 rounded-full bg-white border border-[#EFE0E7] hover:border-[#F42E85] text-[#D91F55] flex items-center justify-center transition-colors shrink-0 shadow-2xs"
+                          className="w-9 h-9 sm:w-11 sm:h-11 rounded-full bg-white border border-[#EFE0E7] hover:border-[#F42E85] text-[#D91F55] flex items-center justify-center transition-colors shrink-0 shadow-2xs"
                         >
-                          <Wallet className="w-4.5 h-4.5" />
+                          <Wallet className="w-4 h-4 sm:w-4.5 sm:h-4.5" />
                         </button>
                       )}
                       <textarea
@@ -1104,13 +1269,13 @@ export function MessagesPage() {
                           }
                         }}
                         placeholder="Type a message"
-                        className="flex-1 min-h-11 max-h-28 py-3 px-4 rounded-[22px] bg-[#F4F2F3] border border-transparent text-sm leading-5 text-[#271E22] placeholder:text-[#898186] focus:border-[#D8A8B7] focus:bg-white focus:outline-none resize-none overflow-y-auto"
+                        className="flex-1 min-w-0 min-h-10 sm:min-h-11 max-h-28 py-2.5 sm:py-3 px-3.5 sm:px-4 rounded-[22px] bg-[#F4F2F3] border border-transparent text-sm leading-5 text-[#271E22] placeholder:text-[#898186] focus:border-[#D8A8B7] focus:bg-white focus:outline-none resize-none overflow-y-auto"
                         aria-label="Type a message"
                       />
                       <button
                         type="submit"
                         disabled={!draft.trim()}
-                        className="w-11 h-11 rounded-full bg-[#C13F69] hover:bg-[#9F3154] disabled:opacity-45 text-white flex items-center justify-center transition-colors shadow-sm shrink-0"
+                        className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-[#C13F69] hover:bg-[#9F3154] disabled:opacity-45 text-white flex items-center justify-center transition-colors shadow-sm shrink-0"
                         aria-label="Send message"
                       >
                         <Send className="w-4 h-4 -ml-0.5" />
@@ -1478,6 +1643,146 @@ export function MessagesPage() {
                     ? 'Securing in Escrow...'
                     : `Pay & Hold ${formatCurrency(checkoutTarget.amountKes, currency)}`}
                 </button>
+              </div>
+            </div>
+          </form>
+        </div>
+      )}
+      {/* Pre-send Image / Video Preview & Confirm Modal */}
+      {pendingMediaPreview && currentConv && (
+        <div className="fixed inset-0 z-[65] flex items-end sm:items-center justify-center bg-[#180B12]/72 backdrop-blur-md p-2 sm:p-4 pb-[calc(0.5rem+env(safe-area-inset-bottom))]">
+          <form
+            onSubmit={handleConfirmSendPendingMedia}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="media-preview-title"
+            className="cherry-sheet-enter w-full sm:max-w-md max-h-[min(92dvh,740px)] flex flex-col overflow-hidden bg-white rounded-t-[28px] sm:rounded-[28px] border border-[#EDE3E7] shadow-[0_30px_90px_rgba(24,11,18,0.45)]"
+          >
+            <div className="px-5 py-4 border-b border-[#F2EAEF] flex items-center justify-between gap-3 bg-white/95 backdrop-blur-xl">
+              <div className="min-w-0">
+                <h3 id="media-preview-title" className="font-display text-lg font-semibold text-[#351923] truncate">
+                  {pendingMediaPreview.mediaType === 'image'
+                    ? 'Preview photo'
+                    : pendingMediaPreview.source === 'note'
+                    ? 'Preview video note'
+                    : 'Preview video'}
+                </h3>
+                <p className="text-xs text-[#7D6976] truncate tabular-nums">
+                  Sending to {isProvider ? currentConv.clientName : currentConv.providerName} ·{' '}
+                  {Math.max(1, Math.round(pendingMediaPreview.file.size / 1024)) >= 1024
+                    ? `${(pendingMediaPreview.file.size / (1024 * 1024)).toFixed(1)} MB`
+                    : `${Math.max(1, Math.round(pendingMediaPreview.file.size / 1024))} KB`}
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={Boolean(uploadingMediaLabel)}
+                onClick={() => {
+                  setPendingMediaPreview(null);
+                  setMediaCaption('');
+                }}
+                className="w-9 h-9 rounded-full bg-[#FAF4F6] hover:bg-[#F7E9ED] text-[#351923] flex items-center justify-center shrink-0 disabled:opacity-40"
+                aria-label="Cancel media preview"
+              >
+                <X className="w-4.5 h-4.5" />
+              </button>
+            </div>
+
+            <div className="p-4 sm:p-5 overflow-y-auto space-y-4">
+              <div className="relative rounded-[20px] overflow-hidden bg-[#1D0E16] border border-[#EDE3E7] flex items-center justify-center max-h-[46dvh]">
+                {pendingMediaPreview.mediaType === 'image' ? (
+                  <img
+                    src={pendingMediaPreview.previewUrl}
+                    alt="Selected photo preview before sending"
+                    className="w-full max-h-[46dvh] object-contain"
+                  />
+                ) : (
+                  <video
+                    src={pendingMediaPreview.previewUrl}
+                    controls
+                    playsInline
+                    className="w-full max-h-[46dvh] object-contain"
+                  />
+                )}
+              </div>
+
+              <div>
+                <label htmlFor="chat-media-caption" className="sr-only">
+                  Add a caption (optional)
+                </label>
+                <input
+                  id="chat-media-caption"
+                  type="text"
+                  maxLength={500}
+                  value={mediaCaption}
+                  onChange={(e) => setMediaCaption(e.target.value)}
+                  placeholder="Add an optional note with this media..."
+                  className="w-full h-11 px-4 rounded-[14px] bg-[#FAF6F8] border border-[#E8DCE1] text-sm text-[#351923] placeholder:text-[#8D8187] focus:bg-white focus:border-[#C13F69] focus:outline-none"
+                />
+              </div>
+
+              <div className="flex items-center justify-between gap-2 pt-1">
+                {pendingMediaPreview.source !== 'note' ? (
+                  <button
+                    type="button"
+                    disabled={Boolean(uploadingMediaLabel)}
+                    onClick={() => {
+                      if (pendingMediaPreview.mediaType === 'image') {
+                        mediaInputRef.current?.click();
+                      } else {
+                        videoInputRef.current?.click();
+                      }
+                    }}
+                    className="h-11 px-4 rounded-[14px] border border-[#E8DCE1] bg-white hover:border-[#C13F69] text-xs font-semibold text-[#351923] disabled:opacity-50 whitespace-nowrap"
+                  >
+                    Choose another
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={Boolean(uploadingMediaLabel)}
+                    onClick={() => {
+                      setPendingMediaPreview(null);
+                      setMediaCaption('');
+                    }}
+                    className="h-11 px-4 rounded-[14px] border border-[#E8DCE1] bg-white hover:border-[#C13F69] text-xs font-semibold text-[#351923] disabled:opacity-50 whitespace-nowrap"
+                  >
+                    Discard
+                  </button>
+                )}
+
+                <div className="flex items-center gap-2 ml-auto">
+                  <button
+                    type="button"
+                    disabled={Boolean(uploadingMediaLabel)}
+                    onClick={() => {
+                      setPendingMediaPreview(null);
+                      setMediaCaption('');
+                    }}
+                    className="h-11 px-4 rounded-[14px] bg-[#FAF4F6] hover:bg-[#F3EAEE] text-xs font-semibold text-[#6B5362] disabled:opacity-50"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={Boolean(uploadingMediaLabel)}
+                    className="h-11 px-5 rounded-[14px] bg-[#C13F69] hover:bg-[#9F3154] disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-2 shadow-sm"
+                  >
+                    {uploadingMediaLabel ? (
+                      <>
+                        <span className="w-3.5 h-3.5 rounded-full border-2 border-white/35 border-t-white animate-spin" />
+                        <span>{uploadingMediaLabel}</span>
+                      </>
+                    ) : (
+                      <>
+                        <Send className="w-3.5 h-3.5" />
+                        <span>
+                          {pendingMediaPreview.mediaType === 'image' ? 'Send photo' : 'Send video'}
+                        </span>
+                      </>
+                    )}
+                  </button>
+                </div>
               </div>
             </div>
           </form>

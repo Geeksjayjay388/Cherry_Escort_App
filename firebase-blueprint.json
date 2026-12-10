@@ -230,19 +230,53 @@
     },
     "ChatMessage": {
       "title": "ChatMessage",
-      "description": "Individual message or payment request card inside a conversation subcollection.",
+      "description": "Individual message, media reference, or payment request card inside a conversation subcollection.",
       "type": "object",
       "properties": {
         "senderId": { "type": "string", "minLength": 1, "maxLength": 128 },
         "senderRole": { "type": "string", "enum": ["client", "provider", "system"] },
-        "messageType": { "type": "string", "enum": ["text", "payment_request", "system"] },
+        "messageType": { "type": "string", "enum": ["text", "payment_request", "system", "image", "video_note"] },
         "paymentRequestId": { "type": "string", "maxLength": 128 },
+        "attachmentPath": { "type": "string", "maxLength": 420 },
+        "attachmentContentType": {
+          "type": "string",
+          "enum": ["image/jpeg", "image/png", "image/webp", "video/webm", "video/mp4", "video/quicktime"]
+        },
         "text": { "type": "string", "minLength": 1, "maxLength": 1200 },
         "read": { "type": "boolean" },
         "bookingRef": { "type": "string", "maxLength": 30 },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["senderId", "senderRole", "text", "read", "createdAt"]
+    },
+    "ChatMedia": {
+      "title": "ChatMedia",
+      "description": "Participant-scoped metadata for an image or video attachment shared inside a conversation.",
+      "type": "object",
+      "properties": {
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "mediaType": { "type": "string", "enum": ["image", "video_note"] },
+        "contentType": {
+          "type": "string",
+          "enum": ["image/jpeg", "image/png", "image/webp", "video/webm", "video/mp4", "video/quicktime"]
+        },
+        "chunkCount": { "type": "number" },
+        "byteSize": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["senderId", "mediaType", "contentType", "chunkCount", "byteSize", "createdAt"]
+    },
+    "ChatMediaChunk": {
+      "title": "ChatMediaChunk",
+      "description": "Ordered base64 slice of a participant-scoped image or video attachment.",
+      "type": "object",
+      "properties": {
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "index": { "type": "number" },
+        "data": { "type": "string", "minLength": 1, "maxLength": 750000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["senderId", "index", "data", "createdAt"]
     },
     "PaymentRequest": {
       "title": "PaymentRequest",
@@ -380,6 +414,14 @@
     "/conversations/{conversationId}/messages/{messageId}": {
       "schema": { "$ref": "#/entities/ChatMessage" },
       "description": "Messages belonging to a specific conversation."
+    },
+    "/conversations/{conversationId}/media/{mediaId}": {
+      "schema": { "$ref": "#/entities/ChatMedia" },
+      "description": "Participant-scoped metadata for chat photo and video attachments."
+    },
+    "/conversations/{conversationId}/media/{mediaId}/chunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/ChatMediaChunk" },
+      "description": "Ordered binary chunks for chat photo and video attachments."
     },
     "/notifications/{notificationId}": {
       "schema": { "$ref": "#/entities/AppNotification" },

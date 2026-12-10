@@ -137,7 +137,7 @@ export function NotificationsPage() {
                     }`}
                   >
                     <Coins className="w-5 h-5" />
-                    {!n.read && <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-[#C13F69] ring-2 ring-white" />}
+                    {!n.read && <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-red-600 ring-2 ring-white" />}
                   </div>
                   <div className="min-w-0 flex-1">
                     <p

@@ -180,18 +180,18 @@ export function ClientHome() {
 
       {/* Quick access to active bookings (if any) */}
       {activeBookings.length > 0 && (
-        <section className="bg-white border border-[#EEE6E9] rounded-[22px] p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-5 shadow-[0_8px_28px_rgba(53,25,35,0.05)]">
+        <section className="cherry-ios-card bg-white border border-[#EDE3E7] rounded-[24px] p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-5 shadow-[0_10px_30px_-12px_rgba(53,25,35,0.08)]">
           <div className="flex items-center gap-3.5 min-w-0">
-            <div className="w-11 h-11 rounded-xl bg-[#FCE7EF] text-[#D91F55] flex items-center justify-center shrink-0">
+            <div className="w-12 h-12 rounded-[15px] bg-[#F7E9ED] text-[#9F3154] flex items-center justify-center shrink-0">
               <CalendarCheck className="w-5 h-5" />
             </div>
             <div className="min-w-0">
-              <p className="text-sm font-semibold text-[#25131F] truncate">
+              <p className="text-sm sm:text-[15px] font-semibold text-[#351923] truncate">
                 Next engagement: {activeBookings[0].providerName} — {activeBookings[0].serviceTitle}
               </p>
               <p className="text-xs text-[#6B5362] mt-0.5 tabular-nums truncate">
                 {formatDate(activeBookings[0].date)} · {formatTime12h(activeBookings[0].time)} ·{' '}
-                <span className={`font-medium ${BOOKING_STATUS_META[activeBookings[0].status].textClass}`}>
+                <span className={`font-semibold ${BOOKING_STATUS_META[activeBookings[0].status].textClass}`}>
                   {BOOKING_STATUS_META[activeBookings[0].status].label}
                 </span>
                 {activeBookings.length > 1 && ` · +${activeBookings.length - 1} more active`}
@@ -201,7 +201,7 @@ export function ClientHome() {
           <button
             type="button"
             onClick={() => navigateClient('bookings')}
-            className="h-10 px-4 rounded-xl border border-[#EFE0E7] hover:border-[#F42E85] text-xs font-semibold text-[#25131F] inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+            className="h-10 px-4 rounded-[13px] bg-[#FAF4F6] border border-[#E8DCE1] hover:border-[#C13F69] text-xs font-semibold text-[#351923] inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
           >
             Manage bookings
             <ArrowRight className="w-3.5 h-3.5" />
@@ -210,25 +210,30 @@ export function ClientHome() {
       )}
 
       <section className="space-y-5 sm:space-y-6">
-        <div className="flex items-end justify-between gap-4">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
           <div>
-            <p className="text-[11px] uppercase tracking-[0.18em] font-semibold text-[#9F3154]">Real profiles · Updated live</p>
-            <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[#351923] mt-1">
+            <p className="text-[11px] uppercase tracking-[0.2em] font-semibold text-[#9F3154]">
+              Handpicked · Live across Kenya
+            </p>
+            <h2 className="font-display text-[26px] sm:text-4xl font-semibold text-[#351923] mt-1 tracking-[-0.035em]">
               Companions near you
             </h2>
-            <p className="text-sm text-[#81767B] mt-1">Browse profiles serving {selectedLocation}.</p>
+            <p className="text-sm text-[#7D6976] mt-1">
+              Curated profiles around {selectedLocation} with direct chat and escrow-protected bookings.
+            </p>
           </div>
           <button
             type="button"
             onClick={() => navigateClient('explore')}
-            className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#8F294E] hover:text-[#C13F69] whitespace-nowrap"
+            className="self-start sm:self-auto h-10 px-4 rounded-full bg-[#F7E9ED] hover:bg-[#C13F69] text-[#8F294E] hover:text-white inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold whitespace-nowrap transition-colors"
           >
-            See all <ArrowRight className="w-4 h-4" />
+            <span>Explore Nearby</span>
+            <ArrowRight className="w-4 h-4" />
           </button>
         </div>
 
         {nearbyProviders.length > 0 ? (
-          <div className="grid grid-cols-2 xl:grid-cols-3 gap-3 sm:gap-5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4 sm:gap-5">
             {nearbyProviders.map((provider) => (
               <ProviderCard
                 key={provider.id}
@@ -242,13 +247,13 @@ export function ClientHome() {
             ))}
           </div>
         ) : (
-          <div className="rounded-[22px] border border-dashed border-[#DCCBD2] bg-white/70 px-5 py-9 text-center">
-            <p className="font-display text-lg font-semibold text-[#493B41]">No profiles serving this area yet</p>
-            <p className="mt-1 text-sm text-[#81767B]">Try another location or explore all of Kenya.</p>
+          <div className="rounded-[24px] border border-dashed border-[#DCCBD2] bg-white/80 px-5 py-10 text-center">
+            <p className="font-display text-xl font-semibold text-[#351923]">No profiles serving this area yet</p>
+            <p className="mt-1 text-sm text-[#7D6976]">Try another location or explore all of Kenya.</p>
             <button
               type="button"
               onClick={() => navigateClient('explore')}
-              className="mt-4 h-10 rounded-full bg-[#351923] px-5 text-sm font-semibold text-white hover:bg-[#5B2E40]"
+              className="mt-4 h-10 rounded-full bg-[#351923] px-5 text-sm font-semibold text-white hover:bg-[#9F3154] transition-colors"
             >
               Explore profiles
             </button>

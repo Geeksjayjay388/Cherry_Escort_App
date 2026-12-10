@@ -1,8 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
+  BadgeCheck,
   Camera,
   Check,
   ImagePlus,
+  MapPin,
   Plus,
   Star,
   Trash2,
@@ -18,7 +20,13 @@ import {
   getKenyaCityLabel,
 } from '../../services/marketplaceData';
 import { SafeImage } from '../../components/SafeImage';
-import { compressImageToDataUrl, formatCurrency, formatTime12h } from '../../utils/format';
+import {
+  compressImageToDataUrl,
+  formatCurrency,
+  formatTime12h,
+  generateId,
+  getPrimaryPhoto,
+} from '../../utils/format';
 
 type EditorTab = 'photos' | 'details' | 'services' | 'availability' | 'boundaries';
 
@@ -29,6 +37,7 @@ export function ProviderProfileEditor() {
   const {
     activeProvider,
     currency,
+    updateClientProfile,
     updateProviderProfile,
     addProviderPhoto,
     removeProviderPhoto,
@@ -54,6 +63,8 @@ export function ProviderProfileEditor() {
   const [newBoundary, setNewBoundary] = useState('');
 
   const [uploading, setUploading] = useState(false);
+  const [uploadingPrimaryAvatar, setUploadingPrimaryAvatar] = useState(false);
+  const primaryAvatarInputRef = useRef<HTMLInputElement | null>(null);
   const [photoCaption, setPhotoCaption] = useState('');
 
   const [srvTitle, setSrvTitle] = useState('');
@@ -83,6 +94,49 @@ export function ProviderProfileEditor() {
     );
   }
 
+  const handlePrimaryAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      pushToast({
+        title: 'Unsupported photo format',
+        description: 'Please pick a JPEG, PNG, or WebP image.',
+        variant: 'warning',
+      });
+      e.target.value = '';
+      return;
+    }
+
+    setUploadingPrimaryAvatar(true);
+    try {
+      const dataUrl = await compressImageToDataUrl(file, 580, 0.76, 140000);
+      const existingNonPrimary = activeProvider.photos
+        .filter((ph) => !ph.isPrimary)
+        .slice(0, 5)
+        .map((ph) => ({ ...ph, isPrimary: false }));
+      const nextPhotos = [
+        {
+          id: generateId('ph'),
+          url: dataUrl,
+          caption: 'Profile portrait',
+          isPrimary: true,
+        },
+        ...existingNonPrimary,
+      ];
+      await updateProviderProfile({ photos: nextPhotos, isDiscreetPortfolio: false });
+      await updateClientProfile({ avatarUrl: dataUrl });
+    } catch (error) {
+      pushToast({
+        title: 'Profile photo update failed',
+        description: error instanceof Error ? error.message : 'Please select a JPEG, PNG, or WebP photo.',
+        variant: 'error',
+      });
+    } finally {
+      setUploadingPrimaryAvatar(false);
+      e.target.value = '';
+    }
+  };
+
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
@@ -90,7 +144,7 @@ export function ProviderProfileEditor() {
     try {
       for (const file of Array.from(files)) {
         if (!file.type.startsWith('image/')) continue;
-        const dataUrl = await compressImageToDataUrl(file, 640, 0.72);
+        const dataUrl = await compressImageToDataUrl(file, 640, 0.74, 140000);
         await addProviderPhoto({
           url: dataUrl,
           caption: photoCaption.trim() || file.name.replace(/\.[^/.]+$/, ''),
@@ -203,20 +257,96 @@ export function ProviderProfileEditor() {
     setNewBoundary('');
   };
 
+  const primaryPortrait = getPrimaryPhoto(activeProvider);
+
   return (
-    <div data-provider-profile="" className="space-y-8 sm:space-y-9 max-w-6xl">
-      <div>
-        <p className="text-[11px] uppercase tracking-[0.18em] text-[#9F3154] font-semibold mb-1">Your public presence</p>
-        <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-[#351923]">
-          Profile &amp; gallery
-        </h1>
-        <p className="text-sm text-[#7D7177] mt-1.5">
-          Shape how clients discover you. Your updates save as you go.
-        </p>
-      </div>
+    <div data-provider-profile="" className="space-y-7 sm:space-y-8 max-w-6xl">
+      {/* iOS Companion Profile Hero Card */}
+      <section className="relative overflow-hidden rounded-[28px] bg-white border border-[#EDE3E7] shadow-[0_14px_38px_-14px_rgba(53,25,35,0.12)]">
+        <div className="h-24 sm:h-28 bg-gradient-to-r from-[#351923] via-[#6D223D] to-[#9F3154] relative overflow-hidden">
+          <div className="absolute inset-0 bg-[radial-gradient(circle_at_82%_20%,rgba(255,180,206,0.28),transparent_48%)]" />
+        </div>
+
+        <div className="px-5 sm:px-7 pb-6 -mt-11 sm:-mt-12 relative z-10 flex flex-col sm:flex-row sm:items-end justify-between gap-5">
+          <div className="flex flex-col sm:flex-row sm:items-end gap-4">
+            <div className="relative w-24 h-24 shrink-0">
+              <div className="w-24 h-24 rounded-full ring-4 ring-white bg-[#25131F] overflow-hidden shadow-[0_10px_26px_rgba(37,19,31,0.25)]">
+                <SafeImage
+                  src={primaryPortrait}
+                  alt={activeProvider.displayName}
+                  fallbackName={activeProvider.displayName}
+                  isDiscreet={activeProvider.isDiscreetPortfolio}
+                  className="w-full h-full object-cover"
+                />
+                {uploadingPrimaryAvatar && (
+                  <div className="absolute inset-0 rounded-full bg-black/55 backdrop-blur-xs flex items-center justify-center">
+                    <span className="w-6 h-6 rounded-full border-2 border-white/30 border-t-white animate-spin" />
+                  </div>
+                )}
+              </div>
+
+              <button
+                type="button"
+                disabled={uploadingPrimaryAvatar}
+                onClick={() => primaryAvatarInputRef.current?.click()}
+                className="absolute bottom-0 right-0 w-9 h-9 rounded-full bg-[#C13F69] hover:bg-[#9F3154] text-white flex items-center justify-center shadow-lg ring-2 ring-white transition-colors disabled:opacity-50"
+                aria-label="Change profile picture"
+                title="Change profile picture"
+              >
+                <Camera className="w-4 h-4" />
+              </button>
+
+              <input
+                ref={primaryAvatarInputRef}
+                type="file"
+                accept="image/*"
+                onChange={(e) => void handlePrimaryAvatarUpload(e)}
+                className="hidden"
+                aria-label="Upload primary profile photo"
+              />
+            </div>
+
+            <div className="pt-1 sm:pb-1 space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-[-0.03em] text-[#351923] inline-flex items-center gap-1.5">
+                  <span>{activeProvider.displayName}, {activeProvider.age}</span>
+                  {activeProvider.verificationStatus === 'verified' && (
+                    <BadgeCheck className="w-5 h-5 text-[#C13F69]" />
+                  )}
+                </h1>
+              </div>
+
+              <p className="text-xs sm:text-sm text-[#7D6976] flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span className="inline-flex items-center gap-1 text-[#351923] font-medium">
+                  <MapPin className="w-3.5 h-3.5 text-[#C13F69]" />
+                  {activeProvider.neighborhood}, {activeProvider.city}
+                </span>
+                <span aria-hidden="true">·</span>
+                <span>{activeProvider.photos.length} gallery photos</span>
+              </p>
+
+              <div className="pt-1">
+                <button
+                  type="button"
+                  disabled={uploadingPrimaryAvatar}
+                  onClick={() => primaryAvatarInputRef.current?.click()}
+                  className="h-8 px-3.5 rounded-full bg-[#F7E9ED] hover:bg-[#C13F69] text-[#8F294E] hover:text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors disabled:opacity-50"
+                >
+                  <Camera className="w-3.5 h-3.5" />
+                  {uploadingPrimaryAvatar ? 'Updating photo...' : 'Change profile photo'}
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <p className="text-xs text-[#7D6976] sm:text-right max-w-xs">
+            Shape how clients discover you across Kenya. Your updates save automatically.
+          </p>
+        </div>
+      </section>
 
       {/* Section tabs */}
-      <div className="flex items-center gap-1 p-1.5 bg-[#F1EDEF] border border-[#EAE4E7] rounded-2xl overflow-x-auto no-scrollbar w-fit max-w-full">
+      <div className="flex items-center gap-1 p-1.5 bg-[#F3EAEE] border border-[#E8DCE1] rounded-[18px] overflow-x-auto no-scrollbar w-fit max-w-full">
         {[
           { id: 'photos' as const, label: `Photos (${activeProvider.photos.length})` },
           { id: 'details' as const, label: 'Bio & areas' },
@@ -228,10 +358,10 @@ export function ProviderProfileEditor() {
             key={item.id}
             type="button"
             onClick={() => setTab(item.id)}
-            className={`h-10 px-4 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+            className={`h-10 px-4 rounded-[13px] text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
               tab === item.id
-                ? 'bg-white text-[#351923] font-semibold shadow-[0_2px_7px_rgba(35,23,29,0.09)]'
-                : 'text-[#776A70] hover:text-[#351923]'
+                ? 'bg-[#351923] text-white shadow-sm'
+                : 'text-[#6B5362] hover:text-[#351923]'
             }`}
           >
             {item.label}

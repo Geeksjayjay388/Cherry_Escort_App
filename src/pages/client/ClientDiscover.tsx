@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   Flame,
   LayoutGrid,
@@ -138,19 +139,21 @@ export function ClientDiscover() {
 
   return (
     <div className="space-y-4 sm:space-y-5">
-      {/* Page heading & view mode switcher */}
+      {/* Page heading & iOS view mode switcher */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
-          <h1 className="font-display text-2xl sm:text-4xl font-bold text-[#25131F]">
+          <p className="text-[11px] uppercase tracking-[0.2em] font-semibold text-[#9F3154]">
+            {selectedLocation} · Live discovery
+          </p>
+          <h1 className="font-display text-[28px] sm:text-4xl font-semibold text-[#351923] tracking-[-0.035em] mt-0.5">
             Nearby
           </h1>
-          <p className="text-sm text-[#6B5362] mt-1 tabular-nums">
-            Showing {filteredProviders.length} of {listedProviders.length} adult profiles in{' '}
-            {selectedLocation}
+          <p className="text-sm text-[#7D6976] mt-0.5 tabular-nums">
+            Showing {filteredProviders.length} of {listedProviders.length} curated adult profiles
           </p>
         </div>
 
-        <div className="hidden sm:flex items-center gap-1 p-1 bg-white border border-[#EFE0E7] rounded-xl self-start sm:self-auto overflow-x-auto max-w-full">
+        <div className="flex items-center gap-1 p-1 bg-[#F3EAEE] border border-[#E8DCE1] rounded-[16px] self-start sm:self-auto overflow-x-auto max-w-full shadow-2xs">
           {[
             { id: 'swipe' as const, label: 'Swipe', icon: Flame },
             { id: 'grid' as const, label: 'Grid', icon: LayoutGrid },
@@ -164,14 +167,19 @@ export function ClientDiscover() {
                 key={tab.id}
                 type="button"
                 onClick={() => setViewMode(tab.id)}
-                className={`h-9 px-3 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
-                  active
-                    ? 'bg-[#351923] text-white shadow-sm'
-                    : 'text-[#6B5362] hover:text-[#25131F] hover:bg-[#F7E9ED]'
+                className={`relative h-9 px-3.5 rounded-[12px] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                  active ? 'text-white' : 'text-[#6B5362] hover:text-[#351923]'
                 }`}
               >
-                <Icon className="w-3.5 h-3.5" />
-                {tab.label}
+                {active && (
+                  <motion.span
+                    layoutId="discoverViewTab"
+                    transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                    className="absolute inset-0 rounded-[12px] bg-[#351923] shadow-sm"
+                  />
+                )}
+                <Icon className="w-3.5 h-3.5 relative z-10" />
+                <span className="relative z-10">{tab.label}</span>
               </button>
             );
           })}
@@ -179,7 +187,7 @@ export function ClientDiscover() {
       </div>
 
       {/* Search & Primary Filter Toolbar */}
-      <div className="bg-transparent sm:bg-white sm:border sm:border-[#EFE0E7] rounded-2xl sm:p-4 space-y-3 sm:space-y-4">
+      <div className="bg-white/90 backdrop-blur-xl border border-[#EDE3E7] rounded-[22px] p-3.5 sm:p-4 space-y-3 sm:space-y-4 shadow-[0_8px_26px_-14px_rgba(53,25,35,0.1)]">
           <div className="flex flex-col md:flex-row gap-3">
           <div className="flex-1 min-w-0 space-y-2.5">
             <div className="relative">
@@ -292,203 +300,223 @@ export function ClientDiscover() {
         </div>
 
         {/* Expandable fine-grain filters */}
-        {showFilters && (
-          <div className="pt-4 border-t border-[#EFE0E7] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 items-end">
-            <div>
-              <div className="flex items-center justify-between text-xs mb-2">
-                <span className="font-medium text-[#25131F]">Max starting rate</span>
-                <span className="font-semibold text-[#D91F55] tabular-nums">
-                  {formatCurrency(maxPriceKes, currency)}/hr
-                </span>
-              </div>
-              <input
-                type="range"
-                min={8000}
-                max={35000}
-                step={500}
-                value={maxPriceKes}
-                onChange={(e) => setMaxPriceKes(Number(e.target.value))}
-                className="w-full accent-[#F42E85]"
-              />
-            </div>
+        <AnimatePresence initial={false}>
+          {showFilters && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 'auto' }}
+              exit={{ opacity: 0, height: 0 }}
+              transition={{ duration: 0.24, ease: [0.32, 0.72, 0, 1] }}
+              className="overflow-hidden"
+            >
+              <div className="pt-4 border-t border-[#EFE0E7] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 items-end">
+                <div>
+                  <div className="flex items-center justify-between text-xs mb-2">
+                    <span className="font-medium text-[#25131F]">Max starting rate</span>
+                    <span className="font-semibold text-[#D91F55] tabular-nums">
+                      {formatCurrency(maxPriceKes, currency)}/hr
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={8000}
+                    max={35000}
+                    step={500}
+                    value={maxPriceKes}
+                    onChange={(e) => setMaxPriceKes(Number(e.target.value))}
+                    className="w-full accent-[#F42E85]"
+                  />
+                </div>
 
-            <div>
-              <label className="block text-xs font-medium text-[#25131F] mb-2">
-                Minimum rating
-              </label>
-              <div className="flex items-center gap-1.5">
-                {[0, 4.8, 4.9, 4.95].map((r) => (
+                <div>
+                  <label className="block text-xs font-medium text-[#25131F] mb-2">
+                    Minimum rating
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    {[0, 4.8, 4.9, 4.95].map((r) => (
+                      <button
+                        key={r}
+                        type="button"
+                        onClick={() => setMinRating(r)}
+                        className={`flex-1 h-9 rounded-lg border text-xs font-medium tabular-nums transition-colors ${
+                          minRating === r
+                            ? 'border-[#F42E85] bg-[#FCE7EF]/60 text-[#D91F55]'
+                            : 'border-[#EFE0E7] text-[#6B5362] hover:text-[#25131F]'
+                        }`}
+                      >
+                        {r === 0 ? 'Any' : `${r}+`}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex flex-col gap-2.5">
+                  <label className="inline-flex items-center gap-2.5 text-sm text-[#25131F] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={onlyAvailable}
+                      onChange={(e) => setOnlyAvailable(e.target.checked)}
+                      className="h-4 w-4 accent-[#F42E85]"
+                    />
+                    <span>Available online today</span>
+                  </label>
+                  <label className="inline-flex items-center gap-2.5 text-sm text-[#25131F] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={onlyVerified}
+                      onChange={(e) => setOnlyVerified(e.target.checked)}
+                      className="h-4 w-4 accent-[#F42E85]"
+                    />
+                    <span>Verified identity only</span>
+                  </label>
+                </div>
+
+                <div className="flex justify-start lg:justify-end">
                   <button
-                    key={r}
                     type="button"
-                    onClick={() => setMinRating(r)}
-                    className={`flex-1 h-9 rounded-lg border text-xs font-medium tabular-nums transition-colors ${
-                      minRating === r
-                        ? 'border-[#F42E85] bg-[#FCE7EF]/60 text-[#D91F55]'
-                        : 'border-[#EFE0E7] text-[#6B5362] hover:text-[#25131F]'
-                    }`}
+                    onClick={resetFilters}
+                    className="h-10 px-4 rounded-xl border border-[#EFE0E7] text-xs font-semibold text-[#6B5362] hover:text-[#25131F] inline-flex items-center gap-1.5"
                   >
-                    {r === 0 ? 'Any' : `${r}+`}
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    Reset filters
                   </button>
-                ))}
+                </div>
               </div>
-            </div>
-
-            <div className="flex flex-col gap-2.5">
-              <label className="inline-flex items-center gap-2.5 text-sm text-[#25131F] cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={onlyAvailable}
-                  onChange={(e) => setOnlyAvailable(e.target.checked)}
-                  className="h-4 w-4 accent-[#F42E85]"
-                />
-                <span>Available online today</span>
-              </label>
-              <label className="inline-flex items-center gap-2.5 text-sm text-[#25131F] cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={onlyVerified}
-                  onChange={(e) => setOnlyVerified(e.target.checked)}
-                  className="h-4 w-4 accent-[#F42E85]"
-                />
-                <span>Verified identity only</span>
-              </label>
-            </div>
-
-            <div className="flex justify-start lg:justify-end">
-              <button
-                type="button"
-                onClick={resetFilters}
-                className="h-10 px-4 rounded-xl border border-[#EFE0E7] text-xs font-semibold text-[#6B5362] hover:text-[#25131F] inline-flex items-center gap-1.5"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                Reset filters
-              </button>
-            </div>
-          </div>
-        )}
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
 
       {/* Results View */}
-      {filteredProviders.length === 0 ? (
-        <div className="bg-white border border-[#EFE0E7] rounded-2xl p-12 text-center space-y-3">
-          <p className="font-display text-2xl font-semibold text-[#25131F]">
-            {listedProviders.length === 0 ? 'No profiles yet' : 'No matching profiles'}
-          </p>
-          <p className="text-sm text-[#6B5362] max-w-md mx-auto">
-            {listedProviders.length === 0
-              ? 'Real profiles appear here after companions add their own services. Sample profiles are not shown.'
-              : 'Try another city, widening your rate range, or clearing your search query.'}
-          </p>
-          {listedProviders.length > 0 && (
-            <button
-              type="button"
-              onClick={resetFilters}
-              className="mt-2 h-11 px-5 rounded-xl bg-[#F42E85] text-white text-sm font-semibold hover:bg-[#D91F55]"
-            >
-              Clear all filters
-            </button>
-          )}
-        </div>
-      ) : viewMode === 'swipe' ? (
-        <NearbySwipeDeck
-          providers={filteredProviders}
-          onViewProfile={viewProviderProfile}
-          onMessage={(id) => {
-            void startOrOpenConversation(id);
-          }}
-          onBookNow={openBookingModal}
-        />
-      ) : viewMode === 'map' ? (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-          <div className="lg:col-span-8">
-            <NairobiMap
-              providers={filteredProviders}
-              selectedProviderId={mapSelectedId ?? filteredProviders[0]?.id}
-              onSelectProvider={(id) => setMapSelectedId(id || null)}
-              onViewProfile={viewProviderProfile}
-              onBookNow={openBookingModal}
-              heightClass="h-[460px] lg:h-[600px]"
-            />
-          </div>
-          <div className="lg:col-span-4 space-y-3 lg:max-h-[600px] lg:overflow-y-auto pr-1">
-            {filteredProviders.map((p) => {
-              const selected = (mapSelectedId ?? filteredProviders[0]?.id) === p.id;
-              return (
+      <AnimatePresence mode="wait">
+        <motion.div
+          key={filteredProviders.length === 0 ? 'empty' : viewMode}
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -6 }}
+          transition={{ duration: 0.24, ease: [0.32, 0.72, 0, 1] }}
+        >
+          {filteredProviders.length === 0 ? (
+            <div className="bg-white border border-[#EFE0E7] rounded-[24px] p-12 text-center space-y-3">
+              <p className="font-display text-2xl font-semibold text-[#25131F]">
+                {listedProviders.length === 0 ? 'No profiles yet' : 'No matching profiles'}
+              </p>
+              <p className="text-sm text-[#6B5362] max-w-md mx-auto">
+                {listedProviders.length === 0
+                  ? 'Real profiles appear here after companions add their own services. Sample profiles are not shown.'
+                  : 'Try another city, widening your rate range, or clearing your search query.'}
+              </p>
+              {listedProviders.length > 0 && (
                 <button
-                  key={p.id}
                   type="button"
-                  onClick={() => setMapSelectedId(p.id)}
-                  className={`w-full text-left p-4 rounded-2xl border transition-all ${
-                    selected
-                      ? 'bg-[#FFF8FB] border-[#F42E85]'
-                      : 'bg-white border-[#EFE0E7] hover:border-[#FF8DB7]'
-                  }`}
+                  onClick={resetFilters}
+                  className="mt-2 h-11 px-5 rounded-full bg-[#C13F69] text-white text-sm font-semibold hover:bg-[#9F3154]"
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <p className="font-display text-lg font-semibold text-[#25131F]">
-                        {p.displayName}, {p.age}
-                      </p>
-                      <p className="text-xs text-[#6B5362]">
-                        {p.neighborhood} · ~{getProviderDistanceKm(p)} km · {p.rating.toFixed(2)}★
-                      </p>
-                    </div>
-                    <span className="text-sm font-semibold text-[#25131F] tabular-nums">
-                      {formatCurrency(p.startingPriceKes, currency)}/hr
-                    </span>
-                  </div>
-                  <p className="text-xs text-[#6B5362] mt-2 line-clamp-2">{p.shortBio}</p>
-                  <div className="mt-3 flex items-center justify-between text-xs">
-                    <span className={p.isOnline ? 'text-emerald-700 font-medium' : 'text-[#6B5362]'}>
-                      {p.availabilityLabel}
-                    </span>
-                    <span
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        viewProviderProfile(p.id);
-                      }}
-                      className="font-semibold text-[#D91F55] hover:underline"
-                    >
-                      Open profile →
-                    </span>
-                  </div>
+                  Clear all filters
                 </button>
-              );
-            })}
-          </div>
-        </div>
-      ) : viewMode === 'list' ? (
-        <div className="space-y-4">
-          {filteredProviders.map((provider) => (
-            <ProviderCard
-              key={provider.id}
-              provider={provider}
-              layout="list"
-              isSaved={savedIds.includes(provider.id)}
-              onToggleSave={(id) => void toggleSaveProvider(id)}
+              )}
+            </div>
+          ) : viewMode === 'swipe' ? (
+            <NearbySwipeDeck
+              providers={filteredProviders}
               onViewProfile={viewProviderProfile}
-              onMessage={(id) => void startOrOpenConversation(id)}
+              onMessage={(id) => {
+                void startOrOpenConversation(id);
+              }}
               onBookNow={openBookingModal}
             />
-          ))}
-        </div>
-      ) : (
-        <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5 sm:gap-5">
-          {filteredProviders.map((provider) => (
-            <ProviderCard
-              key={provider.id}
-              provider={provider}
-              layout="grid"
-              isSaved={savedIds.includes(provider.id)}
-              onToggleSave={(id) => void toggleSaveProvider(id)}
-              onViewProfile={viewProviderProfile}
-              onMessage={(id) => void startOrOpenConversation(id)}
-              onBookNow={openBookingModal}
-            />
-          ))}
-        </div>
-      )}
+          ) : viewMode === 'map' ? (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+              <div className="lg:col-span-8">
+                <NairobiMap
+                  providers={filteredProviders}
+                  selectedProviderId={mapSelectedId ?? filteredProviders[0]?.id}
+                  onSelectProvider={(id) => setMapSelectedId(id || null)}
+                  onViewProfile={viewProviderProfile}
+                  onBookNow={openBookingModal}
+                  heightClass="h-[460px] lg:h-[600px]"
+                />
+              </div>
+              <div className="lg:col-span-4 space-y-3 lg:max-h-[600px] lg:overflow-y-auto pr-1">
+                {filteredProviders.map((p) => {
+                  const selected = (mapSelectedId ?? filteredProviders[0]?.id) === p.id;
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => setMapSelectedId(p.id)}
+                      className={`w-full text-left p-4 rounded-2xl border transition-all ${
+                        selected
+                          ? 'bg-[#FFF8FB] border-[#F42E85]'
+                          : 'bg-white border-[#EFE0E7] hover:border-[#FF8DB7]'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <p className="font-display text-lg font-semibold text-[#25131F]">
+                            {p.displayName}, {p.age}
+                          </p>
+                          <p className="text-xs text-[#6B5362]">
+                            {p.neighborhood} · ~{getProviderDistanceKm(p)} km · {p.rating.toFixed(2)}★
+                          </p>
+                        </div>
+                        <span className="text-sm font-semibold text-[#25131F] tabular-nums">
+                          {formatCurrency(p.startingPriceKes, currency)}/hr
+                        </span>
+                      </div>
+                      <p className="text-xs text-[#6B5362] mt-2 line-clamp-2">{p.shortBio}</p>
+                      <div className="mt-3 flex items-center justify-between text-xs">
+                        <span className={p.isOnline ? 'text-emerald-700 font-medium' : 'text-[#6B5362]'}>
+                          {p.availabilityLabel}
+                        </span>
+                        <span
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            viewProviderProfile(p.id);
+                          }}
+                          className="font-semibold text-[#D91F55] hover:underline"
+                        >
+                          Open profile →
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ) : viewMode === 'list' ? (
+            <div className="space-y-4">
+              {filteredProviders.map((provider) => (
+                <ProviderCard
+                  key={provider.id}
+                  provider={provider}
+                  layout="list"
+                  isSaved={savedIds.includes(provider.id)}
+                  onToggleSave={(id) => void toggleSaveProvider(id)}
+                  onViewProfile={viewProviderProfile}
+                  onMessage={(id) => void startOrOpenConversation(id)}
+                  onBookNow={openBookingModal}
+                />
+              ))}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-5">
+              {filteredProviders.map((provider) => (
+                <ProviderCard
+                  key={provider.id}
+                  provider={provider}
+                  layout="grid"
+                  isSaved={savedIds.includes(provider.id)}
+                  onToggleSave={(id) => void toggleSaveProvider(id)}
+                  onViewProfile={viewProviderProfile}
+                  onMessage={(id) => void startOrOpenConversation(id)}
+                  onBookNow={openBookingModal}
+                />
+              ))}
+            </div>
+          )}
+        </motion.div>
+      </AnimatePresence>
     </div>
   );
 }

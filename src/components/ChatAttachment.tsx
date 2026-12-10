@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { auth, chatMediaEndpoint } from '../lib/firebase';
+import { X } from 'lucide-react';
+import { loadChatMediaAttachmentUrl } from '../lib/chatMedia';
 
 interface ChatAttachmentProps {
   conversationId: string;
   messageId: string;
+  attachmentPath?: string;
   contentType: string;
   isMine: boolean;
 }
@@ -11,65 +13,55 @@ interface ChatAttachmentProps {
 export function ChatAttachment({
   conversationId,
   messageId,
+  attachmentPath,
   contentType,
   isMine,
 }: ChatAttachmentProps) {
   const [url, setUrl] = useState<string | null>(null);
   const [error, setError] = useState(false);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
 
   useEffect(() => {
     let active = true;
     setUrl(null);
     setError(false);
 
-    void (async () => {
-      try {
-        const user = auth.currentUser;
-        if (!user) throw new Error('Sign in to load this attachment.');
-        const idToken = await user.getIdToken();
-        const query = new URLSearchParams({ conversationId, messageId });
-        const response = await fetch(`${chatMediaEndpoint}/download?${query}`, {
-          headers: { Authorization: `Bearer ${idToken}` },
-        });
-        const result: unknown = await response.json();
-        if (
-          !response.ok ||
-          typeof result !== 'object' ||
-          result === null ||
-          !('url' in result) ||
-          typeof result.url !== 'string'
-        ) {
-          const errorMessage =
-            typeof result === 'object' &&
-            result !== null &&
-            'error' in result &&
-            typeof result.error === 'string'
-              ? result.error
-              : 'Attachment could not be loaded.';
-          throw new Error(errorMessage);
-        }
-        if (active) setUrl(result.url);
-      } catch (loadError) {
+    void loadChatMediaAttachmentUrl({
+      conversationId,
+      messageId,
+      attachmentPath,
+      contentType,
+    })
+      .then((resolvedUrl) => {
+        if (active) setUrl(resolvedUrl);
+      })
+      .catch((loadError) => {
         console.error('Could not load private chat media.', loadError);
         if (active) setError(true);
-      }
-    })();
+      });
 
     return () => {
       active = false;
     };
-  }, [conversationId, messageId]);
+  }, [conversationId, messageId, attachmentPath, contentType]);
 
   if (error) {
     return (
-      <p className={`text-xs ${isMine ? 'text-[#6B5362]' : 'text-[#8A7280]'}`}>
+      <p className={`text-xs ${isMine ? 'text-white/80' : 'text-[#8A7280]'}`}>
         This attachment could not be loaded.
       </p>
     );
   }
 
   if (!url) {
-    return <div className="w-48 h-32 rounded-xl bg-[#F7EEF3] animate-pulse" aria-label="Loading attachment" />;
+    return (
+      <div
+        className={`w-52 h-36 rounded-xl animate-pulse ${
+          isMine ? 'bg-white/15' : 'bg-[#F3E9EE]'
+        }`}
+        aria-label="Loading attachment"
+      />
+    );
   }
 
   return contentType.startsWith('video/') ? (
@@ -78,16 +70,48 @@ export function ChatAttachment({
       controls
       playsInline
       preload="metadata"
-      className="max-w-full max-h-80 rounded-xl"
-      aria-label="Video note"
+      className="w-full max-w-[260px] sm:max-w-[300px] max-h-72 rounded-xl bg-black/90"
+      aria-label="Video attachment"
     />
   ) : (
-    <a href={url} target="_blank" rel="noreferrer" className="block">
-      <img
-        src={url}
-        alt="Image attachment"
-        className="max-w-full max-h-80 rounded-xl object-contain"
-      />
-    </a>
+    <>
+      <button
+        type="button"
+        onClick={() => setLightboxOpen(true)}
+        className="block rounded-xl overflow-hidden focus:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+        aria-label="Open photo preview"
+      >
+        <img
+          src={url}
+          alt="Image attachment"
+          className="w-full max-w-[250px] sm:max-w-[290px] max-h-72 rounded-xl object-cover"
+        />
+      </button>
+
+      {lightboxOpen && (
+        <div
+          className="fixed inset-0 z-[80] bg-black/90 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setLightboxOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Photo preview"
+        >
+          <button
+            type="button"
+            onClick={() => setLightboxOpen(false)}
+            className="absolute top-4 right-4 w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center"
+            aria-label="Close photo preview"
+          >
+            <X className="w-5 h-5" />
+          </button>
+          <img
+            src={url}
+            alt="Full size image attachment"
+            onClick={(e) => e.stopPropagation()}
+            className="max-w-full max-h-[88dvh] rounded-2xl object-contain shadow-2xl"
+          />
+        </div>
+      )}
+    </>
   );
 }

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Bell,
   CalendarCheck,
@@ -120,6 +120,39 @@ export function AppShell({ children }: AppShellProps) {
   const isMessagesRoute =
     (role === 'client' && clientRoute === 'messages') ||
     (role === 'provider' && providerRoute === 'messages');
+
+  const baseInnerHeightRef = useRef<number>(typeof window !== 'undefined' ? window.innerHeight : 0);
+  const [layoutShrankByKeyboard, setLayoutShrankByKeyboard] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    baseInnerHeightRef.current = Math.max(baseInnerHeightRef.current, window.innerHeight);
+
+    const updateKeyboardState = () => {
+      if (window.innerHeight > baseInnerHeightRef.current) {
+        baseInnerHeightRef.current = window.innerHeight;
+      }
+      const active = document.activeElement;
+      const isChatField =
+        Boolean(active) &&
+        (active?.tagName === 'TEXTAREA' || active?.tagName === 'INPUT') &&
+        Boolean(active?.closest('[data-cherry-chat]'));
+      const shrank = baseInnerHeightRef.current - window.innerHeight > 120;
+      setLayoutShrankByKeyboard(isMessagesRoute && isChatField && shrank);
+    };
+
+    const onFocusOut = () => {
+      window.setTimeout(updateKeyboardState, 80);
+    };
+    window.addEventListener('resize', updateKeyboardState);
+    window.addEventListener('focusin', updateKeyboardState);
+    window.addEventListener('focusout', onFocusOut);
+    return () => {
+      window.removeEventListener('resize', updateKeyboardState);
+      window.removeEventListener('focusin', updateKeyboardState);
+      window.removeEventListener('focusout', onFocusOut);
+    };
+  }, [isMessagesRoute]);
   const displayName =
     role === 'provider'
       ? activeProvider?.displayName || userAccount?.displayName || 'Companion'
@@ -139,13 +172,18 @@ export function AppShell({ children }: AppShellProps) {
     <div data-cherry-app="" className="min-h-screen bg-[#FFF8FB] text-[#25131F] flex">
       {/* Desktop Sidebar ONLY (hidden on mobile & small tablet) */}
       <aside
-        className={`hidden lg:flex lg:flex-col lg:w-[264px] lg:fixed lg:inset-y-0 lg:left-0 z-30 border-r shadow-[8px_0_30px_rgba(53,25,35,0.035)] ${
+        data-cherry-sidebar={isAdmin ? 'dark' : 'light'}
+        className={`hidden lg:flex lg:flex-col lg:w-[272px] lg:fixed lg:inset-y-0 lg:left-0 z-30 border-r shadow-[8px_0_30px_rgba(53,25,35,0.045)] ${
           isAdmin
-            ? 'bg-[#25131F] text-white border-white/10'
-            : 'bg-white text-[#25131F] border-[#EFE0E7]'
+            ? 'text-white border-white/10'
+            : 'text-[#25131F] border-[#EBDCE2]'
         }`}
       >
-        <div className="px-5 h-[76px] flex items-center justify-between border-b border-current/8">
+        <div
+          className={`px-6 h-[78px] flex items-center justify-between border-b ${
+            isAdmin ? 'border-white/10' : 'border-[#EBDCE2]/90'
+          }`}
+        >
           <button
             type="button"
             onClick={() => {
@@ -153,21 +191,21 @@ export function AppShell({ children }: AppShellProps) {
               else if (role === 'provider') navigateProvider('dashboard');
               else navigateAdmin('overview');
             }}
-            className="focus:outline-none"
+            className="focus:outline-none transition-transform duration-150 hover:scale-[1.02] active:scale-[0.98]"
           >
             <CherryLogo size="md" variant={isAdmin ? 'light' : 'dark'} />
           </button>
           <span
-            className={`text-[11px] font-medium px-2 py-0.5 rounded-md ${
-              isAdmin ? 'bg-white/10 text-[#FF8DB7]' : 'bg-[#FCE7EF]/80 text-[#D91F55]'
+            className={`text-xs font-semibold tracking-wide ${
+              isAdmin ? 'text-[#E6A4B8]' : 'text-[#8F294E]'
             }`}
           >
-            Nairobi
+            Kenya
           </span>
         </div>
 
         {/* Primary sidebar navigation */}
-        <nav className="flex-1 px-3.5 py-6 space-y-1.5 overflow-y-auto" aria-label="Sidebar navigation">
+        <nav className="flex-1 px-4 py-6 space-y-1.5 overflow-y-auto" aria-label="Sidebar navigation">
           {role === 'client' && (
             <>
               {clientNav.map((item) => {
@@ -179,19 +217,25 @@ export function AppShell({ children }: AppShellProps) {
                   <button
                     key={item.id}
                     type="button"
+                    data-cherry-nav-item=""
                     onClick={() => navigateClient(item.id)}
-                    className={`w-full flex items-center justify-between gap-3 px-3.5 h-11 rounded-[13px] text-[13px] font-medium transition-all ${
+                    className={`group w-full flex items-center justify-between gap-3 px-4 h-12 rounded-[14px] text-[15px] leading-5 whitespace-nowrap ${
                       active
-                        ? 'bg-[#F7E9ED] text-[#8F294E] shadow-[inset_3px_0_0_#C13F69]'
-                        : 'text-[#776A70] hover:bg-[#FAF6F7] hover:text-[#351923]'
+                        ? 'bg-white text-[#8F294E] font-semibold shadow-[0_4px_14px_rgba(143,41,78,0.1)] ring-1 ring-[#EAD6DF]'
+                        : 'text-[#5C4953] font-medium hover:bg-white/80 hover:text-[#351923] hover:shadow-[0_2px_10px_rgba(53,25,35,0.05)]'
                     }`}
                   >
-                    <span className="flex items-center gap-3 min-w-0">
-                      <Icon className={`w-4.5 h-4.5 shrink-0 ${active ? 'text-[#F42E85]' : ''}`} />
+                    <span className="flex items-center gap-3.5 min-w-0">
+                      <Icon
+                        data-cherry-nav-icon=""
+                        className={`w-5 h-5 shrink-0 ${
+                          active ? 'text-[#C13F69]' : 'text-[#7D6671] group-hover:text-[#9F3154]'
+                        }`}
+                      />
                       <span className="truncate">{item.label}</span>
                     </span>
                     {item.badge !== undefined && item.badge > 0 && (
-                      <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-[#F42E85] text-white text-[11px] font-semibold flex items-center justify-center tabular-nums">
+                      <span className="min-w-[22px] h-5.5 px-1.5 rounded-full bg-red-600 text-white text-xs font-semibold flex items-center justify-center tabular-nums shadow-2xs">
                         {item.badge}
                       </span>
                     )}
@@ -200,21 +244,27 @@ export function AppShell({ children }: AppShellProps) {
               })}
               <button
                 type="button"
+                data-cherry-nav-item=""
                 onClick={() => navigateClient('notifications')}
-                className={`w-full flex items-center justify-between gap-3 px-3.5 h-11 rounded-xl text-sm font-medium transition-colors ${
+                className={`group w-full flex items-center justify-between gap-3 px-4 h-12 rounded-[14px] text-[15px] leading-5 whitespace-nowrap ${
                   clientRoute === 'notifications'
-                    ? 'bg-[#FCE7EF] text-[#D91F55]'
-                    : 'text-[#6B5362] hover:bg-[#FFF8FB] hover:text-[#25131F]'
+                    ? 'bg-white text-[#8F294E] font-semibold shadow-[0_4px_14px_rgba(143,41,78,0.1)] ring-1 ring-[#EAD6DF]'
+                    : 'text-[#5C4953] font-medium hover:bg-white/80 hover:text-[#351923] hover:shadow-[0_2px_10px_rgba(53,25,35,0.05)]'
                 }`}
               >
-                <span className="flex items-center gap-3">
+                <span className="flex items-center gap-3.5 min-w-0">
                   <Bell
-                    className={`w-4.5 h-4.5 ${clientRoute === 'notifications' ? 'text-[#F42E85]' : ''}`}
+                    data-cherry-nav-icon=""
+                    className={`w-5 h-5 shrink-0 ${
+                      clientRoute === 'notifications'
+                        ? 'text-[#C13F69]'
+                        : 'text-[#7D6671] group-hover:text-[#9F3154]'
+                    }`}
                   />
-                  <span>Notifications</span>
+                  <span className="truncate">Notifications</span>
                 </span>
                 {unreadClientNotifications > 0 && (
-                  <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-[#F42E85] text-white text-[11px] font-semibold flex items-center justify-center tabular-nums">
+                  <span className="min-w-[22px] h-5.5 px-1.5 rounded-full bg-red-600 text-white text-xs font-semibold flex items-center justify-center tabular-nums shadow-2xs">
                     {unreadClientNotifications}
                   </span>
                 )}
@@ -231,64 +281,82 @@ export function AppShell({ children }: AppShellProps) {
                   <button
                     key={item.id}
                     type="button"
+                    data-cherry-nav-item=""
                     onClick={() => navigateProvider(item.id)}
-                    className={`w-full flex items-center justify-between gap-3 px-3.5 h-11 rounded-[13px] text-[13px] font-medium transition-all ${
+                    className={`group w-full flex items-center justify-between gap-3 px-4 h-12 rounded-[14px] text-[15px] leading-5 whitespace-nowrap ${
                       active
-                        ? 'bg-[#F7E9ED] text-[#8F294E] shadow-[inset_3px_0_0_#C13F69]'
-                        : 'text-[#776A70] hover:bg-[#FAF6F7] hover:text-[#351923]'
+                        ? 'bg-white text-[#8F294E] font-semibold shadow-[0_4px_14px_rgba(143,41,78,0.1)] ring-1 ring-[#EAD6DF]'
+                        : 'text-[#5C4953] font-medium hover:bg-white/80 hover:text-[#351923] hover:shadow-[0_2px_10px_rgba(53,25,35,0.05)]'
                     }`}
                   >
-                    <span className="flex items-center gap-3 min-w-0">
-                      <Icon className={`w-4.5 h-4.5 shrink-0 ${active ? 'text-[#F42E85]' : ''}`} />
+                    <span className="flex items-center gap-3.5 min-w-0">
+                      <Icon
+                        data-cherry-nav-icon=""
+                        className={`w-5 h-5 shrink-0 ${
+                          active ? 'text-[#C13F69]' : 'text-[#7D6671] group-hover:text-[#9F3154]'
+                        }`}
+                      />
                       <span className="truncate">{item.label}</span>
                     </span>
                     {item.badge !== undefined && item.badge > 0 && (
-                      <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-[#F42E85] text-white text-[11px] font-semibold flex items-center justify-center tabular-nums">
+                      <span className="min-w-[22px] h-5.5 px-1.5 rounded-full bg-red-600 text-white text-xs font-semibold flex items-center justify-center tabular-nums shadow-2xs">
                         {item.badge}
                       </span>
                     )}
                   </button>
                 );
               })}
-              <div className="pt-2 mt-2 border-t border-[#EFE0E7] space-y-1">
+              <div className="pt-3 mt-3 border-t border-[#EBDCE2]/90 space-y-1.5">
                 <button
                   type="button"
+                  data-cherry-nav-item=""
                   onClick={() => navigateProvider('messages')}
-                  className={`w-full flex items-center justify-between gap-3 px-3.5 h-11 rounded-xl text-sm font-medium transition-colors ${
+                  className={`group w-full flex items-center justify-between gap-3 px-4 h-12 rounded-[14px] text-[15px] leading-5 whitespace-nowrap ${
                     providerRoute === 'messages'
-                      ? 'bg-[#FCE7EF] text-[#D91F55]'
-                      : 'text-[#6B5362] hover:bg-[#FFF8FB] hover:text-[#25131F]'
+                      ? 'bg-white text-[#8F294E] font-semibold shadow-[0_4px_14px_rgba(143,41,78,0.1)] ring-1 ring-[#EAD6DF]'
+                      : 'text-[#5C4953] font-medium hover:bg-white/80 hover:text-[#351923] hover:shadow-[0_2px_10px_rgba(53,25,35,0.05)]'
                   }`}
                 >
-                  <span className="flex items-center gap-3">
+                  <span className="flex items-center gap-3.5 min-w-0">
                     <MessageCircle
-                      className={`w-4.5 h-4.5 ${providerRoute === 'messages' ? 'text-[#F42E85]' : ''}`}
+                      data-cherry-nav-icon=""
+                      className={`w-5 h-5 shrink-0 ${
+                        providerRoute === 'messages'
+                          ? 'text-[#C13F69]'
+                          : 'text-[#7D6671] group-hover:text-[#9F3154]'
+                      }`}
                     />
-                    <span>Messages</span>
+                    <span className="truncate">Messages</span>
                   </span>
                   {unreadProviderMessages > 0 && (
-                    <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-[#F42E85] text-white text-[11px] font-semibold flex items-center justify-center tabular-nums">
+                    <span className="min-w-[22px] h-5.5 px-1.5 rounded-full bg-red-600 text-white text-xs font-semibold flex items-center justify-center tabular-nums shadow-2xs">
                       {unreadProviderMessages}
                     </span>
                   )}
                 </button>
                 <button
                   type="button"
+                  data-cherry-nav-item=""
                   onClick={() => navigateProvider('notifications')}
-                  className={`w-full flex items-center justify-between gap-3 px-3.5 h-11 rounded-xl text-sm font-medium transition-colors ${
+                  className={`group w-full flex items-center justify-between gap-3 px-4 h-12 rounded-[14px] text-[15px] leading-5 whitespace-nowrap ${
                     providerRoute === 'notifications'
-                      ? 'bg-[#FCE7EF] text-[#D91F55]'
-                      : 'text-[#6B5362] hover:bg-[#FFF8FB] hover:text-[#25131F]'
+                      ? 'bg-white text-[#8F294E] font-semibold shadow-[0_4px_14px_rgba(143,41,78,0.1)] ring-1 ring-[#EAD6DF]'
+                      : 'text-[#5C4953] font-medium hover:bg-white/80 hover:text-[#351923] hover:shadow-[0_2px_10px_rgba(53,25,35,0.05)]'
                   }`}
                 >
-                  <span className="flex items-center gap-3">
+                  <span className="flex items-center gap-3.5 min-w-0">
                     <Bell
-                      className={`w-4.5 h-4.5 ${providerRoute === 'notifications' ? 'text-[#F42E85]' : ''}`}
+                      data-cherry-nav-icon=""
+                      className={`w-5 h-5 shrink-0 ${
+                        providerRoute === 'notifications'
+                          ? 'text-[#C13F69]'
+                          : 'text-[#7D6671] group-hover:text-[#9F3154]'
+                      }`}
                     />
-                    <span>Notifications</span>
+                    <span className="truncate">Notifications</span>
                   </span>
                   {unreadProviderNotifications > 0 && (
-                    <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-[#F42E85] text-white text-[11px] font-semibold flex items-center justify-center tabular-nums">
+                    <span className="min-w-[22px] h-5.5 px-1.5 rounded-full bg-red-600 text-white text-xs font-semibold flex items-center justify-center tabular-nums shadow-2xs">
                       {unreadProviderNotifications}
                     </span>
                   )}
@@ -305,21 +373,22 @@ export function AppShell({ children }: AppShellProps) {
                 <button
                   key={item.id}
                   type="button"
+                  data-cherry-nav-item=""
                   onClick={() => navigateAdmin(item.id)}
-                  className={`w-full flex items-center justify-between gap-3 px-3.5 h-11 rounded-xl text-sm font-medium transition-colors ${
+                  className={`group w-full flex items-center justify-between gap-3 px-4 h-12 rounded-[14px] text-[15px] leading-5 whitespace-nowrap ${
                     active
-                      ? 'bg-[#F42E85] text-white'
-                      : 'text-white/75 hover:bg-white/8 hover:text-white'
+                      ? 'bg-[#C13F69] text-white font-semibold shadow-[0_4px_14px_rgba(193,63,105,0.3)]'
+                      : 'text-white/80 font-medium hover:bg-white/10 hover:text-white'
                   }`}
                 >
-                  <span className="flex items-center gap-3 min-w-0">
-                    <Icon className="w-4.5 h-4.5 shrink-0" />
+                  <span className="flex items-center gap-3.5 min-w-0">
+                    <Icon data-cherry-nav-icon="" className="w-5 h-5 shrink-0" />
                     <span className="truncate">{item.label}</span>
                   </span>
                   {item.badge !== undefined && item.badge > 0 && (
                     <span
-                      className={`min-w-[20px] h-5 px-1.5 rounded-full text-[11px] font-semibold flex items-center justify-center tabular-nums ${
-                        active ? 'bg-white text-[#D91F55]' : 'bg-[#F42E85] text-white'
+                      className={`min-w-[22px] h-5.5 px-1.5 rounded-full text-xs font-semibold flex items-center justify-center tabular-nums ${
+                        active ? 'bg-white text-red-600' : 'bg-red-600 text-white'
                       }`}
                     >
                       {item.badge}
@@ -332,21 +401,21 @@ export function AppShell({ children }: AppShellProps) {
 
         {/* Bottom currency, safety & account section */}
         <div
-          className={`p-3 border-t space-y-2 ${
-            isAdmin ? 'border-white/10' : 'border-[#EFE0E7]'
+          className={`p-4 border-t space-y-2.5 ${
+            isAdmin ? 'border-white/10' : 'border-[#EBDCE2]/90'
           }`}
         >
           <button
             type="button"
             onClick={toggleCurrency}
-            className={`w-full flex items-center justify-between gap-2 px-3.5 h-10 rounded-xl text-xs font-medium border transition-colors ${
+            className={`w-full flex items-center justify-between gap-2 px-4 h-11 rounded-[13px] text-[13.5px] font-medium border transition-all duration-150 hover:-translate-y-0.5 ${
               isAdmin
-                ? 'bg-white/6 border-white/12 text-white hover:bg-white/10'
-                : 'bg-[#FFF8FB] border-[#EFE0E7] text-[#25131F] hover:border-[#F42E85]'
+                ? 'bg-white/8 border-white/15 text-white hover:bg-white/14'
+                : 'bg-white/85 border-[#EBDCE2] text-[#351923] hover:border-[#C13F69] hover:bg-white hover:shadow-xs'
             }`}
           >
             <span>Display currency</span>
-            <span className="font-semibold text-[#F42E85]">
+            <span className={`font-semibold tabular-nums ${isAdmin ? 'text-[#E6A4B8]' : 'text-[#9F3154]'}`}>
               {currency === 'KES' ? 'KES (KSh)' : 'USD ($)'}
             </span>
           </button>
@@ -355,9 +424,9 @@ export function AppShell({ children }: AppShellProps) {
             <button
               type="button"
               onClick={() => setEmergencyModalOpen(true)}
-              className="w-full flex items-center gap-2.5 px-3.5 h-10 rounded-xl text-xs font-medium text-[#D91F55] bg-[#FFF8FB] hover:bg-[#FCE7EF] border border-[#EFE0E7] transition-colors"
+              className="w-full flex items-center gap-2.5 px-4 h-11 rounded-[13px] text-[13.5px] font-medium text-[#9F3154] bg-white/85 hover:bg-white border border-[#EBDCE2] hover:border-[#C13F69] hover:shadow-xs transition-all duration-150 hover:-translate-y-0.5"
             >
-              <Shield className="w-4 h-4 shrink-0" />
+              <Shield className="w-4.5 h-4.5 shrink-0" />
               <span>Safety assistance</span>
             </button>
           )}
@@ -366,43 +435,43 @@ export function AppShell({ children }: AppShellProps) {
             <button
               type="button"
               onClick={() => setAdminMode(!isAdmin)}
-              className={`w-full flex items-center gap-2.5 px-3.5 h-10 rounded-xl text-xs font-medium border transition-colors ${
+              className={`w-full flex items-center gap-2.5 px-4 h-11 rounded-[13px] text-[13.5px] font-medium border transition-all duration-150 hover:-translate-y-0.5 ${
                 isAdmin
                   ? 'bg-white text-[#25131F] border-white hover:bg-white/90'
-                  : 'bg-[#25131F] text-white border-[#25131F] hover:bg-[#3a1f31]'
+                  : 'bg-[#351923] text-white border-[#351923] hover:bg-[#492331]'
               }`}
             >
-              <ShieldCheck className="w-4 h-4 shrink-0" />
+              <ShieldCheck className="w-4.5 h-4.5 shrink-0" />
               <span>{isAdmin ? 'Exit admin console' : 'Admin console'}</span>
             </button>
           )}
 
-          <div className="flex items-center justify-between gap-2 px-2 py-1.5">
-            <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex items-center justify-between gap-2.5 px-2 pt-1.5">
+            <div className="flex items-center gap-3 min-w-0">
               {role === 'provider' && activeProvider ? (
                 <SafeImage
                   src={getPrimaryPhoto(activeProvider)}
                   alt={displayName}
                   fallbackName={displayName}
-                  className="w-8 h-8 rounded-full shrink-0"
+                  className="w-9 h-9 rounded-full shrink-0 ring-1 ring-[#EBDCE2]"
                 />
               ) : role === 'client' && userAccount?.avatarUrl ? (
                 <SafeImage
                   src={userAccount.avatarUrl}
                   alt={displayName}
                   fallbackName={displayName}
-                  className="w-8 h-8 rounded-full shrink-0"
+                  className="w-9 h-9 rounded-full shrink-0 ring-1 ring-[#EBDCE2]"
                 />
               ) : (
-                <div className="w-8 h-8 rounded-full bg-[#25131F] text-white text-xs font-semibold flex items-center justify-center shrink-0">
+                <div className="w-9 h-9 rounded-full bg-[#351923] text-white text-xs font-semibold flex items-center justify-center shrink-0">
                   {isAdmin ? 'AD' : userAccount?.initials || 'CH'}
                 </div>
               )}
               <div className="min-w-0">
-                <p className={`text-xs font-semibold truncate ${isAdmin ? 'text-white' : 'text-[#25131F]'}`}>
+                <p className={`text-sm font-semibold truncate ${isAdmin ? 'text-white' : 'text-[#351923]'}`}>
                   {displayName}
                 </p>
-                <p className={`text-[11px] truncate ${isAdmin ? 'text-white/60' : 'text-[#6B5362]'}`}>
+                <p className={`text-xs truncate ${isAdmin ? 'text-white/65' : 'text-[#776A70]'}`}>
                   {subtitle}
                 </p>
               </div>
@@ -410,22 +479,22 @@ export function AppShell({ children }: AppShellProps) {
             <button
               type="button"
               onClick={() => void logout()}
-              className={`p-2 rounded-lg transition-colors ${
+              className={`p-2 rounded-xl transition-all duration-150 hover:scale-105 ${
                 isAdmin
-                  ? 'text-white/65 hover:text-white hover:bg-white/10'
-                  : 'text-[#6B5362] hover:text-[#25131F] hover:bg-[#FFF8FB]'
+                  ? 'text-white/70 hover:text-white hover:bg-white/10'
+                  : 'text-[#776A70] hover:text-[#9F3154] hover:bg-white'
               }`}
               title="Sign out"
               aria-label="Sign out"
             >
-              <LogOut className="w-4 h-4" />
+              <LogOut className="w-4.5 h-4.5" />
             </button>
           </div>
         </div>
       </aside>
 
       {/* Main Content Area */}
-        <div className="flex-1 flex flex-col min-w-0 lg:pl-[264px]">
+        <div className="flex-1 flex flex-col min-w-0 lg:pl-[272px]">
         {/* Compact Top Bar (<=52px mobile, 64px desktop) */}
         <header data-cherry-header="" className="sticky top-0 z-30 h-[52px] lg:h-16 bg-white/92 backdrop-blur-md border-b border-[#EFE0E7] px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
           {/* Left: Logo on mobile, contextual heading on desktop */}
@@ -469,7 +538,7 @@ export function AppShell({ children }: AppShellProps) {
               >
                 <MessageCircle className="w-5 h-5" />
                 {unreadProviderMessages > 0 && (
-                  <span className="absolute top-2 right-2 min-w-[16px] h-4 px-1 rounded-full bg-[#F42E85] text-white text-[10px] font-semibold flex items-center justify-center tabular-nums">
+                  <span className="absolute top-2 right-2 min-w-[16px] h-4 px-1 rounded-full bg-red-600 text-white text-[10px] font-semibold flex items-center justify-center tabular-nums">
                     {unreadProviderMessages}
                   </span>
                 )}
@@ -500,7 +569,7 @@ export function AppShell({ children }: AppShellProps) {
               >
                 <Bell className="w-5 h-5" />
                 {unreadNotifs > 0 && (
-                  <span className="absolute top-2 right-2 min-w-[16px] h-4 px-1 rounded-full bg-[#F42E85] text-white text-[10px] font-semibold flex items-center justify-center tabular-nums">
+                  <span className="absolute top-2 right-2 min-w-[16px] h-4 px-1 rounded-full bg-red-600 text-white text-[10px] font-semibold flex items-center justify-center tabular-nums">
                     {unreadNotifs}
                   </span>
                 )}
@@ -527,14 +596,26 @@ export function AppShell({ children }: AppShellProps) {
               : `flex-1 w-full max-w-[1480px] mx-auto px-3.5 sm:px-6 lg:px-6 py-4 sm:py-5 lg:py-7 pb-24 lg:pb-12 ${role === 'client' && clientRoute === 'home' ? 'client-home-main' : ''}`
           }
         >
-          {children}
+          {isMessagesRoute ? (
+            children
+          ) : (
+            <div
+              key={`${role}:${clientRoute}:${providerRoute}:${adminRoute}`}
+              className="cherry-view-enter"
+            >
+              {children}
+            </div>
+          )}
         </main>
       </div>
 
       {/* Fixed Bottom Navigation Bar — Mobile & Tablet ONLY (< lg) */}
       <nav
         data-cherry-tab-bar=""
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#EFE0E7] pb-safe"
+        aria-hidden={layoutShrankByKeyboard}
+        className={`lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#EFE0E7] pb-safe transition-transform duration-150 ${
+          layoutShrankByKeyboard ? 'translate-y-full pointer-events-none' : 'translate-y-0'
+        }`}
         aria-label="Mobile navigation"
       >
         <div className="grid grid-cols-5 h-16 items-center max-w-xl mx-auto">
@@ -556,7 +637,7 @@ export function AppShell({ children }: AppShellProps) {
                   <span className="relative">
                     <Icon className="w-5 h-5" strokeWidth={active ? 2.3 : 1.85} />
                     {item.badge !== undefined && item.badge > 0 && (
-                      <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-[#F42E85] text-white text-[9px] font-bold flex items-center justify-center tabular-nums">
+                      <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-red-600 text-white text-[9px] font-bold flex items-center justify-center tabular-nums">
                         {item.badge}
                       </span>
                     )}
@@ -584,7 +665,7 @@ export function AppShell({ children }: AppShellProps) {
                   <span className="relative">
                     <Icon className="w-5 h-5" strokeWidth={active ? 2.3 : 1.85} />
                     {item.badge !== undefined && item.badge > 0 && (
-                      <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-[#F42E85] text-white text-[9px] font-bold flex items-center justify-center tabular-nums">
+                      <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-red-600 text-white text-[9px] font-bold flex items-center justify-center tabular-nums">
                         {item.badge}
                       </span>
                     )}
@@ -612,7 +693,7 @@ export function AppShell({ children }: AppShellProps) {
                   <span className="relative">
                     <Icon className="w-5 h-5" strokeWidth={active ? 2.3 : 1.85} />
                     {item.badge !== undefined && item.badge > 0 && (
-                      <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-[#F42E85] text-white text-[9px] font-bold flex items-center justify-center tabular-nums">
+                      <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-red-600 text-white text-[9px] font-bold flex items-center justify-center tabular-nums">
                         {item.badge}
                       </span>
                     )}
