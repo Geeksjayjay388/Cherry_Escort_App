@@ -13,6 +13,7 @@ import {
   NAIROBI_NEIGHBORHOODS,
 } from '../../services/marketplaceData';
 import { SafeImage } from '../../components/SafeImage';
+import { ProviderCard } from '../../components/ProviderCard';
 import {
   BOOKING_STATUS_META,
   formatDate,
@@ -29,13 +30,35 @@ export function ClientHome() {
     setSelectedLocation,
     locationLabel,
     requestUserLocation,
+    getProviderDistanceKm,
     navigateClient,
+    toggleSaveProvider,
+    viewProviderProfile,
+    startOrOpenConversation,
+    openBookingModal,
   } = useCherry();
 
   const [searchInput, setSearchInput] = useState('');
-  const availableCount = providers.filter(
-    (provider) => provider.accountStatus === 'active' && provider.isOnline && provider.services.length > 0
-  ).length;
+  const blockedIds = userAccount?.blockedIds ?? [];
+  const nearbyProviders = useMemo(() => {
+    const selected = selectedLocation.toLowerCase();
+    return providers
+      .filter((provider) => {
+        if (provider.accountStatus !== 'active' || provider.services.length === 0 || blockedIds.includes(provider.id)) {
+          return false;
+        }
+        if (selectedLocation === 'All Kenya') return true;
+        if (selectedLocation === 'All Nairobi') {
+          return provider.city.toLowerCase().includes('nairobi') || provider.neighborhood.toLowerCase().includes('nairobi');
+        }
+        return provider.neighborhood.toLowerCase().includes(selected) ||
+          provider.city.toLowerCase().includes(selected) ||
+          provider.serviceAreas.some((area) => area.toLowerCase().includes(selected));
+      })
+      .sort((a, b) => getProviderDistanceKm(a) - getProviderDistanceKm(b))
+      .slice(0, 6);
+  }, [providers, blockedIds, selectedLocation, getProviderDistanceKm]);
+  const availableCount = nearbyProviders.filter((provider) => provider.isOnline).length;
 
   const activeBookings = useMemo(
     () =>
@@ -185,6 +208,53 @@ export function ClientHome() {
           </button>
         </section>
       )}
+
+      <section className="space-y-5 sm:space-y-6">
+        <div className="flex items-end justify-between gap-4">
+          <div>
+            <p className="text-[11px] uppercase tracking-[0.18em] font-semibold text-[#9F3154]">Real profiles · Updated live</p>
+            <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[#351923] mt-1">
+              Companions near you
+            </h2>
+            <p className="text-sm text-[#81767B] mt-1">Browse profiles serving {selectedLocation}.</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => navigateClient('explore')}
+            className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#8F294E] hover:text-[#C13F69] whitespace-nowrap"
+          >
+            See all <ArrowRight className="w-4 h-4" />
+          </button>
+        </div>
+
+        {nearbyProviders.length > 0 ? (
+          <div className="grid grid-cols-2 xl:grid-cols-3 gap-3 sm:gap-5">
+            {nearbyProviders.map((provider) => (
+              <ProviderCard
+                key={provider.id}
+                provider={provider}
+                isSaved={(userAccount?.savedProviderIds ?? []).includes(provider.id)}
+                onToggleSave={(id) => void toggleSaveProvider(id)}
+                onViewProfile={viewProviderProfile}
+                onMessage={(id) => void startOrOpenConversation(id)}
+                onBookNow={openBookingModal}
+              />
+            ))}
+          </div>
+        ) : (
+          <div className="rounded-[22px] border border-dashed border-[#DCCBD2] bg-white/70 px-5 py-9 text-center">
+            <p className="font-display text-lg font-semibold text-[#493B41]">No profiles serving this area yet</p>
+            <p className="mt-1 text-sm text-[#81767B]">Try another location or explore all of Kenya.</p>
+            <button
+              type="button"
+              onClick={() => navigateClient('explore')}
+              className="mt-4 h-10 rounded-full bg-[#351923] px-5 text-sm font-semibold text-white hover:bg-[#5B2E40]"
+            >
+              Explore profiles
+            </button>
+          </div>
+        )}
+      </section>
 
     </div>
   );

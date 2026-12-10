@@ -203,7 +203,7 @@ export function ProviderCard({
               {provider.isOnline ? 'Available' : provider.availabilityLabel}
             </span>
           </div>
-          <p className="hidden sm:block text-xs text-[#6B5362] mt-2 leading-relaxed line-clamp-2">
+          <p className="text-[10px] sm:text-xs text-[#6B5362] mt-2 leading-relaxed line-clamp-2">
             {provider.shortBio}
           </p>
           <p className="text-[10px] sm:text-xs text-[#6B5362] mt-1.5 truncate">
@@ -222,13 +222,23 @@ export function ProviderCard({
                 <MessageCircle className="w-3.5 h-3.5" /> <span>Message</span>
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => onViewProfile(provider.id)}
-              className="h-8 px-2 sm:px-2.5 rounded-full border border-[#F2DFE8] text-[#25131F] font-semibold hover:bg-[#FFF8FB] whitespace-nowrap flex-1"
-            >
-              View
-            </button>
+            {onBookNow ? (
+              <button
+                type="button"
+                onClick={() => onBookNow(provider.id)}
+                className="h-8 px-2 sm:px-2.5 rounded-full border border-[#E7D8DE] bg-white text-[#49323D] font-semibold hover:border-[#C13F69] hover:bg-[#FBF6F8] whitespace-nowrap flex-1"
+              >
+                Book
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onViewProfile(provider.id)}
+                className="h-8 px-2 sm:px-2.5 rounded-full border border-[#F2DFE8] text-[#25131F] font-semibold hover:bg-[#FFF8FB] whitespace-nowrap flex-1"
+              >
+                View
+              </button>
+            )}
           </div>
         </div>
       </div>
