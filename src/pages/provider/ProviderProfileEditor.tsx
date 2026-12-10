@@ -42,7 +42,7 @@ export function ProviderProfileEditor() {
   const [tab, setTab] = useState<EditorTab>('photos');
 
   const [displayName, setDisplayName] = useState(activeProvider?.displayName ?? '');
-  const [age, setAge] = useState(String(activeProvider?.age ?? 25));
+  const [age, setAge] = useState(String(activeProvider?.age ?? 18));
   const [headline, setHeadline] = useState(activeProvider?.headline ?? '');
   const [shortBio, setShortBio] = useState(activeProvider?.shortBio ?? '');
   const [fullBio, setFullBio] = useState(activeProvider?.fullBio ?? '');
@@ -58,8 +58,8 @@ export function ProviderProfileEditor() {
 
   const [srvTitle, setSrvTitle] = useState('');
   const [srvCategory, setSrvCategory] = useState<string>(SERVICE_CATEGORIES[0]);
-  const [srvRateKes, setSrvRateKes] = useState('15000');
-  const [srvMinHours, setSrvMinHours] = useState('2');
+  const [srvRateKes, setSrvRateKes] = useState('');
+  const [srvMinHours, setSrvMinHours] = useState('');
   const [srvDesc, setSrvDesc] = useState('');
 
   useEffect(() => {
@@ -156,16 +156,17 @@ export function ProviderProfileEditor() {
 
   const handleAddService = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!srvTitle.trim()) return;
+    if (!srvTitle.trim() || Number(srvRateKes) < 3000 || Number(srvMinHours) < 1) return;
     await upsertProviderService({
       title: srvTitle.trim(),
       category: srvCategory,
-      hourlyRateKes: Math.max(3000, Number(srvRateKes) || 15000),
-      minHours: Math.max(1, Number(srvMinHours) || 2),
-      description:
-        srvDesc.trim() || 'Curated, respectful Nairobi companionship tailored to your evening.',
+      hourlyRateKes: Math.round(Number(srvRateKes)),
+      minHours: Math.round(Number(srvMinHours)),
+      description: srvDesc.trim(),
     });
     setSrvTitle('');
+    setSrvRateKes('');
+    setSrvMinHours('');
     setSrvDesc('');
   };
 
@@ -203,18 +204,19 @@ export function ProviderProfileEditor() {
   };
 
   return (
-    <div className="space-y-6">
+    <div data-provider-profile="" className="space-y-8 sm:space-y-9 max-w-6xl">
       <div>
-        <h1 className="font-display text-3xl sm:text-4xl font-semibold text-[#25131F]">
+        <p className="text-[11px] uppercase tracking-[0.18em] text-[#9F3154] font-semibold mb-1">Your public presence</p>
+        <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-[#351923]">
           Profile &amp; gallery
         </h1>
-        <p className="text-sm text-[#6B5362] mt-1">
-          Changes save directly to your profile and update across Kenya-wide discovery and swipe cards.
+        <p className="text-sm text-[#7D7177] mt-1.5">
+          Shape how clients discover you. Your updates save as you go.
         </p>
       </div>
 
       {/* Section tabs */}
-      <div className="flex items-center gap-1 p-1 bg-white border border-[#EFE0E7] rounded-xl overflow-x-auto no-scrollbar">
+      <div className="flex items-center gap-1 p-1.5 bg-[#F1EDEF] border border-[#EAE4E7] rounded-2xl overflow-x-auto no-scrollbar w-fit max-w-full">
         {[
           { id: 'photos' as const, label: `Photos (${activeProvider.photos.length})` },
           { id: 'details' as const, label: 'Bio & areas' },
@@ -228,8 +230,8 @@ export function ProviderProfileEditor() {
             onClick={() => setTab(item.id)}
             className={`h-10 px-4 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
               tab === item.id
-                ? 'bg-[#25131F] text-white font-semibold'
-                : 'text-[#6B5362] hover:text-[#25131F]'
+                ? 'bg-white text-[#351923] font-semibold shadow-[0_2px_7px_rgba(35,23,29,0.09)]'
+                : 'text-[#776A70] hover:text-[#351923]'
             }`}
           >
             {item.label}
@@ -240,7 +242,7 @@ export function ProviderProfileEditor() {
       {/* Photos Upload & Gallery */}
       {tab === 'photos' && (
         <div className="space-y-6">
-          <div className="bg-white border border-[#EFE0E7] rounded-2xl p-6 space-y-4">
+          <div className="bg-white/80 backdrop-blur-xl border border-white rounded-[22px] p-5 sm:p-6 space-y-4 shadow-[0_8px_28px_rgba(53,25,35,0.055)]">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
                 <h2 className="font-display text-xl font-semibold text-[#25131F]">
@@ -286,15 +288,15 @@ export function ProviderProfileEditor() {
               </p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+            <div className="grid grid-cols-2 gap-3 sm:gap-5">
               {activeProvider.photos.map((ph) => (
                 <div
                   key={ph.id}
-                  className={`bg-white rounded-2xl overflow-hidden border transition-all ${
-                    ph.isPrimary ? 'border-[#F42E85]' : 'border-[#EFE0E7]'
+                  className={`bg-white rounded-[20px] overflow-hidden border transition-all shadow-[0_6px_22px_rgba(53,25,35,0.06)] ${
+                    ph.isPrimary ? 'border-[#C13F69] ring-1 ring-[#C13F69]/15' : 'border-[#EEE6E9]'
                   }`}
                 >
-                  <div className="relative aspect-[3/4] bg-[#FCE7EF]">
+                  <div className="relative aspect-[4/3] bg-[#F5F0F2]">
                     <SafeImage
                       src={ph.url}
                       alt={ph.caption}
@@ -308,26 +310,26 @@ export function ProviderProfileEditor() {
                       </span>
                     )}
                   </div>
-                  <div className="p-3.5 space-y-3">
-                    <p className="text-xs text-[#43303C] truncate">{ph.caption || 'Gallery image'}</p>
-                    <div className="flex items-center justify-between gap-2">
+                  <div className="p-2.5 sm:p-3.5 space-y-2.5">
+                    <p className="text-[11px] sm:text-xs text-[#43303C] truncate">{ph.caption || 'Gallery image'}</p>
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
                       {!ph.isPrimary ? (
                         <button
                           type="button"
                           onClick={() => void setPrimaryProviderPhoto(ph.id)}
-                          className="h-8 px-3 rounded-lg bg-[#FCE7EF] text-[#D91F55] text-xs font-semibold hover:bg-[#f9d4e3]"
+                          className="h-8 px-2.5 sm:px-3 rounded-lg bg-[#F7E9ED] text-[#8F294E] text-[10px] sm:text-xs font-semibold hover:bg-[#F1DDE5]"
                         >
                           Set as primary
                         </button>
                       ) : (
-                        <span className="text-xs font-medium text-emerald-700 inline-flex items-center gap-1">
+                        <span className="text-[10px] sm:text-xs font-medium text-emerald-700 inline-flex items-center gap-1">
                           <Check className="w-3.5 h-3.5" /> Active cover
                         </span>
                       )}
                       <button
                         type="button"
                         onClick={() => void removeProviderPhoto(ph.id)}
-                        className="h-8 px-2.5 rounded-lg text-xs text-[#6B5362] hover:text-[#D91F55] hover:bg-rose-50 inline-flex items-center gap-1"
+                        className="h-8 px-2 rounded-lg text-[10px] sm:text-xs text-[#6B5362] hover:text-[#D91F55] hover:bg-rose-50 inline-flex items-center gap-1"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                         Remove

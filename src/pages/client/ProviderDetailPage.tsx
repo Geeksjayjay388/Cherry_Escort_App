@@ -114,7 +114,7 @@ export function ProviderDetailPage() {
             <button
               type="button"
               onClick={() => activePhoto && setLightboxOpen(true)}
-              className="relative w-full aspect-[4/5] sm:aspect-[4/3] lg:aspect-[16/11] rounded-3xl overflow-hidden border border-[#EFE0E7] bg-[#25131F] block text-left"
+              className="relative w-full aspect-[4/3] sm:aspect-[16/10] lg:aspect-[16/11] rounded-3xl overflow-hidden border border-[#EFE0E7] bg-[#25131F] block text-left"
             >
               <SafeImage
                 src={activePhoto?.url}
@@ -124,6 +124,7 @@ export function ProviderDetailPage() {
                 subtleLabel="Discreet private atelier · Message to request verified photo access"
                 className="w-full h-full"
                 objectPosition="object-[center_20%]"
+                fit="contain"
               />
               {activePhoto?.caption && (
                 <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#25131F]/75 to-transparent p-5">
@@ -412,7 +413,7 @@ export function ProviderDetailPage() {
         </div>
 
         {/* Right Sticky Booking Summary Panel */}
-        <aside className="lg:col-span-4 lg:sticky lg:top-24 space-y-4">
+        <aside className="order-first lg:order-last lg:col-span-4 lg:sticky lg:top-24 space-y-4">
           <div className="bg-white border border-[#EFE0E7] rounded-2xl p-6 space-y-5 shadow-sm">
             <div className="flex items-baseline justify-between gap-2">
               <div>

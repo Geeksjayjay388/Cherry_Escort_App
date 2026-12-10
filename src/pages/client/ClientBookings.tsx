@@ -85,27 +85,28 @@ export function ClientBookings() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8 sm:space-y-9 max-w-6xl">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <h1 className="font-display text-3xl sm:text-4xl font-semibold text-[#25131F]">
+          <p className="text-[11px] uppercase tracking-[0.18em] text-[#9F3154] font-semibold mb-1">Your plans</p>
+          <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-[#351923]">
             My bookings
           </h1>
-          <p className="text-sm text-[#6B5362] mt-1">
-            Track pending requests, upcoming engagements, and mutual check-in consent across Kenya.
+          <p className="text-sm text-[#7D7177] mt-1.5">
+            Your upcoming plans and past engagements, all in one place.
           </p>
         </div>
         <button
           type="button"
           onClick={() => navigateClient('explore')}
-          className="h-10 px-4 rounded-xl bg-[#F42E85] hover:bg-[#D91F55] text-white text-xs font-semibold transition-colors self-start sm:self-auto whitespace-nowrap"
+          className="h-11 px-5 rounded-full bg-[#351923] hover:bg-[#5B2E40] text-white text-sm font-semibold transition-colors self-start sm:self-auto whitespace-nowrap shadow-[0_5px_14px_rgba(53,25,35,0.16)]"
         >
           New booking
         </button>
       </div>
 
       {/* Segmented tabs */}
-      <div className="flex items-center gap-1 p-1 bg-white border border-[#EFE0E7] rounded-xl overflow-x-auto no-scrollbar">
+      <div className="flex items-center gap-1 p-1.5 bg-[#F1EDEF] border border-[#EAE4E7] rounded-2xl overflow-x-auto no-scrollbar w-fit max-w-full">
         {[
           { id: 'upcoming' as const, label: 'Upcoming', count: grouped.upcoming.length },
           { id: 'pending' as const, label: 'Pending', count: grouped.pending.length },
@@ -120,8 +121,8 @@ export function ClientBookings() {
               onClick={() => setTab(item.id)}
               className={`h-10 px-4 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 tabular-nums ${
                 active
-                  ? 'bg-[#25131F] text-white font-semibold'
-                  : 'text-[#6B5362] hover:text-[#25131F]'
+                  ? 'bg-white text-[#351923] font-semibold shadow-[0_2px_7px_rgba(35,23,29,0.09)]'
+                  : 'text-[#776A70] hover:text-[#351923]'
               }`}
             >
               {item.label} ({item.count})
@@ -132,7 +133,7 @@ export function ClientBookings() {
 
       {/* Bookings list */}
       {activeList.length === 0 ? (
-        <div className="bg-white border border-[#EFE0E7] rounded-2xl p-12 text-center space-y-3">
+        <div className="bg-white border border-[#EEE6E9] rounded-[24px] p-10 sm:p-14 text-center space-y-3 shadow-[0_8px_28px_rgba(53,25,35,0.045)]">
           <p className="font-display text-2xl font-semibold text-[#25131F]">
             No {tab} bookings
           </p>
@@ -158,14 +159,14 @@ export function ClientBookings() {
             return (
               <article
                 key={bk.id}
-                className="bg-white border border-[#EFE0E7] rounded-2xl p-5 space-y-4"
+                className="bg-white border border-[#EBE5E8] rounded-[22px] p-4 sm:p-6 space-y-5 shadow-[0_6px_24px_rgba(53,25,35,0.045)] hover:shadow-[0_10px_30px_rgba(53,25,35,0.075)] transition-shadow"
               >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div className="flex items-start gap-4 min-w-0">
                     <button
                       type="button"
                       onClick={() => viewProviderProfile(bk.providerId)}
-                      className="w-16 h-16 rounded-xl overflow-hidden shrink-0"
+                      className="w-[68px] h-[68px] rounded-[18px] overflow-hidden shrink-0 ring-1 ring-black/5"
                     >
                       <SafeImage
                         src={bk.providerPhoto}
@@ -175,12 +176,12 @@ export function ClientBookings() {
                       />
                     </button>
                     <div className="min-w-0">
-                      <p className="text-xs text-[#6B5362] tabular-nums">
+                      <p className="text-[11px] text-[#81767B] tabular-nums">
                         <span className={`font-semibold ${meta.textClass}`}>{meta.label}</span>
                         {' · '}
                         {bk.referenceCode}
                       </p>
-                      <h3 className="font-display text-xl font-semibold text-[#25131F] mt-0.5 truncate">
+                      <h3 className="font-display text-xl font-semibold text-[#351923] mt-1 truncate">
                         {bk.providerName}
                       </h3>
                       <p className="text-sm text-[#43303C] truncate">{bk.serviceTitle}</p>
@@ -201,8 +202,8 @@ export function ClientBookings() {
                     </div>
                   </div>
 
-                  <div className="sm:text-right shrink-0">
-                    <p className="text-lg font-semibold text-[#25131F] tabular-nums">
+                  <div className="sm:text-right shrink-0 rounded-2xl bg-[#FBF7F8] px-4 py-2.5 sm:bg-transparent sm:px-0 sm:py-0">
+                    <p className="text-lg font-semibold text-[#351923] tabular-nums">
                       {formatCurrency(bk.totalAmountKes, currency)}
                     </p>
                     <p className="text-[11px] text-[#6B5362]">Total ({currency})</p>
@@ -263,7 +264,7 @@ export function ClientBookings() {
                   </div>
                 )}
 
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[#EFE0E7]">
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-4 border-t border-[#F0EAED]">
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"

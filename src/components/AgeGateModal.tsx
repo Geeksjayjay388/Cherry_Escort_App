@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ExternalLink, LogOut, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { ExternalLink, Info, Lock, LogOut, ShieldCheck } from 'lucide-react';
 import { CherryLogo } from './CherryLogo';
 
 export type AgeGateStatus = 'pending' | 'verified' | 'denied';
@@ -85,47 +85,50 @@ export function AgeGateModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="cherry-age-gate-title"
-      className="fixed inset-0 z-[220] bg-[#191316]/65 backdrop-blur-sm flex items-end sm:items-center justify-center p-3 sm:p-6 pb-[calc(0.75rem+env(safe-area-inset-bottom))]"
+      className="fixed inset-0 z-[220] bg-[#10090D]/75 backdrop-blur-md flex items-end sm:items-center justify-center p-3 sm:p-6 pb-[calc(0.75rem+env(safe-area-inset-bottom))]"
     >
-      <div className="w-full max-w-[430px] rounded-[28px] bg-white/75 border border-white/70 shadow-[0_30px_100px_rgba(25,10,18,0.42)] overflow-hidden backdrop-blur-2xl animate-in fade-in zoom-in-95 duration-200 ring-1 ring-white/20">
-        <div className="relative px-6 pt-6 pb-5 flex items-start justify-between border-b border-white/20 overflow-hidden">
-          <div className="absolute inset-0 bg-gradient-to-br from-[#351923]/95 via-[#54243A]/90 to-[#9F3154]/80" />
-          <div className="absolute -right-10 -top-16 w-48 h-48 rounded-full bg-[#F4AFC4]/20 blur-3xl" />
+      <div className="w-full max-w-[560px] rounded-[30px] bg-gradient-to-br from-[#26131E]/95 via-[#1D1018]/96 to-[#321522]/95 border border-[#C8587B]/55 shadow-[0_30px_100px_rgba(0,0,0,0.58)] overflow-hidden backdrop-blur-2xl animate-in fade-in zoom-in-95 duration-200 ring-1 ring-white/10">
+        <div className="relative px-6 sm:px-8 pt-6 pb-5 flex items-start justify-between border-b border-white/10 overflow-hidden">
+          <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_20%_0%,rgba(213,63,112,0.16),transparent_55%)]" />
+          <div className="absolute -right-10 -top-16 w-48 h-48 rounded-full bg-[#C13F69]/15 blur-3xl" />
           <div className="relative z-10">
-          <CherryLogo size="md" variant="light" />
-            <p className="mt-4 text-[10px] uppercase tracking-[0.22em] text-white/60">A private place for adults</p>
+            <CherryLogo size="md" variant="light" />
           </div>
-          <div className="relative z-10 flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/10 border border-white/20 text-[10px] font-semibold tracking-[0.12em] text-white/90 backdrop-blur-xl">
-            <span className="w-1.5 h-1.5 rounded-full bg-[#F2B8C8]" />
+          <div className="relative z-10 flex items-center gap-2 px-3.5 py-2 rounded-full bg-[#B51F56]/15 border border-[#D93F77]/35 text-[11px] font-semibold tracking-[0.08em] text-white/90 backdrop-blur-xl">
+            <ShieldCheck className="w-4 h-4 text-[#F04485]" />
             18+ ONLY
           </div>
         </div>
 
-        <div className="p-6 sm:p-7 space-y-6 bg-white/55">
+        <div className="p-5 sm:p-7 space-y-6 bg-transparent text-white">
           <div className="flex items-start gap-4">
-            <div className="w-12 h-12 rounded-2xl bg-white/80 border border-[#EEE6E9] text-[#9F3154] flex items-center justify-center shrink-0 shadow-[0_6px_18px_rgba(53,25,35,0.08)]">
-              <ShieldAlert className="w-5 h-5" />
+            <div className="w-[82px] h-[82px] rounded-[22px] bg-gradient-to-br from-[#9D2859]/80 to-[#4A1E37]/90 border border-[#EC5B98]/35 text-[#FF6BA9] flex items-center justify-center shrink-0 shadow-[0_8px_24px_rgba(180,31,91,0.24)]">
+              <ShieldCheck className="w-10 h-10 fill-[#F04485]/25" strokeWidth={2.2} />
             </div>
             <div>
               <h2
                 id="cherry-age-gate-title"
-                className="font-display text-[28px] sm:text-[30px] font-semibold text-[#351923] leading-tight tracking-[-0.04em]"
+                className="font-display text-[25px] sm:text-[32px] font-semibold text-white leading-tight tracking-[-0.04em] mt-1"
               >
                 Confirm your age
               </h2>
-              <p className="text-[13px] text-[#8D8187] mt-1.5">
-                Before you continue to Cherry
+              <p className="text-[13px] sm:text-[15px] text-[#D4A9BE] mt-1.5">
+                Cherry Adult Companionship Marketplace
               </p>
             </div>
           </div>
 
-          <div className="rounded-[20px] bg-white/65 border border-white/90 p-5 space-y-3 text-sm text-[#493B41] leading-relaxed shadow-[inset_0_1px_0_rgba(255,255,255,0.8)]">
-            <p className="text-[15px] leading-6">
-              Cherry is an adult companionship marketplace for people aged{' '}
-              <strong className="font-semibold text-[#9F3154]">18 years or older</strong>.
+          <div className="rounded-[24px] bg-white/[0.045] border border-white/[0.09] p-5 sm:p-6 space-y-4 text-sm text-[#D5B6C5] leading-relaxed shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
+            <p className="flex items-start gap-4 text-[15px] sm:text-[17px] leading-[1.65]">
+              <Info className="w-6 h-6 mt-0.5 shrink-0 text-[#D9A5BE]" />
+              <span>
+              This platform contains adult companionship profiles and services intended strictly for individuals aged{' '}
+              <strong className="font-semibold text-[#F43F87]">18 years or older.</strong>
+              </span>
             </p>
-            <p className="text-[12px] leading-5 text-[#82777C]">
-              By continuing, you confirm that you are legally an adult and agree to respect the consent and privacy of others.
+            <div className="border-t border-white/10" />
+            <p className="text-[13px] sm:text-[15px] leading-[1.55] text-[#C29CAF]">
+              By entering, you confirm you are legally an adult (18+) and accept our terms of service and consent to age verification.
             </p>
           </div>
 
@@ -134,7 +137,7 @@ export function AgeGateModal({
               type="button"
               disabled={exiting}
               onClick={onConfirmAdult}
-              className="w-full h-[52px] px-4 rounded-2xl bg-gradient-to-r from-[#A9335B] to-[#C14D72] hover:from-[#91284C] hover:to-[#A83A60] disabled:opacity-60 text-white text-sm font-semibold transition-all shadow-[0_10px_22px_rgba(159,49,84,0.26)] inline-flex items-center justify-center gap-2"
+              className="w-full h-[62px] px-4 rounded-[22px] bg-gradient-to-r from-[#F04484] via-[#E62970] to-[#D7195D] hover:from-[#F65391] hover:via-[#EC397D] hover:to-[#E02267] disabled:opacity-60 text-white text-base sm:text-lg font-semibold transition-all shadow-[0_12px_28px_rgba(216,25,93,0.32)] inline-flex items-center justify-center gap-3"
             >
               <ShieldCheck className="w-4.5 h-4.5" />
               <span>I am 18 or older — Enter</span>
@@ -144,14 +147,15 @@ export function AgeGateModal({
               type="button"
               disabled={exiting}
               onClick={() => void handleDeny()}
-              className="w-full h-11 px-4 rounded-2xl bg-white/45 hover:bg-white/75 border border-white/80 hover:border-[#D8A8B7] text-sm font-medium text-[#786C71] hover:text-[#9F3154] transition-colors inline-flex items-center justify-center gap-2"
+              className="w-full h-14 px-4 rounded-[22px] bg-transparent hover:bg-white/[0.04] border border-[#DB2B70]/80 hover:border-[#F04484] text-sm sm:text-base font-medium text-white/90 transition-colors inline-flex items-center justify-center gap-3"
             >
               <LogOut className="w-4 h-4" />
               <span>{exiting ? 'Signing out...' : 'I am under 18 — Exit'}</span>
             </button>
           </div>
 
-          <p className="text-[11px] text-center text-[#92878C]">
+          <p className="text-[11px] text-center text-[#B99AAC]">
+            <Lock className="w-3.5 h-3.5 inline-block align-[-2px] mr-2 text-[#C78EAA]" />
             All members and companions on cherry must be 18+.
           </p>
         </div>

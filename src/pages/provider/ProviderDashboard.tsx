@@ -100,17 +100,19 @@ export function ProviderDashboard() {
   const firstName = activeProvider.displayName.split(' ')[0];
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-8 sm:space-y-10">
       {/* Top greeting + Online/Offline toggle */}
-      <section className="bg-white border border-[#EFE0E7] rounded-3xl p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-        <div className="space-y-2">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#6B5362]">
+      <section className="relative overflow-hidden bg-gradient-to-br from-[#281721] via-[#3A1C2C] to-[#64223F] border border-white/10 rounded-[28px] p-6 sm:p-9 flex flex-col lg:flex-row lg:items-center justify-between gap-7 shadow-[0_18px_48px_rgba(53,25,35,0.2)]">
+        <div className="pointer-events-none absolute -right-12 -top-24 w-80 h-80 rounded-full bg-[#E05285]/20 blur-3xl" />
+        <div className="pointer-events-none absolute right-24 -bottom-32 w-64 h-64 rounded-full bg-[#F1B7CB]/10 blur-3xl" />
+        <div className="relative z-10 space-y-3">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-white/75">
             <span className="inline-flex items-center gap-1">
               <BadgeCheck
                 className={`w-3.5 h-3.5 ${
                   activeProvider.verificationStatus === 'verified'
-                    ? 'text-[#F42E85]'
-                    : 'text-[#8A7280]'
+                    ? 'text-[#FF9AB9]'
+                    : 'text-white/50'
                 }`}
               />
               {activeProvider.verificationStatus === 'verified'
@@ -120,29 +122,29 @@ export function ProviderDashboard() {
             <span aria-hidden="true">·</span>
             <span>{activeProvider.neighborhood}, Nairobi</span>
           </div>
-          <h1 className="font-display text-3xl sm:text-4xl font-semibold text-[#25131F]">
+          <h1 className="font-display text-3xl sm:text-5xl font-semibold tracking-tight text-white">
             Welcome back, {firstName}
           </h1>
-          <p className="text-sm text-[#6B5362]">
+          <p className="text-sm sm:text-base text-white/70 max-w-xl">
             {pendingRequests.length > 0
               ? `You have ${pendingRequests.length} incoming booking request${pendingRequests.length > 1 ? 's' : ''} awaiting review.`
               : 'All incoming requests are caught up. Update your schedule or gallery anytime.'}
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3 shrink-0">
+        <div className="relative z-10 flex flex-wrap items-center gap-3 shrink-0">
           <button
             type="button"
             onClick={() => void toggleProviderOnline()}
             className={`h-12 px-5 rounded-xl text-sm font-semibold inline-flex items-center gap-2.5 border transition-all whitespace-nowrap ${
               activeProvider.isOnline
-                ? 'bg-[#25131F] text-white border-[#25131F] hover:bg-[#3a1f31]'
-                : 'bg-[#FFF8FB] text-[#6B5362] border-[#EFE0E7] hover:border-[#F42E85] hover:text-[#25131F]'
+                ? 'bg-white/15 text-white border-white/25 hover:bg-white/20 backdrop-blur-xl'
+                : 'bg-white/10 text-white/80 border-white/15 hover:bg-white/15 hover:text-white backdrop-blur-xl'
             }`}
           >
             <Power
               className={`w-4 h-4 ${
-                activeProvider.isOnline ? 'text-[#FF8DB7]' : 'text-[#8A7280]'
+                activeProvider.isOnline ? 'text-emerald-300' : 'text-white/55'
               }`}
             />
             <span>{activeProvider.isOnline ? 'Online · Accepting' : 'Offline · Paused'}</span>
@@ -151,7 +153,7 @@ export function ProviderDashboard() {
           <button
             type="button"
             onClick={() => navigateProvider('profile')}
-            className="h-12 px-4 rounded-xl border border-[#EFE0E7] hover:border-[#F42E85] text-sm font-medium text-[#25131F] transition-colors whitespace-nowrap"
+            className="h-12 px-4 rounded-xl border border-white/20 bg-white/5 hover:bg-white/10 text-sm font-medium text-white transition-colors whitespace-nowrap backdrop-blur-xl"
           >
             Edit profile
           </button>
@@ -159,13 +161,16 @@ export function ProviderDashboard() {
       </section>
 
       {/* KPI Metrics Row */}
-      <section className="space-y-2">
-        <div className="flex items-center justify-between text-xs text-[#6B5362]">
-          <span>Performance snapshot</span>
-          <span>Currency: {currency}</span>
+      <section className="space-y-3">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <p className="text-[11px] uppercase tracking-[0.18em] text-[#9F3154] font-semibold">Your business at a glance</p>
+            <h2 className="font-display text-2xl font-semibold text-[#351923] mt-1">Performance</h2>
+          </div>
+          <span className="text-xs text-[#81767B] bg-white border border-[#EEE6E9] rounded-full px-3 py-1.5">{currency}</span>
         </div>
-        <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
-          <div className="bg-white border border-[#EFE0E7] rounded-2xl p-5">
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4">
+          <div className="bg-white border border-[#EEE6E9] rounded-[20px] p-4 sm:p-5 shadow-[0_5px_18px_rgba(53,25,35,0.045)]">
             <p className="text-xs text-[#6B5362]">Active today</p>
             <p className="font-mono text-xl sm:text-2xl font-semibold text-[#25131F] tabular-nums mt-2">
               {formatCurrency(earnings.todayKes, currency)}
@@ -173,7 +178,7 @@ export function ProviderDashboard() {
             <p className="text-[11px] text-[#6B5362] mt-1">In-progress bookings</p>
           </div>
 
-          <div className="bg-white border border-[#EFE0E7] rounded-2xl p-5">
+          <div className="bg-white border border-[#EEE6E9] rounded-[20px] p-4 sm:p-5 shadow-[0_5px_18px_rgba(53,25,35,0.045)]">
             <p className="text-xs text-[#6B5362]">Completed net</p>
             <p className="font-mono text-xl sm:text-2xl font-semibold text-[#25131F] tabular-nums mt-2">
               {formatCurrency(earnings.weeklyKes, currency)}
@@ -181,7 +186,7 @@ export function ProviderDashboard() {
             <p className="text-[11px] text-[#6B5362] mt-1">Settled bookings</p>
           </div>
 
-          <div className="bg-white border border-[#EFE0E7] rounded-2xl p-5">
+          <div className="bg-white border border-[#EEE6E9] rounded-[20px] p-4 sm:p-5 shadow-[0_5px_18px_rgba(53,25,35,0.045)]">
             <p className="text-xs text-[#6B5362]">Upcoming payouts</p>
             <p className="font-mono text-xl sm:text-2xl font-semibold text-[#D91F55] tabular-nums mt-2">
               {formatCurrency(earnings.pendingKes, currency)}
@@ -191,7 +196,7 @@ export function ProviderDashboard() {
             </p>
           </div>
 
-          <div className="bg-white border border-[#EFE0E7] rounded-2xl p-5">
+          <div className="bg-white border border-[#EEE6E9] rounded-[20px] p-4 sm:p-5 shadow-[0_5px_18px_rgba(53,25,35,0.045)]">
             <p className="text-xs text-[#6B5362] inline-flex items-center gap-1">
               <Eye className="w-3.5 h-3.5" /> Profile views
             </p>
@@ -201,7 +206,7 @@ export function ProviderDashboard() {
             <p className="text-[11px] text-[#6B5362] mt-1">Nairobi views</p>
           </div>
 
-          <div className="col-span-2 lg:col-span-1 bg-white border border-[#EFE0E7] rounded-2xl p-5">
+          <div className="col-span-2 lg:col-span-1 bg-white border border-[#EEE6E9] rounded-[20px] p-4 sm:p-5 shadow-[0_5px_18px_rgba(53,25,35,0.045)]">
             <p className="text-xs text-[#6B5362] inline-flex items-center gap-1">
               <Star className="w-3.5 h-3.5 fill-[#F42E85] text-[#F42E85]" /> Average rating
             </p>
@@ -216,7 +221,7 @@ export function ProviderDashboard() {
       </section>
 
       {/* Profile completion indicator */}
-      <section className="bg-white border border-[#EFE0E7] rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <section className="bg-white border border-[#EEE6E9] rounded-[22px] p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-[0_5px_18px_rgba(53,25,35,0.04)]">
         <div className="flex-1 space-y-2 min-w-0">
           <div className="flex items-center justify-between gap-4 text-sm">
             <span className="font-semibold text-[#25131F]">Profile completion</span>
@@ -224,9 +229,9 @@ export function ProviderDashboard() {
               {completion.percent}%
             </span>
           </div>
-          <div className="h-2 rounded-full bg-[#FCE7EF] overflow-hidden">
+          <div className="h-2.5 rounded-full bg-[#F2E8EC] overflow-hidden">
             <div
-              className="h-full bg-[#F42E85] rounded-full transition-all duration-300"
+              className="h-full bg-gradient-to-r from-[#9F3154] to-[#E15A87] rounded-full transition-all duration-300"
               style={{ width: `${completion.percent}%` }}
             />
           </div>

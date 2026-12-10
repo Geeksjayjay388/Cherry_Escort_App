@@ -9,6 +9,7 @@ interface SafeImageProps {
   isDiscreet?: boolean;
   subtleLabel?: string;
   objectPosition?: string;
+  fit?: 'cover' | 'contain';
 }
 
 export function SafeImage({
@@ -19,6 +20,7 @@ export function SafeImage({
   isDiscreet = false,
   subtleLabel,
   objectPosition = 'object-top',
+  fit = 'cover',
 }: SafeImageProps) {
   const [failed, setFailed] = useState(false);
 
@@ -85,7 +87,7 @@ export function SafeImage({
       alt={alt}
       referrerPolicy="no-referrer"
       onError={() => setFailed(true)}
-      className={`object-cover ${objectPosition} ${className}`}
+      className={`object-${fit} ${objectPosition} ${className}`}
     />
   );
 }

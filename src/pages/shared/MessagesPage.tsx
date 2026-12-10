@@ -55,6 +55,7 @@ export function MessagesPage() {
     userAccount,
     currency,
     bookings,
+    providers,
     conversations,
     activeMessages,
     paymentRequests,
@@ -139,6 +140,9 @@ export function MessagesPage() {
     scopedConversations.find((c) => c.id === activeConversationId) ??
     scopedConversations[0] ??
     null;
+  const chatProvider = currentConv
+    ? providers.find((provider) => provider.id === currentConv.providerId)
+    : undefined;
   const currentUserBlockedConversation = Boolean(
     currentConv?.isBlocked && currentConv.blockedBy === (isProvider ? 'provider' : 'client')
   );
@@ -370,16 +374,17 @@ export function MessagesPage() {
     const defaultKes =
       activeConvBooking?.totalAmountKes ??
       activeProvider?.startingPriceKes ??
-      15000;
-    const initialVal =
-      currency === 'USD'
-        ? String(Math.max(10, Math.round(defaultKes / KES_PER_USD)))
-        : String(defaultKes);
+      0;
+    const initialVal = defaultKes > 0
+      ? currency === 'USD'
+        ? String(Math.max(1, Math.round(defaultKes / KES_PER_USD)))
+        : String(defaultKes)
+      : '';
     setReqAmountInput(initialVal);
     setReqDescription(
       activeConvBooking
         ? `${activeConvBooking.serviceTitle} (${activeConvBooking.referenceCode})`
-        : `Companionship arrangement — ${currentConv.providerNeighborhood}`
+        : ''
     );
     setReqBookingId(activeConvBooking?.id ?? '');
     setPayReqModalOpen(true);
@@ -514,7 +519,7 @@ export function MessagesPage() {
                           className="w-[50px] h-[50px] rounded-full"
                         />
                       )}
-                      {!conv.isBlocked && (
+                      {!isProvider && providers.some((provider) => provider.id === conv.providerId && provider.isOnline) && !conv.isBlocked && (
                         <span className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-emerald-500 ring-2 ring-white" />
                       )}
                     </div>
@@ -621,16 +626,16 @@ export function MessagesPage() {
                       }}
                       className="min-w-0 text-left"
                     >
-                      <p className="text-[15px] font-semibold text-[#271E22] truncate">
+                      <p className="text-base sm:text-[17px] font-bold text-[#24181E] leading-tight truncate">
                         {isProvider ? currentConv.clientName : currentConv.providerName}
                       </p>
                       <p className="text-[11px] text-[#6B5362] font-medium truncate">
-                        <span className="truncate">
+                        <span className="truncate inline-flex items-center gap-1.5">
                           {currentConv.isBlocked
                             ? 'Blocked'
                             : isProvider
                             ? 'Cherry member'
-                            : currentConv.providerNeighborhood}
+                            : <><span className={`w-1.5 h-1.5 rounded-full ${chatProvider?.isOnline ? 'bg-emerald-500' : 'bg-[#A69BA0]'}`} />{chatProvider?.isOnline ? 'Online now' : 'Offline'} · {currentConv.providerNeighborhood}</>}
                         </span>
                       </p>
                     </button>
@@ -658,30 +663,6 @@ export function MessagesPage() {
                           <span>Book</span>
                         </button>
                       )
-                    )}
-                    {!currentConv.isBlocked && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => void startCall('audio')}
-                          disabled={Boolean(callStatus)}
-                          className="w-9 h-9 rounded-full bg-[#FCE7EF] hover:bg-[#F42E85] text-[#D91F55] hover:text-white disabled:opacity-50 flex items-center justify-center transition-colors"
-                          title="Start voice call"
-                          aria-label="Start voice call"
-                        >
-                          <Phone className="w-4 h-4" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void startCall('video')}
-                          disabled={Boolean(callStatus)}
-                          className="w-9 h-9 rounded-full bg-[#FCE7EF] hover:bg-[#F42E85] text-[#D91F55] hover:text-white disabled:opacity-50 flex items-center justify-center transition-colors"
-                          title="Start video call"
-                          aria-label="Start video call"
-                        >
-                          <Video className="w-4 h-4" />
-                        </button>
-                      </>
                     )}
                     <button
                       type="button"
@@ -987,7 +968,7 @@ export function MessagesPage() {
                             data-cherry-message-bubble={isMine ? 'sent' : 'received'}
                             className={`relative max-w-[82%] sm:max-w-[70%] px-3.5 py-2 text-[13.5px] leading-snug shadow-xs ${
                               isMine
-                                ? 'bg-[#C13F69] text-white border border-transparent rounded-2xl rounded-br-sm'
+                                ? 'bg-[#8F294E] text-white border border-transparent rounded-2xl rounded-br-sm'
                                 : 'bg-white text-[#351923] border border-[#EEE6E9] rounded-2xl rounded-bl-sm'
                             }`}
                           >
@@ -1243,24 +1224,24 @@ export function MessagesPage() {
 
       {/* Companion Modal: Request Payment in Chat */}
       {payReqModalOpen && currentConv && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#191316]/50 backdrop-blur-sm p-2 sm:p-4 pb-[calc(0.5rem+env(safe-area-inset-bottom))]">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#11090E]/75 backdrop-blur-md p-2 sm:p-4 pb-[calc(0.5rem+env(safe-area-inset-bottom))]">
           <form
             onSubmit={handleSubmitPaymentRequest}
             role="dialog"
             aria-modal="true"
             aria-labelledby="payment-request-title"
-            className="w-full sm:max-w-md max-h-[min(88dvh,680px)] overflow-y-auto bg-white rounded-t-2xl sm:rounded-2xl border border-[#EEE6E9] shadow-2xl"
+            className="w-full sm:max-w-lg max-h-[min(92dvh,720px)] overflow-y-auto bg-gradient-to-br from-[#2A1722]/95 via-[#21131C]/95 to-[#351923]/95 text-white rounded-t-[28px] sm:rounded-[28px] border border-white/20 shadow-[0_30px_100px_rgba(0,0,0,0.5)] backdrop-blur-2xl"
           >
-            <div className="sticky top-0 z-10 px-4 sm:px-5 py-3.5 border-b border-[#EEE6E9] bg-white/95 backdrop-blur-md flex items-center justify-between">
+            <div className="sticky top-0 z-10 px-5 sm:px-7 py-5 border-b border-white/10 bg-[#25131F]/80 backdrop-blur-xl flex items-center justify-between">
               <div className="flex items-center gap-3 min-w-0">
-                <div className="w-10 h-10 rounded-xl bg-[#F7E9ED] text-[#9F3154] flex items-center justify-center shrink-0">
+                <div className="w-11 h-11 rounded-2xl bg-[#E43E7A]/15 border border-[#F17DA5]/25 text-[#FF8BB5] flex items-center justify-center shrink-0">
                   <Wallet className="w-5 h-5" />
                 </div>
                 <div className="min-w-0">
-                  <h3 id="payment-request-title" className="text-base font-semibold text-[#351923]">
+                  <h3 id="payment-request-title" className="text-lg font-semibold text-white">
                     Request payment
                   </h3>
-                  <p className="text-xs text-[#8D8187] truncate">
+                  <p className="text-xs text-white/65 truncate">
                     Send a secure request to {currentConv.clientName}
                   </p>
                 </div>
@@ -1268,19 +1249,19 @@ export function MessagesPage() {
               <button
                 type="button"
                 onClick={() => setPayReqModalOpen(false)}
-                className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-full text-[#8D8187] hover:bg-[#F7E9ED]"
+                className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-full text-white/70 hover:bg-white/10"
                 aria-label="Close"
               >
                 <X className="w-4.5 h-4.5" />
               </button>
             </div>
 
-            <div className="p-4 sm:p-5 space-y-4">
+            <div className="p-5 sm:p-7 space-y-5">
               <div>
-                <label htmlFor="payment-request-amount" className="block text-xs font-semibold text-[#351923] mb-2">
+                <label htmlFor="payment-request-amount" className="block text-xs font-semibold text-white/80 mb-2">
                   Amount requested
                 </label>
-                <div className="flex items-center gap-3 rounded-xl border border-[#EEE6E9] bg-[#FFF9FA] px-3.5 focus-within:border-[#C13F69] focus-within:ring-2 focus-within:ring-[#C13F69]/10">
+                <div className="flex items-center gap-3 rounded-[18px] border border-white/15 bg-white/[0.08] px-4 focus-within:border-[#F17DA5]/70 focus-within:ring-2 focus-within:ring-[#E43E7A]/20 backdrop-blur-xl">
                   <input
                     id="payment-request-amount"
                     type="number"
@@ -1290,33 +1271,33 @@ export function MessagesPage() {
                     value={reqAmountInput}
                     onChange={(e) => setReqAmountInput(e.target.value)}
                     aria-label={`Amount in ${currency}`}
-                    className="w-full h-14 bg-transparent text-2xl font-semibold text-[#351923] tabular-nums focus:outline-none"
+                    className="w-full h-16 bg-transparent text-3xl font-semibold text-white tabular-nums placeholder:text-white/35 focus:outline-none"
                   />
-                  <span className="shrink-0 rounded-lg bg-white border border-[#EEE6E9] px-2.5 py-1.5 text-xs font-semibold text-[#6B5362]">
+                  <span className="shrink-0 rounded-xl bg-white/10 border border-white/15 px-3 py-2 text-xs font-semibold text-white/85">
                     {currency}
                   </span>
                 </div>
                 {parsedReqAmountKes > 0 && (
-                  <div className="mt-3 rounded-xl border border-[#EEE6E9] bg-white p-3.5 space-y-2">
+                  <div className="mt-3 rounded-[18px] border border-white/10 bg-white/[0.055] p-4 space-y-3 backdrop-blur-xl">
                     <div className="flex items-center justify-between gap-3 text-xs">
-                      <span className="text-[#8D8187]">Client pays</span>
-                      <span className="font-semibold text-[#351923] tabular-nums">
+                      <span className="text-white/60">Client pays</span>
+                      <span className="font-semibold text-white tabular-nums">
                         {formatCurrency(parsedReqAmountKes, currency)}
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-3 text-xs">
-                      <span className="text-[#8D8187]">Cherry service fee (10%)</span>
-                      <span className="text-[#6B5362] tabular-nums">
+                      <span className="text-white/60">Cherry service fee (10%)</span>
+                      <span className="text-white/75 tabular-nums">
                         {formatCurrency(Math.round(parsedReqAmountKes * 0.1), currency)}
                       </span>
                     </div>
-                    <div className="border-t border-[#EEE6E9] pt-2 flex items-center justify-between gap-3 text-sm">
-                      <span className="font-semibold text-[#351923]">Estimated payout</span>
-                      <span className="font-semibold text-[#9F3154] tabular-nums">
+                    <div className="border-t border-white/10 pt-3 flex items-center justify-between gap-3 text-sm">
+                      <span className="font-semibold text-white">Estimated payout</span>
+                      <span className="font-semibold text-[#FF8BB5] tabular-nums">
                         {formatCurrency(parsedReqAmountKes - Math.round(parsedReqAmountKes * 0.1), currency)}
                       </span>
                     </div>
-                    <p className="text-[10px] text-[#8D8187] tabular-nums">
+                    <p className="text-[10px] text-white/50 tabular-nums">
                       {formatCurrencyDual(parsedReqAmountKes, currency)}
                     </p>
                   </div>
@@ -1324,7 +1305,7 @@ export function MessagesPage() {
               </div>
 
               <div>
-                <label htmlFor="payment-request-note" className="block text-xs font-semibold text-[#351923] mb-1.5">
+                <label htmlFor="payment-request-note" className="block text-xs font-semibold text-white/80 mb-1.5">
                   What is this request for?
                 </label>
                 <textarea
@@ -1334,20 +1315,20 @@ export function MessagesPage() {
                   value={reqDescription}
                   onChange={(e) => setReqDescription(e.target.value)}
                   placeholder="Add an agreed service or booking note"
-                  className="w-full px-3.5 py-3 rounded-xl border border-[#EEE6E9] bg-white text-sm text-[#351923] placeholder:text-[#8D8187] focus:border-[#C13F69] focus:outline-none resize-none"
+                  className="w-full px-4 py-3.5 rounded-[16px] border border-white/15 bg-white/[0.07] text-sm text-white placeholder:text-white/40 focus:border-[#F17DA5]/70 focus:outline-none resize-none"
                 />
               </div>
 
               {conversationBookings.length > 0 && (
                 <div>
-                  <label htmlFor="payment-request-booking" className="block text-xs font-semibold text-[#351923] mb-1.5">
+                  <label htmlFor="payment-request-booking" className="block text-xs font-semibold text-white/80 mb-1.5">
                     Link a booking <span className="font-normal text-[#8D8187]">(optional)</span>
                   </label>
                   <select
                     id="payment-request-booking"
                     value={reqBookingId}
                     onChange={(e) => setReqBookingId(e.target.value)}
-                    className="w-full h-11 px-3 rounded-xl border border-[#EEE6E9] text-sm text-[#351923] bg-white focus:border-[#C13F69] focus:outline-none"
+                    className="w-full h-12 px-3.5 rounded-[16px] border border-white/15 text-sm text-white bg-white/[0.07] focus:border-[#F17DA5]/70 focus:outline-none"
                   >
                     <option value="">Standalone chat agreement</option>
                     {conversationBookings.map((b) => (
@@ -1359,25 +1340,25 @@ export function MessagesPage() {
                 </div>
               )}
 
-              <div className="rounded-xl bg-[#F7E9ED]/60 border border-[#EEE6E9] p-3 text-xs text-[#6B5362] flex items-start gap-2.5">
-                <ShieldCheck className="w-4 h-4 text-[#9F3154] shrink-0 mt-0.5" />
+              <div className="rounded-[17px] bg-[#F4A6C0]/[0.08] border border-[#F4A6C0]/15 p-4 text-xs text-white/70 flex items-start gap-2.5">
+                <ShieldCheck className="w-4 h-4 text-[#FF8BB5] shrink-0 mt-0.5" />
                 <p className="leading-relaxed">
                   The client can pay into Cherry escrow and confirm completion to release your payout. The estimated payout above includes the 10% service fee.
                 </p>
               </div>
 
-              <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-1">
+              <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-2">
                 <button
                   type="button"
                   onClick={() => setPayReqModalOpen(false)}
-                  className="h-11 px-4 rounded-xl border border-[#EEE6E9] text-sm font-semibold text-[#6B5362] hover:bg-[#FFF9FA]"
+                  className="h-12 px-5 rounded-full border border-white/20 text-sm font-semibold text-white/80 hover:bg-white/10"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={sendingPayReq || parsedReqAmountKes < 100 || !reqDescription.trim()}
-                  className="h-11 px-5 rounded-xl bg-[#C13F69] hover:bg-[#9F3154] disabled:opacity-50 text-white text-sm font-semibold transition-colors"
+                  className="h-12 px-6 rounded-full bg-gradient-to-r from-[#EE4D88] to-[#D92368] hover:from-[#F45E96] hover:to-[#E33476] disabled:opacity-50 text-white text-sm font-semibold transition-all shadow-[0_8px_22px_rgba(217,35,104,0.28)]"
                 >
                   {sendingPayReq ? 'Sending...' : 'Send payment request'}
                 </button>

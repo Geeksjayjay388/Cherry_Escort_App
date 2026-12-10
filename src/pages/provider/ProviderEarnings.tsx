@@ -14,14 +14,12 @@ import { Download, Info } from 'lucide-react';
 import { useCherry } from '../../hooks/useCherry';
 import { downloadCsv, formatCurrency, formatDate, KES_PER_USD } from '../../utils/format';
 
-const BASELINE_MONTHLY_KES = [
-  { label: 'Jul', payoutKes: 125000 },
-  { label: 'Aug', payoutKes: 164000 },
-  { label: 'Sep', payoutKes: 148000 },
-  { label: 'Oct', payoutKes: 192000 },
-  { label: 'Nov', payoutKes: 234000 },
-  { label: 'Dec', payoutKes: 0 },
-];
+const toDateKey = (date: Date) => {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
 
 export function ProviderEarnings() {
   const { firebaseUser, activeProvider, bookings, paymentRequests, currency } = useCherry();
@@ -95,6 +93,13 @@ export function ProviderEarnings() {
     [ledgerRows, txFilter]
   );
 
+  const today = new Date();
+  const todayKey = toDateKey(today);
+  const weekStart = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  weekStart.setDate(weekStart.getDate() - ((weekStart.getDay() + 6) % 7));
+  const weekStartKey = toDateKey(weekStart);
+  const monthStartKey = toDateKey(new Date(today.getFullYear(), today.getMonth(), 1));
+
   const metrics = useMemo(() => {
     const completed = ledgerRows.filter((t) => t.status === 'completed');
     const pending = ledgerRows.filter((t) => t.status === 'pending');
@@ -103,44 +108,61 @@ export function ProviderEarnings() {
       .reduce((acc, p) => acc + p.providerPayoutKes, 0);
     const completedKes = completed.reduce((acc, t) => acc + t.netPayoutKes, 0);
     const pendingKes = pending.reduce((acc, t) => acc + t.netPayoutKes, 0);
-    const weeklyKes = completed.slice(0, 3).reduce((acc, t) => acc + t.netPayoutKes, 0);
-    const dailyKes = completed[0]?.netPayoutKes ?? 0;
+    const weeklyKes = completed
+      .filter((t) => t.date >= weekStartKey && t.date <= todayKey)
+      .reduce((acc, t) => acc + t.netPayoutKes, 0);
+    const dailyKes = completed
+      .filter((t) => t.date === todayKey)
+      .reduce((acc, t) => acc + t.netPayoutKes, 0);
+    const monthlyKes = completed
+      .filter((t) => t.date >= monthStartKey && t.date <= todayKey)
+      .reduce((acc, t) => acc + t.netPayoutKes, 0);
     return {
       lifetimeKes: completedKes,
       dailyKes,
       weeklyKes,
-      monthlyKes: completedKes,
+      monthlyKes,
       pendingKes,
       heldEscrowKes,
       completedCount: completed.length,
     };
-  }, [ledgerRows, myPaymentRequests]);
+  }, [ledgerRows, myPaymentRequests, weekStartKey, todayKey, monthStartKey]);
 
   const toChartVal = (kes: number) =>
     currency === 'USD' ? Math.round(kes / KES_PER_USD) : Math.round(kes);
 
   const dynamicMonthlySeries = useMemo(() => {
-    return BASELINE_MONTHLY_KES.map((row, idx) => ({
-      label: row.label,
-      payout: toChartVal(idx === BASELINE_MONTHLY_KES.length - 1 ? Math.max(metrics.monthlyKes, 45000) : row.payoutKes),
-    }));
-  }, [metrics.monthlyKes, currency]);
+    return Array.from({ length: 6 }, (_, index) => {
+      const month = new Date(today.getFullYear(), today.getMonth() - (5 - index), 1);
+      const year = month.getFullYear();
+      const monthIndex = month.getMonth();
+      const payoutKes = ledgerRows
+        .filter((row) => {
+          if (row.status !== 'completed') return false;
+          const rowDate = new Date(`${row.date}T00:00:00`);
+          return rowDate.getFullYear() === year && rowDate.getMonth() === monthIndex;
+        })
+        .reduce((sum, row) => sum + row.netPayoutKes, 0);
+      return {
+        label: month.toLocaleDateString('en', { month: 'short' }),
+        payout: toChartVal(payoutKes),
+      };
+    });
+  }, [ledgerRows, currency, todayKey]);
 
   const weeklySeries = useMemo(() => {
-    const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-    const totals = [0, 0, 0, 0, 0, 0, 0];
-    for (const row of ledgerRows.filter((r) => r.status !== 'cancelled')) {
-      const d = new Date(row.date);
-      if (!Number.isNaN(d.getTime())) {
-        const idx = (d.getDay() + 6) % 7;
-        totals[idx] += row.netPayoutKes;
-      }
-    }
-    return days.map((label, i) => ({
-      label,
-      payout: toChartVal(totals[i]),
-    }));
-  }, [ledgerRows, currency]);
+    return Array.from({ length: 7 }, (_, index) => {
+      const date = new Date(today.getFullYear(), today.getMonth(), today.getDate() - (6 - index));
+      const dateKey = toDateKey(date);
+      const payoutKes = ledgerRows
+        .filter((row) => row.status === 'completed' && row.date === dateKey)
+        .reduce((sum, row) => sum + row.netPayoutKes, 0);
+      return {
+        label: date.toLocaleDateString('en', { weekday: 'short' }),
+        payout: toChartVal(payoutKes),
+      };
+    });
+  }, [ledgerRows, currency, todayKey]);
 
   const handleExportCsv = () => {
     downloadCsv(
@@ -193,7 +215,7 @@ export function ProviderEarnings() {
         {[
           { label: 'Released & settled', value: formatCurrency(metrics.lifetimeKes, currency), sub: `${metrics.completedCount} completed` },
           { label: 'Held in Cherry Escrow', value: formatCurrency(metrics.heldEscrowKes, currency), sub: 'Releases after service', accent: true },
-          { label: 'Latest settled', value: formatCurrency(metrics.dailyKes, currency), sub: 'Most recent payout' },
+          { label: 'Settled this month', value: formatCurrency(metrics.monthlyKes, currency), sub: 'Completed payouts' },
           { label: 'Active pipeline', value: formatCurrency(metrics.pendingKes, currency), sub: 'Confirmed / active' },
           { label: 'Display currency', value: currency, sub: currency === 'KES' ? 'Kenyan Shillings' : 'US Dollars' },
         ].map((kpi) => (

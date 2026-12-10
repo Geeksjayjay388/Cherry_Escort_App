@@ -181,15 +181,17 @@ export function ClientDiscover() {
       {/* Search & Primary Filter Toolbar */}
       <div className="bg-transparent sm:bg-white sm:border sm:border-[#EFE0E7] rounded-2xl sm:p-4 space-y-3 sm:space-y-4">
           <div className="flex flex-col md:flex-row gap-3">
-          <div className="relative flex-1">
-            <Search className="w-4 h-4 text-[#6B5362] absolute left-3.5 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={exploreSearchQuery}
-              onChange={(e) => setExploreSearchQuery(e.target.value)}
-              placeholder="Search name, Westlands, language, or occasion..."
-              className="w-full h-11 pl-10 pr-4 rounded-2xl border border-[#EEE6E9] bg-white text-sm text-[#351923] placeholder:text-[#9A8B91] shadow-[0_2px_10px_rgba(53,25,35,0.04)] focus:border-[#C13F69] focus:bg-white focus:outline-none"
-            />
+          <div className="flex-1 min-w-0 space-y-2.5">
+            <div className="relative">
+              <Search className="w-4 h-4 text-[#6B5362] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={exploreSearchQuery}
+                onChange={(e) => setExploreSearchQuery(e.target.value)}
+                placeholder="Search name, Westlands, language, or occasion..."
+                className="w-full h-11 pl-10 pr-4 rounded-2xl border border-[#EEE6E9] bg-white text-sm text-[#351923] placeholder:text-[#9A8B91] shadow-[0_2px_10px_rgba(53,25,35,0.04)] focus:border-[#C13F69] focus:bg-white focus:outline-none"
+              />
+            </div>
             <div className="flex gap-2 overflow-x-auto no-scrollbar -mx-1 px-1 pb-1">
               {[
                 { id: 'all' as const, label: 'All' },

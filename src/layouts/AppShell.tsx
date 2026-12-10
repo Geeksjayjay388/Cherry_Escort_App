@@ -139,13 +139,13 @@ export function AppShell({ children }: AppShellProps) {
     <div data-cherry-app="" className="min-h-screen bg-[#FFF8FB] text-[#25131F] flex">
       {/* Desktop Sidebar ONLY (hidden on mobile & small tablet) */}
       <aside
-        className={`hidden lg:flex lg:flex-col lg:w-64 lg:fixed lg:inset-y-0 lg:left-0 z-30 border-r ${
+        className={`hidden lg:flex lg:flex-col lg:w-[264px] lg:fixed lg:inset-y-0 lg:left-0 z-30 border-r shadow-[8px_0_30px_rgba(53,25,35,0.035)] ${
           isAdmin
             ? 'bg-[#25131F] text-white border-white/10'
             : 'bg-white text-[#25131F] border-[#EFE0E7]'
         }`}
       >
-        <div className="px-6 h-16 flex items-center justify-between border-b border-current/8">
+        <div className="px-5 h-[76px] flex items-center justify-between border-b border-current/8">
           <button
             type="button"
             onClick={() => {
@@ -167,7 +167,7 @@ export function AppShell({ children }: AppShellProps) {
         </div>
 
         {/* Primary sidebar navigation */}
-        <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto" aria-label="Sidebar navigation">
+        <nav className="flex-1 px-3.5 py-6 space-y-1.5 overflow-y-auto" aria-label="Sidebar navigation">
           {role === 'client' && (
             <>
               {clientNav.map((item) => {
@@ -180,10 +180,10 @@ export function AppShell({ children }: AppShellProps) {
                     key={item.id}
                     type="button"
                     onClick={() => navigateClient(item.id)}
-                    className={`w-full flex items-center justify-between gap-3 px-3.5 h-11 rounded-xl text-sm font-medium transition-colors ${
+                    className={`w-full flex items-center justify-between gap-3 px-3.5 h-11 rounded-[13px] text-[13px] font-medium transition-all ${
                       active
-                        ? 'bg-[#FCE7EF] text-[#D91F55]'
-                        : 'text-[#6B5362] hover:bg-[#FFF8FB] hover:text-[#25131F]'
+                        ? 'bg-[#F7E9ED] text-[#8F294E] shadow-[inset_3px_0_0_#C13F69]'
+                        : 'text-[#776A70] hover:bg-[#FAF6F7] hover:text-[#351923]'
                     }`}
                   >
                     <span className="flex items-center gap-3 min-w-0">
@@ -232,10 +232,10 @@ export function AppShell({ children }: AppShellProps) {
                     key={item.id}
                     type="button"
                     onClick={() => navigateProvider(item.id)}
-                    className={`w-full flex items-center justify-between gap-3 px-3.5 h-11 rounded-xl text-sm font-medium transition-colors ${
+                    className={`w-full flex items-center justify-between gap-3 px-3.5 h-11 rounded-[13px] text-[13px] font-medium transition-all ${
                       active
-                        ? 'bg-[#FCE7EF] text-[#D91F55]'
-                        : 'text-[#6B5362] hover:bg-[#FFF8FB] hover:text-[#25131F]'
+                        ? 'bg-[#F7E9ED] text-[#8F294E] shadow-[inset_3px_0_0_#C13F69]'
+                        : 'text-[#776A70] hover:bg-[#FAF6F7] hover:text-[#351923]'
                     }`}
                   >
                     <span className="flex items-center gap-3 min-w-0">
@@ -425,7 +425,7 @@ export function AppShell({ children }: AppShellProps) {
       </aside>
 
       {/* Main Content Area */}
-      <div className="flex-1 flex flex-col min-w-0 lg:pl-64">
+        <div className="flex-1 flex flex-col min-w-0 lg:pl-[264px]">
         {/* Compact Top Bar (<=52px mobile, 64px desktop) */}
         <header data-cherry-header="" className="sticky top-0 z-30 h-[52px] lg:h-16 bg-white/92 backdrop-blur-md border-b border-[#EFE0E7] px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
           {/* Left: Logo on mobile, contextual heading on desktop */}
@@ -524,7 +524,7 @@ export function AppShell({ children }: AppShellProps) {
           className={
             isMessagesRoute
               ? 'flex-1 w-full min-h-0 max-w-none mx-0 px-0 py-0 pb-0'
-              : `flex-1 w-full max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 py-4 sm:py-5 lg:py-8 pb-24 lg:pb-12 ${role === 'client' && clientRoute === 'home' ? 'client-home-main' : ''}`
+              : `flex-1 w-full max-w-[1480px] mx-auto px-3.5 sm:px-6 lg:px-6 py-4 sm:py-5 lg:py-7 pb-24 lg:pb-12 ${role === 'client' && clientRoute === 'home' ? 'client-home-main' : ''}`
           }
         >
           {children}

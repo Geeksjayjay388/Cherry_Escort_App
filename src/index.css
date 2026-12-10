@@ -178,7 +178,10 @@
 }
 
 .client-home-main > [data-cherry-home-hero] {
-  margin-inline: -0.875rem;
+  width: 100vw;
+  max-width: 100vw;
+  margin-left: calc(50% - 50vw);
+  margin-right: calc(50% - 50vw);
   border-radius: 0 0 24px 24px;
 }
 
@@ -188,7 +191,6 @@
   }
 
   .client-home-main > [data-cherry-home-hero] {
-    margin-inline: -1.5rem;
     border-radius: 0 0 28px 28px;
   }
 }
@@ -234,7 +236,7 @@
 }
 
 [data-cherry-message-bubble="sent"] {
-  background-color: #C13F69;
+  background-color: #82334F;
   border-color: transparent;
   border-radius: 20px 20px 5px 20px;
   color: #fff;
@@ -262,6 +264,20 @@
 [data-cherry-chat-shell] input:focus-visible,
 [data-cherry-chat-shell] textarea:focus-visible {
   outline-color: #C13F69;
+}
+
+[data-provider-profile] .bg-white.border {
+  border-color: #EEE6E9;
+  border-radius: 20px;
+  box-shadow: 0 6px 22px rgba(53, 25, 35, 0.045);
+}
+
+[data-provider-profile] input:focus,
+[data-provider-profile] textarea:focus,
+[data-provider-profile] select:focus {
+  outline: none;
+  border-color: #C13F69;
+  box-shadow: 0 0 0 3px rgba(193, 63, 105, 0.1);
 }
 
 [data-cherry-chat] textarea {

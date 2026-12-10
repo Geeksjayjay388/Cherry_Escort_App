@@ -71,18 +71,19 @@ export function ProviderBookings() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8 sm:space-y-9 max-w-6xl">
       <div>
-        <h1 className="font-display text-3xl sm:text-4xl font-semibold text-[#25131F]">
+        <p className="text-[11px] uppercase tracking-[0.18em] text-[#9F3154] font-semibold mb-1">Schedule</p>
+        <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-[#351923]">
           Booking management
         </h1>
-        <p className="text-sm text-[#6B5362] mt-1">
-          Update engagement statuses in real time for {activeProvider?.displayName || 'your profile'}.
+        <p className="text-sm text-[#7D7177] mt-1.5">
+          Manage requests and engagements for {activeProvider?.displayName || 'your profile'}.
         </p>
       </div>
 
       {/* Tabs */}
-      <div className="flex items-center gap-1 p-1 bg-white border border-[#EFE0E7] rounded-xl overflow-x-auto no-scrollbar">
+      <div className="flex items-center gap-1 p-1.5 bg-[#F1EDEF] border border-[#EAE4E7] rounded-2xl overflow-x-auto no-scrollbar w-fit max-w-full">
         {[
           { id: 'pending' as const, label: 'Pending', count: grouped.pending.length },
           { id: 'upcoming' as const, label: 'Upcoming', count: grouped.upcoming.length },
@@ -96,8 +97,8 @@ export function ProviderBookings() {
             onClick={() => setTab(item.id)}
             className={`h-10 px-4 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 tabular-nums transition-colors ${
               tab === item.id
-                ? 'bg-[#25131F] text-white font-semibold'
-                : 'text-[#6B5362] hover:text-[#25131F]'
+                ? 'bg-white text-[#351923] font-semibold shadow-[0_2px_7px_rgba(35,23,29,0.09)]'
+                : 'text-[#776A70] hover:text-[#351923]'
             }`}
           >
             {item.label} ({item.count})
@@ -122,20 +123,20 @@ export function ProviderBookings() {
             return (
               <article
                 key={bk.id}
-                className="bg-white border border-[#EFE0E7] rounded-2xl p-5 space-y-4"
+                className="bg-white border border-[#EBE5E8] rounded-[22px] p-4 sm:p-6 space-y-5 shadow-[0_6px_24px_rgba(53,25,35,0.045)] hover:shadow-[0_10px_30px_rgba(53,25,35,0.075)] transition-shadow"
               >
                 <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
                   <div className="flex items-start gap-3.5 min-w-0">
-                    <div className="w-12 h-12 rounded-xl bg-[#25131F] text-white text-sm font-semibold flex items-center justify-center shrink-0">
+                    <div className="w-[52px] h-[52px] rounded-[17px] bg-[#F1EDEF] text-[#51464B] text-sm font-semibold flex items-center justify-center shrink-0">
                       {bk.clientInitials}
                     </div>
                     <div className="min-w-0">
-                      <p className="text-xs text-[#6B5362] tabular-nums">
+                      <p className="text-[11px] text-[#81767B] tabular-nums">
                         <span className={`font-semibold ${meta.textClass}`}>{meta.label}</span>
                         {' · '}
                         {bk.referenceCode}
                       </p>
-                      <h3 className="font-display text-xl font-semibold text-[#25131F] mt-0.5">
+                      <h3 className="font-display text-xl font-semibold text-[#351923] mt-1">
                         {bk.clientName}
                       </h3>
                       <p className="text-sm text-[#43303C]">{bk.serviceTitle}</p>
@@ -155,8 +156,8 @@ export function ProviderBookings() {
                       </div>
                     </div>
                   </div>
-                  <div className="sm:text-right shrink-0">
-                    <p className="font-mono text-lg font-semibold text-[#25131F] tabular-nums">
+                  <div className="sm:text-right shrink-0 rounded-2xl bg-[#FBF7F8] px-4 py-2.5 sm:bg-transparent sm:px-0 sm:py-0">
+                    <p className="font-mono text-lg font-semibold text-[#351923] tabular-nums">
                       {formatCurrency(bk.providerPayoutKes, currency)}
                     </p>
                     <p className="text-[11px] text-[#6B5362]">Net payout ({currency})</p>

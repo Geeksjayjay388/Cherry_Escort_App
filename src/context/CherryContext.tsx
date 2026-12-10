@@ -764,6 +764,7 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
       query(collection(db, 'notifications'), where('recipientId', '==', uid), limit(50)),
       (snap) => {
         const list: AppNotification[] = snap.docs
+          .filter((d) => d.data().type === 'payment')
           .map((d) => {
             const data = d.data();
             return {

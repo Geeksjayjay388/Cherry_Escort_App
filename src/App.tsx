@@ -21,6 +21,7 @@ import { ToastContainer } from './components/ToastContainer';
 import { CherryLogo } from './components/CherryLogo';
 import { AgeGateModal, AgeGateStatus } from './components/AgeGateModal';
 import { FloatingCherryInstall } from './components/FloatingCherryInstall';
+import { GetAppPage } from './pages/shared/GetAppPage';
 import { auth } from './lib/firebase';
 import { ASSET_IMAGES } from './services/marketplaceData';
 
@@ -145,6 +146,10 @@ function CherryRouter() {
         <ToastContainer />
       </div>
     );
+  }
+
+  if (window.location.pathname === '/get-app') {
+    return <GetAppPage />;
   }
 
   if (!firebaseUser || needsOnboarding) {
