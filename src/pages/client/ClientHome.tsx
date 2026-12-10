@@ -7,6 +7,7 @@ import {
   Search,
 } from 'lucide-react';
 import { useCherry } from '../../hooks/useCherry';
+import { useTimeGreeting } from '../../hooks/useTimeGreeting';
 import {
   ASSET_IMAGES,
   KENYA_CITIES,
@@ -76,13 +77,7 @@ export function ClientHome() {
   };
 
   const firstName = (userAccount?.displayName || 'Member').split(' ')[0];
-
-  const greeting = (() => {
-    const h = new Date().getHours();
-    if (h < 12) return 'Good morning';
-    if (h < 18) return 'Good afternoon';
-    return 'Good evening';
-  })();
+  const greeting = useTimeGreeting();
 
   return (
     <div data-cherry-client-home="" className="space-y-12 sm:space-y-16 lg:space-y-20">
@@ -233,7 +228,7 @@ export function ClientHome() {
         </div>
 
         {nearbyProviders.length > 0 ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4 sm:gap-5">
+          <div className="grid grid-cols-2 sm:grid-cols-2 xl:grid-cols-3 gap-3 sm:gap-5">
             {nearbyProviders.map((provider) => (
               <ProviderCard
                 key={provider.id}

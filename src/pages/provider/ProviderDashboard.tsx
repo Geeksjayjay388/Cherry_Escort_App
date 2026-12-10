@@ -21,6 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import { useCherry } from '../../hooks/useCherry';
+import { useTimeGreeting } from '../../hooks/useTimeGreeting';
 import { SafeImage } from '../../components/SafeImage';
 import { ASSET_IMAGES, getKenyaCityLabel } from '../../services/marketplaceData';
 import {
@@ -119,12 +120,7 @@ export function ProviderDashboard() {
       ? `${activeProvider.neighborhood}, ${activeProvider.city}`
       : getKenyaCityLabel(activeProvider.neighborhood);
 
-  const greeting = (() => {
-    const h = new Date().getHours();
-    if (h < 12) return 'Good morning';
-    if (h < 18) return 'Good afternoon';
-    return 'Good evening';
-  })();
+  const greeting = useTimeGreeting();
 
   const quickActions = [
     {

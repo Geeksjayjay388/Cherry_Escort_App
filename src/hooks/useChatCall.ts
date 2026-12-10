@@ -57,6 +57,36 @@ function isFreshRingingCall(data: Record<string, unknown>): boolean {
   return true;
 }
 
+function formatCallError(err: unknown, fallback: string): string {
+  if (err && typeof err === 'object') {
+    const maybeCode = (err as { code?: unknown }).code;
+    const maybeName = (err as { name?: unknown }).name;
+    const maybeMsg = (err as { message?: unknown }).message;
+    const msgLower = typeof maybeMsg === 'string' ? maybeMsg.toLowerCase() : '';
+
+    if (maybeCode === 'permission-denied' || msgLower.includes('insufficient permissions')) {
+      return 'Call session could not be authorized. Please refresh and verify your account.';
+    }
+    if (
+      maybeName === 'NotAllowedError' ||
+      maybeName === 'PermissionDeniedError' ||
+      msgLower.includes('permission denied')
+    ) {
+      return 'Microphone or camera permission was blocked. Allow access in your browser site settings and reload.';
+    }
+    if (maybeName === 'NotFoundError' || maybeName === 'DevicesNotFoundError') {
+      return 'No working microphone or camera was found on this device.';
+    }
+    if (maybeName === 'NotReadableError' || maybeName === 'TrackStartError') {
+      return 'Your microphone or camera is currently in use by another app or tab.';
+    }
+    if (typeof maybeMsg === 'string' && maybeMsg.trim()) {
+      return maybeMsg;
+    }
+  }
+  return fallback;
+}
+
 export function useChatCall({
   conversationId,
   uid,
@@ -235,7 +265,7 @@ export function useChatCall({
     }
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: true,
-      video: mode === 'video' ? { facingMode: 'user' } : false,
+      video: mode === 'video' ? { facingMode: { ideal: 'user' } } : false,
     });
     localStreamRef.current = stream;
     setLocalStream(stream);
@@ -437,9 +467,10 @@ export function useChatCall({
         setCallMode(null);
         setCallStatus(null);
         setError(
-          callError instanceof Error
-            ? callError.message
-            : 'Could not start the call. Check camera or microphone permission and try again.'
+          formatCallError(
+            callError,
+            'Could not start the call. Check camera or microphone permission and try again.'
+          )
         );
       }
     },
@@ -499,7 +530,7 @@ export function useChatCall({
       setCallId(null);
       setCallMode(null);
       setCallStatus(null);
-      setError(callError instanceof Error ? callError.message : 'Could not answer the call.');
+      setError(formatCallError(callError, 'Could not answer the call.'));
     } finally {
       setIsAcceptingCall(false);
     }
@@ -612,7 +643,7 @@ export function useChatCall({
       }
       try {
         const camStream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode },
+          video: { facingMode: { ideal: facingMode } },
         });
         const [videoTrack] = camStream.getVideoTracks();
         if (!videoTrack) return;
@@ -637,7 +668,7 @@ export function useChatCall({
           updatedAt: serverTimestamp(),
         });
       } catch (camErr) {
-        setError(camErr instanceof Error ? camErr.message : 'Could not enable camera.');
+        setError(formatCallError(camErr, 'Could not enable camera.'));
       }
     }
   }, [callId, conversationId, facingMode, uid]);
@@ -658,7 +689,7 @@ export function useChatCall({
     try {
       if (stream.getVideoTracks().length === 0) {
         const camStream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode },
+          video: { facingMode: { ideal: facingMode } },
         });
         const [videoTrack] = camStream.getVideoTracks();
         if (!videoTrack) throw new Error('No camera track available.');
@@ -694,9 +725,10 @@ export function useChatCall({
       });
     } catch (upgradeErr) {
       setError(
-        upgradeErr instanceof Error
-          ? upgradeErr.message
-          : 'Could not switch to video call. Check camera permissions.'
+        formatCallError(
+          upgradeErr,
+          'Could not switch to video call. Check camera permissions.'
+        )
       );
     } finally {
       setSwitchingToVideo(false);
