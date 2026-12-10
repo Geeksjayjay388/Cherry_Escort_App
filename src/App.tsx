@@ -1,28 +1,30 @@
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { CherryProvider, useCherry } from './context/CherryContext';
-import { AuthExperience } from './pages/auth/AuthExperience';
 import { AppShell } from './layouts/AppShell';
-import { ClientHome } from './pages/client/ClientHome';
-import { ClientDiscover } from './pages/client/ClientDiscover';
-import { ProviderDetailPage } from './pages/client/ProviderDetailPage';
-import { ClientBookings } from './pages/client/ClientBookings';
-import { ClientProfile } from './pages/client/ClientProfile';
-import { ProviderDashboard } from './pages/provider/ProviderDashboard';
-import { ProviderRequests } from './pages/provider/ProviderRequests';
-import { ProviderBookings } from './pages/provider/ProviderBookings';
-import { ProviderProfileEditor } from './pages/provider/ProviderProfileEditor';
-import { ProviderEarnings } from './pages/provider/ProviderEarnings';
-import { MessagesPage } from './pages/shared/MessagesPage';
-import { NotificationsPage } from './pages/shared/NotificationsPage';
-import { AdminDashboard } from './pages/admin/AdminDashboard';
-import { BookingWizardModal } from './components/BookingWizardModal';
-import { EmergencyModal, ReportModal } from './components/SafetyModals';
 import { ToastContainer } from './components/ToastContainer';
 import { CherryLogo } from './components/CherryLogo';
 import { AgeGateModal, AgeGateStatus } from './components/AgeGateModal';
-import { FloatingCherryInstall } from './components/FloatingCherryInstall';
-import { GetAppPage } from './pages/shared/GetAppPage';
 import { auth } from './lib/firebase';
+
+const AuthExperience = lazy(() => import('./pages/auth/AuthExperience').then((m) => ({ default: m.AuthExperience })));
+const ClientHome = lazy(() => import('./pages/client/ClientHome').then((m) => ({ default: m.ClientHome })));
+const ClientDiscover = lazy(() => import('./pages/client/ClientDiscover').then((m) => ({ default: m.ClientDiscover })));
+const ProviderDetailPage = lazy(() => import('./pages/client/ProviderDetailPage').then((m) => ({ default: m.ProviderDetailPage })));
+const ClientBookings = lazy(() => import('./pages/client/ClientBookings').then((m) => ({ default: m.ClientBookings })));
+const ClientProfile = lazy(() => import('./pages/client/ClientProfile').then((m) => ({ default: m.ClientProfile })));
+const ProviderDashboard = lazy(() => import('./pages/provider/ProviderDashboard').then((m) => ({ default: m.ProviderDashboard })));
+const ProviderRequests = lazy(() => import('./pages/provider/ProviderRequests').then((m) => ({ default: m.ProviderRequests })));
+const ProviderBookings = lazy(() => import('./pages/provider/ProviderBookings').then((m) => ({ default: m.ProviderBookings })));
+const ProviderProfileEditor = lazy(() => import('./pages/provider/ProviderProfileEditor').then((m) => ({ default: m.ProviderProfileEditor })));
+const ProviderEarnings = lazy(() => import('./pages/provider/ProviderEarnings').then((m) => ({ default: m.ProviderEarnings })));
+const MessagesPage = lazy(() => import('./pages/shared/MessagesPage').then((m) => ({ default: m.MessagesPage })));
+const NotificationsPage = lazy(() => import('./pages/shared/NotificationsPage').then((m) => ({ default: m.NotificationsPage })));
+const AdminDashboard = lazy(() => import('./pages/admin/AdminDashboard').then((m) => ({ default: m.AdminDashboard })));
+const BookingWizardModal = lazy(() => import('./components/BookingWizardModal').then((m) => ({ default: m.BookingWizardModal })));
+const ReportModal = lazy(() => import('./components/SafetyModals').then((m) => ({ default: m.ReportModal })));
+const EmergencyModal = lazy(() => import('./components/SafetyModals').then((m) => ({ default: m.EmergencyModal })));
+const FloatingCherryInstall = lazy(() => import('./components/FloatingCherryInstall').then((m) => ({ default: m.FloatingCherryInstall })));
+const GetAppPage = lazy(() => import('./pages/shared/GetAppPage').then((m) => ({ default: m.GetAppPage })));
 import { ASSET_IMAGES } from './services/marketplaceData';
 
 const AGE_VERIFIED_SESSION_KEY = 'cherry_age_verified_v1';
@@ -224,8 +226,16 @@ function CherryRouter() {
 
 export default function App() {
   return (
-    <CherryProvider>
-      <CherryRouter />
-    </CherryProvider>
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-[#FFF9FA] flex items-center justify-center">
+          <div className="w-7 h-7 rounded-full border-2 border-[#FCE7EF] border-t-[#F42E85] animate-spin" />
+        </div>
+      }
+    >
+      <CherryProvider>
+        <CherryRouter />
+      </CherryProvider>
+    </Suspense>
   );
 }

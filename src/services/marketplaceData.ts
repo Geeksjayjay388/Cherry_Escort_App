@@ -1,5 +1,7 @@
+import heroSunset from '../assets/images/cherry_hero_miami.webp';
+
 export const ASSET_IMAGES = {
-  heroSunset: '/src/assets/images/cherry_hero_miami_1796645859516.jpg',
+  heroSunset,
 } as const;
 
 export const NAIROBI_NEIGHBORHOODS = [
