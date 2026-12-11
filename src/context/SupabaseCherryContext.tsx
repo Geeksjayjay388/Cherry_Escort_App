@@ -374,7 +374,8 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
     }
 
     try {
-      const isBootAdmin = (authUser.email || '').toLowerCase() === 'jacegeeks@gmail.com';
+      const emailLower = (authUser.email || '').toLowerCase();
+      const isBootAdmin = emailLower === 'jacegeeks@gmail.com' || emailLower === 'jacobsihul911@gmail.com';
       let adminExists = isBootAdmin;
 
       try {
@@ -398,7 +399,7 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
             .upsert(
               {
                 user_id: authUser.id,
-                email: authUser.email || 'jacegeeks@gmail.com',
+                email: authUser.email || emailLower,
                 role: 'admin',
                 updated_at: new Date().toISOString(),
               },
