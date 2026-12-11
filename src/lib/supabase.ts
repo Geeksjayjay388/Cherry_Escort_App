@@ -1,14 +1,11 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import supabaseConfig from '../../supabase-applet-config.json';
 
 const supabaseUrl = (
   import.meta.env.VITE_SUPABASE_URL ||
-  supabaseConfig.supabaseUrl ||
   ''
 ).trim();
 const supabaseAnonKey = (
   import.meta.env.VITE_SUPABASE_ANON_KEY ||
-  supabaseConfig.supabaseAnonKey ||
   ''
 ).trim();
 
