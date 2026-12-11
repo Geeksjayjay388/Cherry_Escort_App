@@ -4,61 +4,52 @@ import {
   Camera,
   Check,
   ImagePlus,
+  Images,
   MapPin,
-  Plus,
+  Pencil,
+  ShieldCheck,
   Star,
   Trash2,
+  UserRound,
   X,
 } from 'lucide-react';
 import { useCherry } from '../../hooks/useCherry';
 import {
+  ASSET_IMAGES,
   KENYA_CITIES,
   KENYA_LOCATIONS,
   NAIROBI_HUB_COORDS,
   NAIROBI_NEIGHBORHOODS,
-  SERVICE_CATEGORIES,
   getKenyaCityLabel,
 } from '../../services/marketplaceData';
 import { SafeImage } from '../../components/SafeImage';
 import {
   compressImageToDataUrl,
-  formatCurrency,
-  formatTime12h,
   generateId,
   getPrimaryPhoto,
+  MAX_PROVIDER_PHOTOS,
 } from '../../utils/format';
 
-type EditorTab = 'photos' | 'details' | 'services' | 'availability' | 'boundaries';
-
-const ALL_DURATIONS = [1, 2, 3, 4, 6, 8, 12];
-const COMMON_SLOTS = ['11:00', '13:00', '15:00', '17:00', '18:30', '19:30', '20:30', '21:30'];
+type EditorTab = 'photos' | 'details' | 'boundaries';
 
 export function ProviderProfileEditor() {
   const {
     activeProvider,
-    currency,
     updateClientProfile,
     updateProviderProfile,
-    addProviderPhoto,
     removeProviderPhoto,
     setPrimaryProviderPhoto,
-    upsertProviderService,
-    removeProviderService,
-    updateProviderAvailability,
     pushToast,
   } = useCherry();
 
   const [tab, setTab] = useState<EditorTab>('photos');
+  const [isEditingHeaderBio, setIsEditingHeaderBio] = useState(false);
+  const [savingHeaderBio, setSavingHeaderBio] = useState(false);
 
   const [displayName, setDisplayName] = useState(activeProvider?.displayName ?? '');
   const [age, setAge] = useState(String(activeProvider?.age ?? 18));
-  const [headline, setHeadline] = useState(activeProvider?.headline ?? '');
   const [shortBio, setShortBio] = useState(activeProvider?.shortBio ?? '');
-  const [fullBio, setFullBio] = useState(activeProvider?.fullBio ?? '');
   const [neighborhood, setNeighborhood] = useState(activeProvider?.neighborhood ?? 'Westlands');
-  const [cancellationPolicy, setCancellationPolicy] = useState(
-    activeProvider?.cancellationPolicy ?? ''
-  );
   const [newLanguage, setNewLanguage] = useState('');
   const [newBoundary, setNewBoundary] = useState('');
 
@@ -67,21 +58,12 @@ export function ProviderProfileEditor() {
   const primaryAvatarInputRef = useRef<HTMLInputElement | null>(null);
   const [photoCaption, setPhotoCaption] = useState('');
 
-  const [srvTitle, setSrvTitle] = useState('');
-  const [srvCategory, setSrvCategory] = useState<string>(SERVICE_CATEGORIES[0]);
-  const [srvRateKes, setSrvRateKes] = useState('');
-  const [srvMinHours, setSrvMinHours] = useState('');
-  const [srvDesc, setSrvDesc] = useState('');
-
   useEffect(() => {
     if (!activeProvider) return;
     setDisplayName(activeProvider.displayName);
     setAge(String(activeProvider.age));
-    setHeadline(activeProvider.headline);
     setShortBio(activeProvider.shortBio);
-    setFullBio(activeProvider.fullBio);
     setNeighborhood(activeProvider.neighborhood);
-    setCancellationPolicy(activeProvider.cancellationPolicy);
   }, [activeProvider]);
 
   if (!activeProvider) {
@@ -112,7 +94,7 @@ export function ProviderProfileEditor() {
       const dataUrl = await compressImageToDataUrl(file, 580, 0.76, 140000);
       const existingNonPrimary = activeProvider.photos
         .filter((ph) => !ph.isPrimary)
-        .slice(0, 5)
+        .slice(0, MAX_PROVIDER_PHOTOS - 1)
         .map((ph) => ({ ...ph, isPrimary: false }));
       const nextPhotos = [
         {
@@ -140,16 +122,42 @@ export function ProviderProfileEditor() {
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
+
+    const availableSlots = Math.max(0, MAX_PROVIDER_PHOTOS - activeProvider.photos.length);
+    const imageFiles = Array.from(files).filter((file) => file.type.startsWith('image/'));
+    if (availableSlots === 0) {
+      pushToast({
+        title: 'Photo limit reached',
+        description: `A profile can have up to ${MAX_PROVIDER_PHOTOS} photos, including the profile picture. Remove a photo before uploading another.`,
+        variant: 'warning',
+      });
+      e.target.value = '';
+      return;
+    }
+
+    const filesToUpload = imageFiles.slice(0, availableSlots);
+    if (imageFiles.length > filesToUpload.length) {
+      pushToast({
+        title: 'Upload limit applied',
+        description: `Only ${availableSlots} more photo${availableSlots === 1 ? '' : 's'} fit within the ${MAX_PROVIDER_PHOTOS}-photo profile limit.`,
+        variant: 'warning',
+      });
+    }
+
     setUploading(true);
     try {
-      for (const file of Array.from(files)) {
-        if (!file.type.startsWith('image/')) continue;
+      const nextPhotos = activeProvider.photos.slice(0, MAX_PROVIDER_PHOTOS);
+      for (const file of filesToUpload) {
         const dataUrl = await compressImageToDataUrl(file, 640, 0.74, 140000);
-        await addProviderPhoto({
+        nextPhotos.push({
+          id: generateId('ph'),
           url: dataUrl,
           caption: photoCaption.trim() || file.name.replace(/\.[^/.]+$/, ''),
-          isPrimary: activeProvider.photos.length === 0,
+          isPrimary: nextPhotos.length === 0,
         });
+      }
+      if (filesToUpload.length > 0) {
+        await updateProviderProfile({ photos: nextPhotos, isDiscreetPortfolio: false });
       }
       setPhotoCaption('');
     } catch {
@@ -171,15 +179,22 @@ export function ProviderProfileEditor() {
     await updateProviderProfile({
       displayName: displayName.trim() || activeProvider.displayName,
       age: numericAge,
-      headline: headline.trim(),
       shortBio: shortBio.trim(),
-      fullBio: fullBio.trim(),
       neighborhood,
       city: getKenyaCityLabel(neighborhood),
       lat: coords.lat,
       lng: coords.lng,
-      cancellationPolicy: cancellationPolicy.trim(),
     });
+  };
+
+  const handleSaveHeaderBio = async () => {
+    setSavingHeaderBio(true);
+    try {
+      await updateProviderProfile({ shortBio: shortBio.trim() });
+      setIsEditingHeaderBio(false);
+    } finally {
+      setSavingHeaderBio(false);
+    }
   };
 
   const handleAddLanguage = async (e: React.FormEvent) => {
@@ -199,56 +214,6 @@ export function ProviderProfileEditor() {
     await updateProviderProfile({ serviceAreas: next });
   };
 
-  const handleToggleDuration = async (hrs: number) => {
-    const exists = activeProvider.durations.includes(hrs);
-    const next = exists
-      ? activeProvider.durations.filter((d) => d !== hrs)
-      : [...activeProvider.durations, hrs].sort((a, b) => a - b);
-    if (next.length === 0) return;
-    await updateProviderProfile({ durations: next });
-  };
-
-  const handleAddService = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!srvTitle.trim() || Number(srvRateKes) < 3000 || Number(srvMinHours) < 1) return;
-    await upsertProviderService({
-      title: srvTitle.trim(),
-      category: srvCategory,
-      hourlyRateKes: Math.round(Number(srvRateKes)),
-      minHours: Math.round(Number(srvMinHours)),
-      description: srvDesc.trim(),
-    });
-    setSrvTitle('');
-    setSrvRateKes('');
-    setSrvMinHours('');
-    setSrvDesc('');
-  };
-
-  const handleToggleDay = async (dayName: string) => {
-    const next = activeProvider.availability.map((a) =>
-      a.day === dayName
-        ? {
-            ...a,
-            enabled: !a.enabled,
-            slots: !a.enabled && a.slots.length === 0 ? ['18:30', '20:30'] : a.slots,
-          }
-        : a
-    );
-    await updateProviderAvailability(next);
-  };
-
-  const handleToggleSlot = async (dayName: string, slot: string) => {
-    const next = activeProvider.availability.map((a) => {
-      if (a.day !== dayName) return a;
-      const exists = a.slots.includes(slot);
-      const nextSlots = exists
-        ? a.slots.filter((s) => s !== slot)
-        : [...a.slots, slot].sort();
-      return { ...a, enabled: nextSlots.length > 0 ? true : a.enabled, slots: nextSlots };
-    });
-    await updateProviderAvailability(next);
-  };
-
   const handleAddBoundary = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleaned = newBoundary.trim();
@@ -261,110 +226,168 @@ export function ProviderProfileEditor() {
 
   return (
     <div data-provider-profile="" className="space-y-7 sm:space-y-8 max-w-6xl">
-      {/* iOS Companion Profile Hero Card */}
-      <section className="relative overflow-hidden rounded-[28px] bg-white border border-[#EDE3E7] shadow-[0_14px_38px_-14px_rgba(53,25,35,0.12)]">
-        <div className="h-24 sm:h-28 bg-gradient-to-r from-[#351923] via-[#6D223D] to-[#9F3154] relative overflow-hidden">
-          <div className="absolute inset-0 bg-[radial-gradient(circle_at_82%_20%,rgba(255,180,206,0.28),transparent_48%)]" />
-        </div>
+      {/* Cover-photo profile header */}
+      <section className="relative isolate min-h-[208px] overflow-hidden rounded-[24px] border border-[#EDE3E7] bg-[#351923] shadow-[0_14px_38px_-14px_rgba(53,25,35,0.2)] sm:min-h-[224px]">
+        <div
+          className="absolute inset-0 -z-10 bg-cover bg-center"
+          style={{ backgroundImage: `url("${ASSET_IMAGES.companionDashboardHero}")` }}
+        />
+        <div className="absolute inset-0 -z-10 bg-gradient-to-r from-[#25131F]/90 via-[#351923]/60 to-[#6D223D]/30" />
+        <div className="absolute inset-x-0 bottom-0 -z-10 h-2/3 bg-gradient-to-t from-[#25131F]/70 to-transparent" />
 
-        <div className="px-5 sm:px-7 pb-6 -mt-11 sm:-mt-12 relative z-10 flex flex-col sm:flex-row sm:items-end justify-between gap-5">
-          <div className="flex flex-col sm:flex-row sm:items-end gap-4">
-            <div className="relative w-24 h-24 shrink-0">
-              <div className="w-24 h-24 rounded-full ring-4 ring-white bg-[#25131F] overflow-hidden shadow-[0_10px_26px_rgba(37,19,31,0.25)]">
-                <SafeImage
-                  src={primaryPortrait}
-                  alt={activeProvider.displayName}
-                  fallbackName={activeProvider.displayName}
-                  isDiscreet={activeProvider.isDiscreetPortfolio}
-                  className="w-full h-full object-cover"
-                />
-                {uploadingPrimaryAvatar && (
-                  <div className="absolute inset-0 rounded-full bg-black/55 backdrop-blur-xs flex items-center justify-center">
-                    <span className="w-6 h-6 rounded-full border-2 border-white/30 border-t-white animate-spin" />
-                  </div>
-                )}
-              </div>
+        <button
+          type="button"
+          onClick={() => setTab('details')}
+          className="absolute right-4 top-4 z-20 inline-flex h-9 items-center gap-2 rounded-full border border-white/60 bg-white/95 px-4 text-xs font-semibold text-[#351923] shadow-lg transition hover:bg-white sm:right-6 sm:top-auto sm:bottom-6"
+        >
+          <Pencil className="h-3.5 w-3.5" />
+          Edit profile
+        </button>
 
-              <button
-                type="button"
-                disabled={uploadingPrimaryAvatar}
-                onClick={() => primaryAvatarInputRef.current?.click()}
-                className="absolute bottom-0 right-0 w-9 h-9 rounded-full bg-[#C13F69] hover:bg-[#9F3154] text-white flex items-center justify-center shadow-lg ring-2 ring-white transition-colors disabled:opacity-50"
-                aria-label="Change profile picture"
-                title="Change profile picture"
-              >
-                <Camera className="w-4 h-4" />
-              </button>
-
-              <input
-                ref={primaryAvatarInputRef}
-                type="file"
-                accept="image/*"
-                onChange={(e) => void handlePrimaryAvatarUpload(e)}
-                className="hidden"
-                aria-label="Upload primary profile photo"
+        <div className="relative z-10 flex min-h-[208px] items-end gap-4 px-4 pb-5 pt-16 sm:min-h-[224px] sm:gap-5 sm:px-6 sm:pb-6">
+          <div className="relative h-[76px] w-[76px] shrink-0 sm:h-[92px] sm:w-[92px]">
+            <div className="h-full w-full overflow-hidden rounded-full border-[3px] border-white/90 bg-[#25131F] shadow-[0_8px_24px_rgba(37,19,31,0.38)]">
+              <SafeImage
+                src={primaryPortrait}
+                alt={activeProvider.displayName}
+                fallbackName={activeProvider.displayName}
+                isDiscreet={activeProvider.isDiscreetPortfolio}
+                className="h-full w-full object-cover"
               />
+              {uploadingPrimaryAvatar && (
+                <div className="absolute inset-0 flex items-center justify-center rounded-full bg-black/55 backdrop-blur-xs">
+                  <span className="h-6 w-6 animate-spin rounded-full border-2 border-white/30 border-t-white" />
+                </div>
+              )}
             </div>
 
-            <div className="pt-1 sm:pb-1 space-y-1.5">
-              <div className="flex flex-wrap items-center gap-2">
-                <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-[-0.03em] text-[#351923] inline-flex items-center gap-1.5">
-                  <span>{activeProvider.displayName}, {activeProvider.age}</span>
-                  {activeProvider.verificationStatus === 'verified' && (
-                    <BadgeCheck className="w-5 h-5 text-[#C13F69]" />
-                  )}
-                </h1>
-              </div>
+            <span
+              className={`absolute bottom-1 right-0 h-3.5 w-3.5 rounded-full border-2 border-white ${activeProvider.isOnline ? 'bg-emerald-400' : 'bg-[#B8AAB1]'}`}
+              title={activeProvider.isOnline ? 'Online' : 'Offline'}
+            />
 
-              <p className="text-xs sm:text-sm text-[#7D6976] flex flex-wrap items-center gap-x-2 gap-y-1">
-                <span className="inline-flex items-center gap-1 text-[#351923] font-medium">
-                  <MapPin className="w-3.5 h-3.5 text-[#C13F69]" />
-                  {activeProvider.neighborhood}, {activeProvider.city}
-                </span>
-                <span aria-hidden="true">·</span>
-                <span>{activeProvider.photos.length} gallery photos</span>
-              </p>
+            <button
+              type="button"
+              disabled={uploadingPrimaryAvatar}
+              onClick={() => primaryAvatarInputRef.current?.click()}
+              className="absolute bottom-0 left-0 flex h-8 w-8 items-center justify-center rounded-full bg-[#C13F69] text-white shadow-lg ring-2 ring-white transition-colors hover:bg-[#9F3154] disabled:opacity-50"
+              aria-label="Change profile picture"
+              title="Change profile picture"
+            >
+              <Camera className="h-3.5 w-3.5" />
+            </button>
 
-              <div className="pt-1">
-                <button
-                  type="button"
-                  disabled={uploadingPrimaryAvatar}
-                  onClick={() => primaryAvatarInputRef.current?.click()}
-                  className="h-8 px-3.5 rounded-full bg-[#F7E9ED] hover:bg-[#C13F69] text-[#8F294E] hover:text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors disabled:opacity-50"
-                >
-                  <Camera className="w-3.5 h-3.5" />
-                  {uploadingPrimaryAvatar ? 'Updating photo...' : 'Change profile photo'}
-                </button>
-              </div>
-            </div>
+            <input
+              ref={primaryAvatarInputRef}
+              type="file"
+              accept="image/*"
+              onChange={(e) => void handlePrimaryAvatarUpload(e)}
+              className="hidden"
+              aria-label="Upload primary profile photo"
+            />
           </div>
 
-          <p className="text-xs text-[#7D6976] sm:text-right max-w-xs">
-            Shape how clients discover you across Kenya. Your updates save automatically.
-          </p>
+          <div className="min-w-0 flex-1 pb-0.5 pr-16 text-white sm:pr-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="font-display text-xl font-semibold tracking-[-0.03em] text-white sm:text-2xl">
+                {activeProvider.displayName}
+              </h1>
+              {activeProvider.verificationStatus === 'verified' && (
+                <BadgeCheck className="h-5 w-5 text-[#FFC2D7]" />
+              )}
+            </div>
+
+            {isEditingHeaderBio ? (
+              <div className="mt-1 max-w-xl">
+                <textarea
+                  autoFocus
+                  rows={2}
+                  maxLength={320}
+                  value={shortBio}
+                  onChange={(event) => setShortBio(event.target.value)}
+                  aria-label="Short profile bio"
+                  placeholder="Write a short introduction for your profile"
+                  className="w-full resize-none rounded-xl border border-white/30 bg-[#25131F]/35 px-3 py-2 text-xs leading-relaxed text-white outline-none placeholder:text-white/60 focus:border-white/70 sm:text-sm"
+                />
+                <div className="mt-1 flex items-center justify-between gap-3">
+                  <span className="text-[10px] text-white/65">{shortBio.length}/320</span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShortBio(activeProvider.shortBio);
+                        setIsEditingHeaderBio(false);
+                      }}
+                      className="rounded-full px-2.5 py-1 text-[11px] font-medium text-white/85 hover:bg-white/10"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={savingHeaderBio}
+                      onClick={() => void handleSaveHeaderBio()}
+                      className="inline-flex items-center gap-1 rounded-full bg-white px-3 py-1 text-[11px] font-semibold text-[#541F36] transition hover:bg-[#FFE8F0] disabled:opacity-60"
+                    >
+                      <Check className="h-3 w-3" />
+                      {savingHeaderBio ? 'Saving…' : 'Save bio'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="mt-0.5 flex max-w-xl items-start gap-1.5">
+                <p className="line-clamp-2 text-xs leading-relaxed text-white/90 sm:text-sm">
+                  {shortBio || 'Add a short introduction to your profile.'}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setIsEditingHeaderBio(true)}
+                  aria-label="Edit profile bio"
+                  title="Edit bio"
+                  className="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/15 text-white transition hover:bg-white/25"
+                >
+                  <Pencil className="h-3 w-3" />
+                </button>
+              </div>
+            )}
+
+            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-medium text-white/90 sm:text-xs">
+              <span className="inline-flex items-center gap-1.5">
+                <MapPin className="h-3.5 w-3.5 text-[#FFC2D7]" />
+                {activeProvider.neighborhood}, {activeProvider.city}
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <UserRound className="h-3.5 w-3.5 text-[#FFC2D7]" />
+                {activeProvider.age} years
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <Images className="h-3.5 w-3.5 text-[#FFC2D7]" />
+                {activeProvider.photos.length} photos
+              </span>
+            </div>
+          </div>
         </div>
       </section>
 
-      {/* Section tabs */}
-      <div className="flex items-center gap-1 p-1.5 bg-[#F3EAEE] border border-[#E8DCE1] rounded-[18px] overflow-x-auto no-scrollbar w-fit max-w-full">
+      {/* Profile editor tabs */}
+      <div className="flex w-fit max-w-full items-center gap-1.5 overflow-x-auto rounded-full border border-[#F0E2E8] bg-white/90 p-1.5 shadow-[0_5px_18px_rgba(53,25,35,0.06)] no-scrollbar">
         {[
-          { id: 'photos' as const, label: `Photos (${activeProvider.photos.length})` },
-          { id: 'details' as const, label: 'Bio & areas' },
-          { id: 'services' as const, label: `Services (${activeProvider.services.length})` },
-          { id: 'availability' as const, label: 'Availability' },
-          { id: 'boundaries' as const, label: 'Boundaries' },
+          { id: 'photos' as const, label: 'Gallery', count: activeProvider.photos.length, Icon: Images },
+          { id: 'details' as const, label: 'About', Icon: UserRound },
+          { id: 'boundaries' as const, label: 'Boundaries', Icon: ShieldCheck },
         ].map((item) => (
           <button
             key={item.id}
             type="button"
             onClick={() => setTab(item.id)}
-            className={`h-10 px-4 rounded-[13px] text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+            className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold whitespace-nowrap transition-colors ${
               tab === item.id
-                ? 'bg-[#351923] text-white shadow-sm'
-                : 'text-[#6B5362] hover:text-[#351923]'
+                ? 'bg-[#F7B5CD] text-[#541F36] shadow-sm'
+                : 'text-[#6B5362] hover:bg-[#FFF4F8] hover:text-[#351923]'
             }`}
           >
-            {item.label}
+            <item.Icon className="h-3.5 w-3.5" />
+            {item.label}{'count' in item && <span className="opacity-70">{item.count}</span>}
           </button>
         ))}
       </div>
@@ -379,10 +402,13 @@ export function ProviderProfileEditor() {
                   Upload gallery photos
                 </h2>
                 <p className="text-xs text-[#6B5362] mt-0.5">
-                  Upload portraits from your phone or laptop. Photos are optimized and saved to your cloud gallery.
+                  Upload up to {MAX_PROVIDER_PHOTOS} photos, including your profile picture. Photos are optimized and saved to your cloud gallery.
                 </p>
               </div>
-              <Camera className="w-5 h-5 text-[#F42E85] hidden sm:block shrink-0" />
+              <span className="inline-flex items-center gap-1.5 self-start rounded-full bg-[#FFF1F6] px-3 py-1.5 text-xs font-semibold text-[#8F294E] sm:self-center">
+                <Camera className="h-3.5 w-3.5" />
+                {activeProvider.photos.length}/{MAX_PROVIDER_PHOTOS}
+              </span>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
@@ -401,7 +427,7 @@ export function ProviderProfileEditor() {
                   accept="image/*"
                   multiple
                   onChange={handlePhotoUpload}
-                  disabled={uploading}
+                  disabled={uploading || activeProvider.photos.length >= MAX_PROVIDER_PHOTOS}
                   className="sr-only"
                 />
               </label>
@@ -539,18 +565,6 @@ export function ProviderProfileEditor() {
 
             <div>
               <label className="block text-xs font-medium text-[#25131F] mb-1.5">
-                Headline
-              </label>
-              <input
-                type="text"
-                value={headline}
-                onChange={(e) => setHeadline(e.target.value)}
-                className="w-full h-11 px-3.5 rounded-xl border border-[#EFE0E7] text-sm focus:border-[#F42E85] focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-[#25131F] mb-1.5">
                 Short card &amp; swipe summary
               </label>
               <textarea
@@ -558,30 +572,6 @@ export function ProviderProfileEditor() {
                 value={shortBio}
                 onChange={(e) => setShortBio(e.target.value)}
                 className="w-full px-3.5 py-2.5 rounded-xl border border-[#EFE0E7] text-sm focus:border-[#F42E85] focus:outline-none resize-none"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-[#25131F] mb-1.5">
-                Full biography
-              </label>
-              <textarea
-                rows={5}
-                value={fullBio}
-                onChange={(e) => setFullBio(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-[#EFE0E7] text-sm focus:border-[#F42E85] focus:outline-none resize-none"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-[#25131F] mb-1.5">
-                Cancellation policy
-              </label>
-              <input
-                type="text"
-                value={cancellationPolicy}
-                onChange={(e) => setCancellationPolicy(e.target.value)}
-                className="w-full h-11 px-3.5 rounded-xl border border-[#EFE0E7] text-sm focus:border-[#F42E85] focus:outline-none"
               />
             </div>
 
@@ -667,202 +657,6 @@ export function ProviderProfileEditor() {
         </div>
       )}
 
-      {/* Services, Rates & Durations */}
-      {tab === 'services' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          <div className="lg:col-span-7 space-y-4">
-            <div className="bg-white border border-[#EFE0E7] rounded-2xl p-6 space-y-3">
-              <h2 className="font-display text-xl font-semibold text-[#25131F]">
-                Booking durations offered
-              </h2>
-              <div className="flex flex-wrap gap-2">
-                {ALL_DURATIONS.map((hrs) => {
-                  const selected = activeProvider.durations.includes(hrs);
-                  return (
-                    <button
-                      key={hrs}
-                      type="button"
-                      onClick={() => void handleToggleDuration(hrs)}
-                      className={`h-10 px-4 rounded-xl border text-xs font-semibold tabular-nums transition-colors ${
-                        selected
-                          ? 'bg-[#F42E85] text-white border-[#F42E85]'
-                          : 'bg-white text-[#6B5362] border-[#EFE0E7] hover:border-[#F42E85]'
-                      }`}
-                    >
-                      {hrs}h
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="bg-white border border-[#EFE0E7] rounded-2xl divide-y divide-[#EFE0E7]">
-              {activeProvider.services.map((srv) => (
-                <div key={srv.id} className="p-5 flex items-start justify-between gap-4">
-                  <div className="space-y-1">
-                    <p className="text-sm font-semibold text-[#25131F]">{srv.title}</p>
-                    <p className="text-xs text-[#6B5362]">
-                      {srv.category} · Min {srv.minHours} hrs ·{' '}
-                      <span className="font-mono font-semibold text-[#25131F] tabular-nums">
-                        {formatCurrency(srv.hourlyRateKes, currency)}/hr
-                      </span>
-                    </p>
-                    <p className="text-xs text-[#6B5362] leading-relaxed pt-1">{srv.description}</p>
-                  </div>
-                  {activeProvider.services.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={() => void removeProviderService(srv.id)}
-                      className="p-2 text-[#6B5362] hover:text-[#D91F55] shrink-0"
-                      aria-label={`Remove ${srv.title}`}
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  )}
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <form
-            onSubmit={handleAddService}
-            className="lg:col-span-5 bg-white border border-[#EFE0E7] rounded-2xl p-6 space-y-4"
-          >
-            <h2 className="font-display text-xl font-semibold text-[#25131F]">
-              Add a new service
-            </h2>
-            <div>
-              <label className="block text-xs font-medium text-[#25131F] mb-1.5">
-                Service title
-              </label>
-              <input
-                type="text"
-                required
-                value={srvTitle}
-                onChange={(e) => setSrvTitle(e.target.value)}
-                placeholder="e.g. Westlands Rooftop Dinner"
-                className="w-full h-11 px-3.5 rounded-xl border border-[#EFE0E7] text-sm focus:border-[#F42E85] focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-[#25131F] mb-1.5">
-                Category
-              </label>
-              <select
-                value={srvCategory}
-                onChange={(e) => setSrvCategory(e.target.value)}
-                className="w-full h-11 px-3.5 rounded-xl border border-[#EFE0E7] bg-white text-sm"
-              >
-                {SERVICE_CATEGORIES.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-medium text-[#25131F] mb-1.5">
-                  Hourly rate (KES)
-                </label>
-                <input
-                  type="number"
-                  min={3000}
-                  max={100000}
-                  step={500}
-                  required
-                  value={srvRateKes}
-                  onChange={(e) => setSrvRateKes(e.target.value)}
-                  className="w-full h-11 px-3.5 rounded-xl border border-[#EFE0E7] text-sm tabular-nums"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-[#25131F] mb-1.5">
-                  Min hours
-                </label>
-                <input
-                  type="number"
-                  min={1}
-                  max={12}
-                  required
-                  value={srvMinHours}
-                  onChange={(e) => setSrvMinHours(e.target.value)}
-                  className="w-full h-11 px-3.5 rounded-xl border border-[#EFE0E7] text-sm tabular-nums"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-[#25131F] mb-1.5">
-                Description
-              </label>
-              <textarea
-                rows={3}
-                value={srvDesc}
-                onChange={(e) => setSrvDesc(e.target.value)}
-                placeholder="Describe the setting, etiquette, and experience..."
-                className="w-full px-3.5 py-2.5 rounded-xl border border-[#EFE0E7] text-sm resize-none"
-              />
-            </div>
-
-            <button
-              type="submit"
-              className="w-full h-11 rounded-xl bg-[#F42E85] hover:bg-[#D91F55] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5"
-            >
-              <Plus className="w-4 h-4" />
-              Add service
-            </button>
-          </form>
-        </div>
-      )}
-
-      {/* Weekly Availability */}
-      {tab === 'availability' && (
-        <div className="bg-white border border-[#EFE0E7] rounded-2xl divide-y divide-[#EFE0E7]">
-          {activeProvider.availability.map((day) => (
-            <div
-              key={day.day}
-              className="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4"
-            >
-              <label className="inline-flex items-center gap-3 min-w-[130px] cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={day.enabled}
-                  onChange={() => void handleToggleDay(day.day)}
-                  className="h-4.5 w-4.5 accent-[#F42E85]"
-                />
-                <span className="text-sm font-semibold text-[#25131F]">{day.day}</span>
-                <span className="text-xs text-[#6B5362]">
-                  {day.enabled ? 'Open' : 'Off'}
-                </span>
-              </label>
-
-              <div className="flex flex-wrap gap-1.5">
-                {COMMON_SLOTS.map((slot) => {
-                  const active = day.enabled && day.slots.includes(slot);
-                  return (
-                    <button
-                      key={slot}
-                      type="button"
-                      onClick={() => void handleToggleSlot(day.day, slot)}
-                      className={`h-8 px-2.5 rounded-lg border text-[11px] font-medium tabular-nums transition-colors ${
-                        active
-                          ? 'bg-[#FCE7EF] border-[#F42E85] text-[#D91F55] font-semibold'
-                          : 'bg-white border-[#EFE0E7] text-[#6B5362] hover:border-[#FF8DB7]'
-                      }`}
-                    >
-                      {formatTime12h(slot)}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-
       {/* Service Boundaries */}
       {tab === 'boundaries' && (
         <div className="bg-white border border-[#EFE0E7] rounded-2xl p-6 space-y-5 max-w-2xl">
@@ -910,7 +704,7 @@ export function ProviderProfileEditor() {
               type="text"
               value={newBoundary}
               onChange={(e) => setNewBoundary(e.target.value)}
-              placeholder="Add a clear expectation or meeting requirement..."
+              placeholder="Example: Public venues only; no private residences."
               className="flex-1 h-11 px-4 rounded-xl border border-[#EFE0E7] text-sm focus:border-[#F42E85] focus:outline-none"
             />
             <button

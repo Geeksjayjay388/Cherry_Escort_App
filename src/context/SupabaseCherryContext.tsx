@@ -37,6 +37,7 @@ import {
   generateId,
   generateRefCode,
   getPrimaryPhoto,
+  MAX_PROVIDER_PHOTOS,
 } from '../utils/format';
 import {
   CherryAuthUser,
@@ -106,6 +107,14 @@ function mapUserRow(row: Record<string, any>): ClientProfile {
 }
 
 function mapProviderRow(row: Record<string, any>): ProviderProfile {
+  const rowPhotos: ProviderPhoto[] = Array.isArray(row.photos) ? row.photos : [];
+  const primaryPhoto = rowPhotos.find((photo) => photo.isPrimary);
+  const photos = (
+    primaryPhoto
+      ? [primaryPhoto, ...rowPhotos.filter((photo) => photo.id !== primaryPhoto.id)]
+      : rowPhotos
+  ).slice(0, MAX_PROVIDER_PHOTOS);
+
   return {
     id: String(row.id || ''),
     ownerUid: String(row.owner_uid || ''),
@@ -135,7 +144,7 @@ function mapProviderRow(row: Record<string, any>): ProviderProfile {
     durations: Array.isArray(row.durations) ? row.durations : [],
     boundaries: Array.isArray(row.boundaries) ? row.boundaries : [],
     categories: Array.isArray(row.categories) ? row.categories : [],
-    photos: Array.isArray(row.photos) ? row.photos : [],
+    photos,
     services: Array.isArray(row.services) ? row.services : [],
     availability: Array.isArray(row.availability) ? row.availability : [],
     cancellationPolicy: String(row.cancellation_policy || ''),
@@ -454,6 +463,13 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
 
   // Auth listener & OAuth popup / cross-tab sync via BroadcastChannel, postMessage, & storage
   useEffect(() => {
+    // Supabase is optional during local setup. Keep the public app usable until
+    // VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY are configured.
+    if (!supabase) {
+      setAuthReady(true);
+      return;
+    }
+
     let active = true;
 
     void sb.auth.getSession().then(({ data }) => {
@@ -1477,6 +1493,15 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
 
   // Auth actions
   const signInWithGoogle = useCallback(async () => {
+    if (!supabase) {
+      pushToast({
+        title: 'Sign-in is not configured',
+        description: 'Add your Supabase URL and anon key to the local environment, then restart the app.',
+        variant: 'warning',
+      });
+      return;
+    }
+
     try {
       const isEmbedded = typeof window !== 'undefined' && window.self !== window.top;
       const redirectUrl = window.location.origin;
@@ -1569,7 +1594,7 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
           ? user.user_metadata.picture
           : null;
 
-      const { error: userInsertErr } = await sb.from('users').insert({
+      const { error: userInsertErr } = await sb.from('users').upsert({
         id: user.id,
         role: payload.role,
         display_name: cleanName,
@@ -1601,19 +1626,25 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
         trusted_contact: { name: '', phone: '' },
         created_at: nowIso,
         updated_at: nowIso,
-      });
+      }, { onConflict: 'id' });
 
       if (userInsertErr) {
+        console.error('Could not save account in Supabase:', userInsertErr);
         pushToast({
           title: 'Could not save account',
-          description: userInsertErr.message,
+          description: [
+            userInsertErr.message,
+            userInsertErr.details,
+            userInsertErr.hint,
+            userInsertErr.code ? `Code: ${userInsertErr.code}` : '',
+          ].filter(Boolean).join(' '),
           variant: 'error',
         });
         return;
       }
 
       if (payload.role === 'provider') {
-        const { error: provInsertErr } = await sb.from('providers').insert({
+        const { error: provInsertErr } = await sb.from('providers').upsert({
           id: user.id,
           owner_uid: user.id,
           display_name: cleanName,
@@ -1648,11 +1679,17 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
           cancellation_policy: '',
           created_at: nowIso,
           updated_at: nowIso,
-        });
+        }, { onConflict: 'id' });
         if (provInsertErr) {
+          console.error('Could not save companion profile in Supabase:', provInsertErr);
           pushToast({
             title: 'Could not save companion profile',
-            description: provInsertErr.message,
+            description: [
+              provInsertErr.message,
+              provInsertErr.details,
+              provInsertErr.hint,
+              provInsertErr.code ? `Code: ${provInsertErr.code}` : '',
+            ].filter(Boolean).join(' '),
             variant: 'error',
           });
           return;
@@ -1690,6 +1727,7 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
   );
 
   const logout = useCallback(async () => {
+    if (!supabase) return;
     await sb.auth.signOut();
     pushToast({ title: 'Signed out', variant: 'info' });
   }, [sb, pushToast]);
@@ -2258,7 +2296,7 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
       const base = makePrimary
         ? activeProvider.photos.map((ph) => ({ ...ph, isPrimary: false }))
         : activeProvider.photos;
-      const nextPhotos = [...base, { ...newPhoto, isPrimary: makePrimary }].slice(0, 6);
+      const nextPhotos = [...base, { ...newPhoto, isPrimary: makePrimary }].slice(0, MAX_PROVIDER_PHOTOS);
       await updateProviderProfile({ photos: nextPhotos, isDiscreetPortfolio: false });
     },
     [activeProvider, updateProviderProfile]
@@ -2279,7 +2317,11 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
   const setPrimaryProviderPhoto = useCallback(
     async (photoId: string) => {
       if (!activeProvider) return;
-      const next = activeProvider.photos.map((ph) => ({ ...ph, isPrimary: ph.id === photoId }));
+      const allPhotos = activeProvider.photos.map((ph) => ({ ...ph, isPrimary: ph.id === photoId }));
+      const primaryPhoto = allPhotos.find((photo) => photo.isPrimary);
+      const next = primaryPhoto
+        ? [primaryPhoto, ...allPhotos.filter((photo) => !photo.isPrimary).slice(0, MAX_PROVIDER_PHOTOS - 1)]
+        : allPhotos.slice(0, MAX_PROVIDER_PHOTOS);
       await updateProviderProfile({ photos: next });
     },
     [activeProvider, updateProviderProfile]

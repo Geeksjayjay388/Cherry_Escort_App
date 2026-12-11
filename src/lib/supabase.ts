@@ -16,6 +16,36 @@ export const isSupabaseConfigured = Boolean(
     !supabaseAnonKey.includes('YOUR_SUPABASE_ANON_KEY')
 );
 
+const supabaseFetch: typeof fetch = (input, init) => {
+  const requestUrl = typeof input === 'string' ? input : input.url;
+  const body = init?.body;
+
+  if (
+    import.meta.env.DEV &&
+    requestUrl.includes('/rest/v1/users') &&
+    init?.method?.toUpperCase() === 'POST'
+  ) {
+    const bodyText = typeof body === 'string' ? body : null;
+    let validJson = false;
+    if (bodyText !== null) {
+      try {
+        JSON.parse(bodyText);
+        validJson = true;
+      } catch {
+        // Report validity only; never log the payload or personal data.
+      }
+    }
+    console.info('Supabase users request diagnostic:', {
+      bodyPresent: body !== undefined && body !== null,
+      bodyType: body === null ? 'null' : typeof body,
+      bodyBytes: bodyText === null ? null : new TextEncoder().encode(bodyText).length,
+      validJson,
+    });
+  }
+
+  return fetch(input, init);
+};
+
 export const supabase: SupabaseClient | null = isSupabaseConfigured
   ? createClient(supabaseUrl, supabaseAnonKey, {
       auth: {
@@ -28,6 +58,7 @@ export const supabase: SupabaseClient | null = isSupabaseConfigured
           eventsPerSecond: 10,
         },
       },
+      global: { fetch: supabaseFetch },
     })
   : null;
 

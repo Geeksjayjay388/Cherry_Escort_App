@@ -1,6 +1,7 @@
 import { BookingStatus, CurrencyCode, ProviderProfile } from '../types';
 
 export const KES_PER_USD = 129;
+export const MAX_PROVIDER_PHOTOS = 5;
 
 export function formatCurrency(kesAmount: number, currency: CurrencyCode = 'KES'): string {
   const safeAmount = Number.isFinite(kesAmount) ? kesAmount : 0;
@@ -114,16 +115,16 @@ export function calculateProfileCompletion(provider: ProviderProfile): {
   missing: string[];
 } {
   const checks: Array<{ ok: boolean; label: string }> = [
-    { ok: Boolean(provider.displayName.trim()), label: 'Display name' },
-    { ok: provider.photos.length >= 1, label: 'At least 1 photo' },
-    { ok: provider.photos.length >= 2, label: 'Gallery photo (2+)' },
-    { ok: provider.fullBio.trim().length >= 80, label: 'Detailed biography' },
-    { ok: provider.services.length >= 2, label: 'At least 2 services' },
-    { ok: provider.languages.length >= 1, label: 'Languages spoken' },
-    { ok: provider.serviceAreas.length >= 1, label: 'Service areas' },
-    { ok: provider.boundaries.length >= 2, label: 'Service boundaries' },
-    { ok: provider.availability.some((a) => a.enabled), label: 'Weekly availability' },
-    { ok: provider.verificationStatus === 'verified', label: 'Identity verification' },
+    {
+      ok: provider.photos.some((photo) => photo.isPrimary && Boolean(photo.url.trim())),
+      label: 'Profile picture',
+    },
+    {
+      ok: provider.photos.length >= MAX_PROVIDER_PHOTOS,
+      label: `${MAX_PROVIDER_PHOTOS} profile photos`,
+    },
+    { ok: Boolean(provider.shortBio.trim()), label: 'Profile bio' },
+    { ok: provider.boundaries.some((boundary) => Boolean(boundary.trim())), label: 'Service boundaries' },
   ];
   const done = checks.filter((c) => c.ok).length;
   return {
