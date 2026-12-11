@@ -258,6 +258,8 @@ export interface Conversation {
   lastMessageAt: string;
   unreadByClient: number;
   unreadByProvider: number;
+  clientTyping?: boolean;
+  providerTyping?: boolean;
   isBlocked: boolean;
   blockedBy?: 'client' | 'provider' | null;
 }

@@ -6,9 +6,13 @@ import './index.css';
 
 registerSW({ immediate: true });
 
-// Google Maps Platform demo key quota & auth failure listener
+// Distinguish Google Maps Platform errors vs Firestore quota errors
 const notifyGmpQuota = () => {
   window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
+};
+
+const notifyFirestoreQuota = () => {
+  window.dispatchEvent(new CustomEvent('firestore-quota-exceeded'));
 };
 
 const origConsoleError = console.error;
@@ -17,8 +21,15 @@ console.error = (...args: unknown[]) => {
   const msg = args
     .map((a) => (typeof a === 'string' ? a : a instanceof Error ? a.message : ''))
     .join(' ');
+  const isFirestoreMsg = /Firestore Error:|free tier database|@firebase\/firestore/i.test(msg);
+  if (isFirestoreMsg) {
+    if (/Quota exceeded|resource-exhausted/i.test(msg)) {
+      notifyFirestoreQuota();
+    }
+    return;
+  }
   if (
-    /OverQuotaMapError|Quota exceeded|BillingNotEnabledMapError|ApiNotActivatedMapError|InvalidKeyMapError/i.test(
+    /OverQuotaMapError|BillingNotEnabledMapError|ApiNotActivatedMapError|InvalidKeyMapError|Google Maps JavaScript API/i.test(
       msg
     )
   ) {

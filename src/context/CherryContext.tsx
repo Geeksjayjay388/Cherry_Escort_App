@@ -342,6 +342,7 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
   const initialNotifBootedRef = useRef(false);
   const seenNotifIdsRef = useRef<Record<string, boolean>>({});
   const markingReadRef = useRef<Record<string, boolean>>({});
+  const markingReadCooldownRef = useRef<Record<string, number>>({});
 
   const pushToast = useCallback((toast: Omit<ToastItem, 'id'>) => {
     const id = generateId('toast');
@@ -389,28 +390,43 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
       try {
         const isBootAdmin = user.email === 'jacegeeks@gmail.com';
         let adminDocExists = false;
+        try {
+          const adminSnap = await getDoc(doc(db, 'admins', user.uid));
+          adminDocExists = adminSnap.exists();
+        } catch {
+          adminDocExists = false;
+        }
         if (isBootAdmin) {
-          adminDocExists = true;
-          setDoc(
-            doc(db, 'admins', user.uid),
-            {
-              email: user.email,
-              role: 'admin',
-              updatedAt: serverTimestamp(),
-            },
-            { merge: true }
-          ).catch(() => {});
-        } else {
-          try {
-            const adminSnap = await getDoc(doc(db, 'admins', user.uid));
-            adminDocExists = adminSnap.exists();
-          } catch {
-            adminDocExists = false;
+          if (!adminDocExists) {
+            setDoc(
+              doc(db, 'admins', user.uid),
+              {
+                email: user.email,
+                role: 'admin',
+                updatedAt: serverTimestamp(),
+              },
+              { merge: true }
+            ).catch(() => {});
           }
+          adminDocExists = true;
         }
         setIsSystemAdmin(adminDocExists);
         if (adminDocExists) {
-          void purgeLegacyMockSeedDocs();
+          let alreadyPurged = false;
+          try {
+            alreadyPurged = localStorage.getItem('cherry_legacy_mock_purged_v1') === 'true';
+          } catch {
+            alreadyPurged = false;
+          }
+          if (!alreadyPurged) {
+            void purgeLegacyMockSeedDocs().then(() => {
+              try {
+                localStorage.setItem('cherry_legacy_mock_purged_v1', 'true');
+              } catch {
+                // ignore storage limits
+              }
+            });
+          }
         }
 
         const userSnap = await getDoc(doc(db, 'users', user.uid));
@@ -692,6 +708,8 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
         lastMessageAt: tsToIso(data.updatedAt),
         unreadByClient: Number(data.unreadByClient || 0),
         unreadByProvider: Number(data.unreadByProvider || 0),
+        clientTyping: Boolean(data.clientTyping),
+        providerTyping: Boolean(data.providerTyping),
         isBlocked: Boolean(data.isBlocked),
         blockedBy: data.blockedBy,
       };
@@ -2442,6 +2460,8 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
               lastMessageAt: tsToIso(data.updatedAt),
               unreadByClient: Number(data.unreadByClient || 0),
               unreadByProvider: Number(data.unreadByProvider || 0),
+              clientTyping: Boolean(data.clientTyping),
+              providerTyping: Boolean(data.providerTyping),
               isBlocked: Boolean(data.isBlocked),
               blockedBy: data.blockedBy,
             };
@@ -2583,26 +2603,40 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
         unreadByProvider: isSenderProvider ? conv.unreadByProvider : conv.unreadByProvider + 1,
         updatedAt: serverTimestamp(),
       });
-      batch.set(doc(db, 'notifications', generateId('ntf')), {
-        senderId: uid,
-        recipientId,
-        recipientRole,
-        type: 'message',
-        title: `New message from ${isSenderProvider ? conv.providerName : conv.clientName}`,
-        body: cleaned.slice(0, 140),
-        read: false,
-        relatedConversationId: conversationId,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      if (recipientId) {
+        batch.set(doc(db, 'notifications', generateId('ntf')), {
+          senderId: uid,
+          recipientId,
+          recipientRole,
+          type: 'message',
+          title: `New message from ${isSenderProvider ? conv.providerName : conv.clientName}`.slice(0, 140),
+          body: cleaned.slice(0, 140),
+          read: false,
+          relatedConversationId: conversationId,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
 
       try {
         await batch.commit();
       } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        const isQuota = /Quota exceeded|resource-exhausted/i.test(msg);
+        if (isQuota) {
+          window.dispatchEvent(new CustomEvent('firestore-quota-exceeded'));
+        }
+        pushToast({
+          title: isQuota ? 'Daily message quota reached' : 'Message could not be sent',
+          description: isQuota
+            ? 'Firebase free-tier daily write limit reached (resets at midnight Pacific).'
+            : 'Please check your connection and try again.',
+          variant: 'warning',
+        });
         handleFirestoreError(err, OperationType.WRITE, `conversations/${conversationId}/messages`);
       }
     },
-    [firebaseUser?.uid, conversations, activeRole]
+    [firebaseUser?.uid, conversations, activeRole, pushToast]
   );
 
   const sendChatMedia = useCallback(
@@ -2993,7 +3027,10 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
     async (conversationId: string) => {
       const uid = firebaseUser?.uid;
       const conv = conversations.find((c) => c.id === conversationId);
-      if (!uid || !conv || markingReadRef.current[conversationId]) return;
+      const cooldownUntil = markingReadCooldownRef.current[conversationId] ?? 0;
+      if (!uid || !conv || markingReadRef.current[conversationId] || Date.now() < cooldownUntil) {
+        return;
+      }
 
       const isProvSide = conv.providerOwnerUid === uid && activeRole === 'provider';
       const needsConvReset = isProvSide ? conv.unreadByProvider > 0 : conv.unreadByClient > 0;
@@ -3024,7 +3061,7 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
         }
         await batch.commit();
       } catch {
-        // Non-blocking read receipt
+        markingReadCooldownRef.current[conversationId] = Date.now() + 15000;
       } finally {
         markingReadRef.current[conversationId] = false;
       }

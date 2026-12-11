@@ -99,6 +99,8 @@ export function MessagesPage() {
   const uid = firebaseUser?.uid ?? '';
   const isProvider = activeRole === 'provider';
   const [draft, setDraft] = useState('');
+  const [sendingText, setSendingText] = useState(false);
+  const lastSentTypingRef = useRef<{ convId: string; typing: boolean } | null>(null);
   const [chatSearch, setChatSearch] = useState('');
   const [isDesktop, setIsDesktop] = useState(() =>
     typeof window !== 'undefined' ? window.matchMedia('(min-width: 768px)').matches : true
@@ -424,50 +426,60 @@ export function MessagesPage() {
     };
   }, [chatActionsOpen]);
 
+  const otherPartyTyping = Boolean(
+    currentConv &&
+      !currentConv.isBlocked &&
+      (isProvider ? currentConv.clientTyping : currentConv.providerTyping)
+  );
+
   useEffect(() => {
     const stream = chatStreamRef.current;
     if (!stream) return;
     stream.scrollTo({ top: stream.scrollHeight, behavior: 'smooth' });
-  }, [activeMessages.length, currentConv?.id]);
+  }, [activeMessages.length, currentConv?.id, otherPartyTyping]);
 
-  // Typing indicator sync
+  // Typing indicator sync (state-transition guarded so it never loops on snapshot updates)
+  const activeConvIdForTyping = currentConv?.id ?? null;
+  const activeConvBlockedForTyping = Boolean(currentConv?.isBlocked);
+
   useEffect(() => {
-    if (!currentConv) return;
-    const convId = currentConv.id;
+    if (!activeConvIdForTyping || activeConvBlockedForTyping) return;
+    const convId = activeConvIdForTyping;
     const field = isProvider ? 'providerTyping' : 'clientTyping';
     const isTypingNow = draft.trim().length > 0;
+    const lastSent = lastSentTypingRef.current;
+    const alreadySynced =
+      lastSent?.convId === convId ? lastSent.typing === isTypingNow : !isTypingNow;
 
-    const updateTyping = async () => {
-      try {
-        await updateDoc(doc(db, 'conversations', convId), {
-          [field]: isTypingNow,
-          updatedAt: serverTimestamp(),
-        });
-      } catch {
-        // non-blocking
-      }
-    };
+    if (alreadySynced) return;
 
+    const delayMs = isTypingNow ? 1000 : 400;
     const timer = window.setTimeout(() => {
-      void updateTyping();
-    }, 250);
+      lastSentTypingRef.current = { convId, typing: isTypingNow };
+      void updateDoc(doc(db, 'conversations', convId), {
+        [field]: isTypingNow,
+        updatedAt: serverTimestamp(),
+      }).catch(() => {});
+    }, delayMs);
 
     return () => {
       window.clearTimeout(timer);
     };
-  }, [draft, currentConv, isProvider]);
+  }, [draft, activeConvIdForTyping, activeConvBlockedForTyping, isProvider]);
 
   useEffect(() => {
     return () => {
-      if (currentConv) {
+      const lastSent = lastSentTypingRef.current;
+      if (activeConvIdForTyping && lastSent?.convId === activeConvIdForTyping && lastSent.typing) {
         const field = isProvider ? 'providerTyping' : 'clientTyping';
-        void updateDoc(doc(db, 'conversations', currentConv.id), {
+        lastSentTypingRef.current = { convId: activeConvIdForTyping, typing: false };
+        void updateDoc(doc(db, 'conversations', activeConvIdForTyping), {
           [field]: false,
           updatedAt: serverTimestamp(),
         }).catch(() => {});
       }
     };
-  }, [currentConv?.id, isProvider]);
+  }, [activeConvIdForTyping, isProvider]);
 
   const handleSelectConv = (id: string) => {
     openConversation(id);
@@ -476,15 +488,29 @@ export function MessagesPage() {
 
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!currentConv || !draft.trim() || currentConv.isBlocked) return;
+    if (!currentConv || !draft.trim() || currentConv.isBlocked || sendingText) return;
     const textToSend = draft;
+    const convId = currentConv.id;
     setDraft('');
-    const field = isProvider ? 'providerTyping' : 'clientTyping';
-    void updateDoc(doc(db, 'conversations', currentConv.id), {
-      [field]: false,
-      updatedAt: serverTimestamp(),
-    }).catch(() => {});
-    await sendMessage(currentConv.id, textToSend);
+    setSendingText(true);
+
+    const lastSent = lastSentTypingRef.current;
+    if (lastSent?.convId === convId && lastSent.typing) {
+      const field = isProvider ? 'providerTyping' : 'clientTyping';
+      lastSentTypingRef.current = { convId, typing: false };
+      void updateDoc(doc(db, 'conversations', convId), {
+        [field]: false,
+        updatedAt: serverTimestamp(),
+      }).catch(() => {});
+    }
+
+    try {
+      await sendMessage(convId, textToSend);
+    } catch {
+      setDraft((prev) => (prev ? prev : textToSend));
+    } finally {
+      setSendingText(false);
+    }
   };
 
   const stageMediaPreview = (
@@ -1439,6 +1465,18 @@ export function MessagesPage() {
                       );
                     })
                   )}
+                  {otherPartyTyping && (
+                    <div className="flex justify-start">
+                      <div
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl rounded-bl-xs bg-white border border-[#EEE6E9] shadow-[0_2px_10px_rgba(35,23,29,0.05)]"
+                        aria-label="Typing indicator"
+                      >
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#C13F69] animate-bounce [animation-delay:0ms]" />
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#C13F69]/80 animate-bounce [animation-delay:150ms]" />
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#C13F69]/60 animate-bounce [animation-delay:300ms]" />
+                      </div>
+                    </div>
+                  )}
                   <div ref={messagesEndRef} />
                 </div>
 
@@ -1559,7 +1597,7 @@ export function MessagesPage() {
                       />
                       <button
                         type="submit"
-                        disabled={!draft.trim()}
+                        disabled={!draft.trim() || sendingText}
                         className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-[#C13F69] hover:bg-[#9F3154] disabled:opacity-45 text-white flex items-center justify-center transition-colors shadow-sm shrink-0"
                         aria-label="Send message"
                       >

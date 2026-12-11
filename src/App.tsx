@@ -5,6 +5,7 @@ import { ToastContainer } from './components/ToastContainer';
 import { CherryLogo } from './components/CherryLogo';
 import { AgeGateModal, AgeGateStatus } from './components/AgeGateModal';
 import { auth } from './lib/firebase';
+import firebaseConfig from '../firebase-applet-config.json';
 
 const AuthExperience = lazy(() => import('./pages/auth/AuthExperience').then((m) => ({ default: m.AuthExperience })));
 const ClientHome = lazy(() => import('./pages/client/ClientHome').then((m) => ({ default: m.ClientHome })));
@@ -51,12 +52,18 @@ function CherryRouter() {
     logout,
   } = useCherry();
   const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState(false);
+  const [firestoreQuotaExceeded, setFirestoreQuotaExceeded] = useState(false);
   const [ageStatus, setAgeStatus] = useState<AgeGateStatus>(readInitialAgeStatus);
 
   useEffect(() => {
-    const onQuotaExceeded = () => setMapsQuotaExceeded(true);
-    window.addEventListener('gmp-quota-exceeded', onQuotaExceeded);
-    return () => window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
+    const onMapsQuotaExceeded = () => setMapsQuotaExceeded(true);
+    const onFirestoreQuotaExceeded = () => setFirestoreQuotaExceeded(true);
+    window.addEventListener('gmp-quota-exceeded', onMapsQuotaExceeded);
+    window.addEventListener('firestore-quota-exceeded', onFirestoreQuotaExceeded);
+    return () => {
+      window.removeEventListener('gmp-quota-exceeded', onMapsQuotaExceeded);
+      window.removeEventListener('firestore-quota-exceeded', onFirestoreQuotaExceeded);
+    };
   }, []);
 
   const handleConfirmAdult = () => {
@@ -96,30 +103,60 @@ function CherryRouter() {
     setAgeStatus('pending');
   };
 
-  const quotaBanner = mapsQuotaExceeded ? (
-    <div className="sticky top-0 z-[100] bg-amber-50 border-b border-amber-200 px-4 py-2 text-xs text-amber-950 flex flex-wrap items-center justify-between gap-2">
-      <span>
-        Google Maps demo quota exceeded. Add your own Maps API key to continue interactive map tiles.
-      </span>
-      <div className="flex items-center gap-3">
-        <a
-          href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="font-semibold underline text-amber-900 hover:text-amber-700"
-        >
-          Resolve quota limit
-        </a>
-        <button
-          type="button"
-          onClick={() => setMapsQuotaExceeded(false)}
-          className="text-amber-800 hover:text-amber-950 font-medium"
-        >
-          Dismiss
-        </button>
-      </div>
-    </div>
-  ) : null;
+  const firestoreConsoleUrl = `https://console.firebase.google.com/project/${firebaseConfig.projectId}/firestore/databases/${firebaseConfig.firestoreDatabaseId}/data?openUpgradeDialog=true`;
+
+  const quotaBanner = (
+    <>
+      {firestoreQuotaExceeded && (
+        <div className="sticky top-0 z-[100] bg-rose-50 border-b border-rose-200 px-4 py-2 text-xs text-rose-950 flex flex-wrap items-center justify-between gap-2">
+          <span>
+            Firestore daily free-tier write/read quota reached (resets daily at midnight Pacific). Upgrade your Firebase plan to restore writes immediately.
+          </span>
+          <div className="flex items-center gap-3">
+            <a
+              href={firestoreConsoleUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-semibold underline text-rose-900 hover:text-rose-700"
+            >
+              Open Firebase Console
+            </a>
+            <button
+              type="button"
+              onClick={() => setFirestoreQuotaExceeded(false)}
+              className="text-rose-800 hover:text-rose-950 font-medium"
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
+      {mapsQuotaExceeded && (
+        <div className="sticky top-0 z-[100] bg-amber-50 border-b border-amber-200 px-4 py-2 text-xs text-amber-950 flex flex-wrap items-center justify-between gap-2">
+          <span>
+            Google Maps demo quota exceeded. Add your own Maps API key to continue interactive map tiles.
+          </span>
+          <div className="flex items-center gap-3">
+            <a
+              href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-semibold underline text-amber-900 hover:text-amber-700"
+            >
+              Resolve quota limit
+            </a>
+            <button
+              type="button"
+              onClick={() => setMapsQuotaExceeded(false)}
+              className="text-amber-800 hover:text-amber-950 font-medium"
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
+    </>
+  );
 
   if (!authReady) {
     return (
