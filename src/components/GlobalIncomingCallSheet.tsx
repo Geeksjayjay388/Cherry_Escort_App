@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Phone, PhoneOff, Video } from 'lucide-react';
 import { collection, doc, limit, onSnapshot, query, serverTimestamp, updateDoc, where } from 'firebase/firestore';
 import { db } from '../lib/firebase';
+import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { useCherry } from '../hooks/useCherry';
 import { SafeImage } from './SafeImage';
 import { startIncomingRingtone, stopCallRinging } from '../utils/callSounds';
@@ -42,6 +43,20 @@ export function GlobalIncomingCallSheet() {
     (activeRole === 'client' && clientRoute === 'messages') ||
     (activeRole === 'provider' && providerRoute === 'messages');
 
+  const handledConvId = useMemo(() => {
+    if (!uid || isAdmin || !isMessagesRoute) return null;
+    const scoped = conversations
+      .filter((c) => {
+        if (c.isBlocked) return false;
+        if (isProvider) {
+          return c.providerOwnerUid === uid || (activeProvider ? c.providerId === activeProvider.id : false);
+        }
+        return c.clientId === uid;
+      })
+      .sort((a, b) => b.lastMessageAt.localeCompare(a.lastMessageAt));
+    return (scoped.find((c) => c.id === activeConversationId) ?? scoped[0])?.id ?? null;
+  }, [uid, isAdmin, isMessagesRoute, conversations, isProvider, activeProvider, activeConversationId]);
+
   const watchedConversations = useMemo(() => {
     if (!uid || isAdmin) return [];
     const scoped = conversations
@@ -54,15 +69,77 @@ export function GlobalIncomingCallSheet() {
       })
       .sort((a, b) => b.lastMessageAt.localeCompare(a.lastMessageAt));
 
-    const handledConvId = isMessagesRoute
-      ? (scoped.find((c) => c.id === activeConversationId) ?? scoped[0])?.id
-      : null;
-
     return scoped.filter((c) => c.id !== handledConvId).slice(0, 20);
-  }, [uid, isAdmin, isProvider, activeProvider, conversations, isMessagesRoute, activeConversationId]);
+  }, [uid, isAdmin, isProvider, activeProvider, conversations, handledConvId]);
 
   useEffect(() => {
-    if (!uid || watchedConversations.length === 0) {
+    if (!uid || isAdmin) {
+      setInvitesByConv({});
+      return;
+    }
+
+    if (isSupabaseConfigured && supabase) {
+      const sb = supabase;
+      const convLookup = new Map(conversations.map((c) => [c.id, c]));
+
+      const refreshGlobalIncoming = async () => {
+        const { data } = await sb
+          .from('calls')
+          .select('id, conversation_id, caller_name, mode, status, created_at')
+          .eq('callee_id', uid)
+          .eq('status', 'ringing')
+          .order('created_at', { ascending: false })
+          .limit(10);
+
+        const next: Record<string, GlobalIncomingInvite> = {};
+        for (const row of data || []) {
+          if (row.conversation_id === handledConvId) continue;
+          const conv = convLookup.get(row.conversation_id);
+          if (conv?.isBlocked) continue;
+          const createdMs = typeof row.created_at === 'string' ? Date.parse(row.created_at) : NaN;
+          if (!Number.isNaN(createdMs) && Date.now() - createdMs >= MAX_RING_AGE_MS) {
+            continue;
+          }
+          if (!next[row.conversation_id]) {
+            next[row.conversation_id] = {
+              conversationId: row.conversation_id,
+              callId: row.id,
+              mode: row.mode === 'video' ? 'video' : 'audio',
+              callerName: String(
+                row.caller_name ||
+                  (conv ? (isProvider ? conv.clientName : conv.providerName) : '') ||
+                  'Cherry member'
+              ),
+              callerPhoto: !isProvider ? conv?.providerPhoto : undefined,
+            };
+          }
+        }
+        setInvitesByConv(next);
+      };
+
+      void refreshGlobalIncoming();
+      const channel = sb
+        .channel(`global-incoming-calls-${uid}`)
+        .on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table: 'calls',
+            filter: `callee_id=eq.${uid}`,
+          },
+          () => {
+            void refreshGlobalIncoming();
+          }
+        )
+        .subscribe();
+
+      return () => {
+        void sb.removeChannel(channel);
+      };
+    }
+
+    if (watchedConversations.length === 0) {
       setInvitesByConv({});
       return;
     }
@@ -121,7 +198,7 @@ export function GlobalIncomingCallSheet() {
     return () => {
       unsubs.forEach((unsub) => unsub());
     };
-  }, [uid, isProvider, watchedConversations]);
+  }, [uid, isAdmin, isProvider, conversations, handledConvId, watchedConversations]);
 
   const currentInvite = useMemo(() => {
     const entries = Object.values(invitesByConv);
@@ -144,10 +221,18 @@ export function GlobalIncomingCallSheet() {
     setActing(true);
     stopCallRinging();
     try {
-      await updateDoc(doc(db, 'conversations', invite.conversationId, 'calls', invite.callId), {
-        status: 'rejected',
-        updatedAt: serverTimestamp(),
-      });
+      if (isSupabaseConfigured && supabase) {
+        const { error } = await supabase
+          .from('calls')
+          .update({ status: 'rejected', updated_at: new Date().toISOString() })
+          .eq('id', invite.callId);
+        if (error) throw new Error(error.message);
+      } else {
+        await updateDoc(doc(db, 'conversations', invite.conversationId, 'calls', invite.callId), {
+          status: 'rejected',
+          updatedAt: serverTimestamp(),
+        });
+      }
       void recordMissedCallInChat({
         conversationId: invite.conversationId,
         callId: invite.callId,

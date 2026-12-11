@@ -1,5 +1,4 @@
-import { doc, getDoc, serverTimestamp, writeBatch } from 'firebase/firestore';
-import { db } from '../lib/firebase';
+import { supabase } from '../lib/supabase';
 import { generateId } from './format';
 
 interface RecordMissedCallOptions {
@@ -19,18 +18,19 @@ export async function recordMissedCallInChat({
   callerName,
   isDeclinedByCallee = false,
 }: RecordMissedCallOptions): Promise<void> {
-  if (!conversationId || !callId || !senderUid) return;
+  if (!conversationId || !callId || !senderUid || !supabase) return;
 
   try {
-    const convRef = doc(db, 'conversations', conversationId);
-    const convSnap = await getDoc(convRef);
-    if (!convSnap.exists()) return;
+    const { data: convData, error: convErr } = await supabase
+      .from('conversations')
+      .select('id, is_blocked, client_id, provider_owner_uid, unread_by_client, unread_by_provider')
+      .eq('id', conversationId)
+      .maybeSingle();
 
-    const convData = convSnap.data();
-    if (convData.isBlocked === true) return;
+    if (convErr || !convData || convData.is_blocked === true) return;
 
-    const clientId = String(convData.clientId || '');
-    const providerOwnerUid = String(convData.providerOwnerUid || '');
+    const clientId = String(convData.client_id || '');
+    const providerOwnerUid = String(convData.provider_owner_uid || '');
     if (senderUid !== clientId && senderUid !== providerOwnerUid) return;
 
     const isSenderProvider = providerOwnerUid === senderUid;
@@ -38,34 +38,42 @@ export async function recordMissedCallInChat({
     const recipientRole: 'client' | 'provider' = isSenderProvider ? 'client' : 'provider';
 
     const label = mode === 'video' ? 'Missed video call' : 'Missed voice call';
-    const currentClientUnread = Number(convData.unreadByClient || 0);
-    const currentProviderUnread = Number(convData.unreadByProvider || 0);
+    const currentClientUnread = Number(convData.unread_by_client || 0);
+    const currentProviderUnread = Number(convData.unread_by_provider || 0);
+    const nowIso = new Date().toISOString();
 
-    const batch = writeBatch(db);
-    // Deterministic document ID per call session prevents duplicate missed-call entries.
-    batch.set(doc(db, 'conversations', conversationId, 'messages', `missed_${callId}`), {
-      senderId: senderUid,
-      senderRole: 'system',
-      messageType: 'system',
-      text: label,
-      read: false,
-      createdAt: serverTimestamp(),
-    });
+    await supabase.from('messages').upsert(
+      {
+        id: `missed_${callId}`,
+        conversation_id: conversationId,
+        sender_id: senderUid,
+        sender_role: 'system',
+        message_type: 'system',
+        text: label,
+        read: false,
+        created_at: nowIso,
+      },
+      { onConflict: 'id' }
+    );
 
-    batch.update(convRef, {
-      lastMessageText: label,
-      lastMessageSenderId: senderUid,
-      unreadByClient: isSenderProvider ? currentClientUnread + 1 : currentClientUnread,
-      unreadByProvider: isSenderProvider ? currentProviderUnread : currentProviderUnread + 1,
-      updatedAt: serverTimestamp(),
-    });
+    await supabase
+      .from('conversations')
+      .update({
+        last_message_text: label,
+        last_message_sender_id: senderUid,
+        unread_by_client: isSenderProvider ? currentClientUnread + 1 : currentClientUnread,
+        unread_by_provider: isSenderProvider ? currentProviderUnread : currentProviderUnread + 1,
+        updated_at: nowIso,
+      })
+      .eq('id', conversationId);
 
     if (recipientId && !isDeclinedByCallee) {
       const safeCaller = callerName.trim().slice(0, 60) || 'A Cherry member';
-      batch.set(doc(db, 'notifications', generateId('ntf')), {
-        senderId: senderUid,
-        recipientId,
-        recipientRole,
+      await supabase.from('notifications').insert({
+        id: generateId('ntf'),
+        sender_id: senderUid,
+        recipient_id: recipientId,
+        recipient_role: recipientRole,
         type: 'message',
         title: label,
         body:
@@ -73,13 +81,11 @@ export async function recordMissedCallInChat({
             ? `${safeCaller} tried to video call you.`
             : `${safeCaller} tried to voice call you.`,
         read: false,
-        relatedConversationId: conversationId,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
+        related_conversation_id: conversationId,
+        created_at: nowIso,
+        updated_at: nowIso,
       });
     }
-
-    await batch.commit();
   } catch (err) {
     console.error('Could not record missed call in chat.', err);
   }

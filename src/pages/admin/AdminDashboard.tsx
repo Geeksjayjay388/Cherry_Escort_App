@@ -34,6 +34,7 @@ import {
   query,
 } from 'firebase/firestore';
 import { db } from '../../lib/firebase';
+import { isSupabaseConfigured, supabase } from '../../lib/supabase';
 import { useCherry } from '../../hooks/useCherry';
 import {
   BOOKING_STATUS_META,
@@ -109,6 +110,63 @@ export function AdminDashboard() {
     }));
 
     try {
+      if (isSupabaseConfigured && supabase) {
+        const { data: convData, error: convErr } = await supabase
+          .from('conversations')
+          .select('id, client_name, provider_name')
+          .eq('id', conversationId)
+          .maybeSingle();
+
+        if (convErr || !convData) {
+          setInspectedChats((prev) => ({
+            ...prev,
+            [reportId]: {
+              open: true,
+              loading: false,
+              error: 'Conversation no longer exists in database.',
+              messages: [],
+            },
+          }));
+          return;
+        }
+
+        const clientName = String(convData.client_name || 'Client');
+        const providerName = String(convData.provider_name || 'Companion');
+
+        const { data: msgRows } = await supabase
+          .from('messages')
+          .select('id, sender_role, text, created_at')
+          .eq('conversation_id', conversationId)
+          .order('created_at', { ascending: false })
+          .limit(30);
+
+        const messages = (msgRows || [])
+          .map((row) => {
+            const role = String(row.sender_role || 'system');
+            const senderLabel =
+              role === 'client' ? clientName : role === 'provider' ? providerName : 'System';
+            return {
+              id: String(row.id),
+              senderLabel,
+              senderRole: role,
+              text: String(row.text || ''),
+              timestamp: String(row.created_at || new Date().toISOString()),
+            };
+          })
+          .reverse();
+
+        setInspectedChats((prev) => ({
+          ...prev,
+          [reportId]: {
+            open: true,
+            loading: false,
+            participants: `${clientName} ↔ ${providerName}`,
+            messages,
+          },
+        }));
+        return;
+      }
+
       const convSnap = await getDoc(doc(db, 'conversations', conversationId));
       if (!convSnap.exists()) {
         setInspectedChats((prev) => ({
@@ -173,7 +231,7 @@ export function AdminDashboard() {
         [reportId]: {
           open: true,
           loading: false,
-          error: 'Could not load chat transcript from Firestore.',
+          error: 'Could not load chat transcript.',
           messages: [],
         },
       }));

@@ -10,6 +10,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { auth, chatMediaEndpoint, db } from './firebase';
+import { isSupabaseConfigured, supabase } from './supabase';
 
 const RAW_CHUNK_BYTES = 480 * 1024; // ~655 KB base64 (< 750 KB rule cap and < 1 MiB Firestore doc limit)
 export const MAX_CHAT_IMAGE_BYTES = 10 * 1024 * 1024;
@@ -31,6 +32,25 @@ function normalizeMimeType(file: File): string {
   if (lowerName.endsWith('.webm')) return 'video/webm';
   if (lowerName.endsWith('.mov')) return 'video/quicktime';
   return '';
+}
+
+function extensionForMime(contentType: string, mediaType: 'image' | 'video_note'): string {
+  switch (contentType) {
+    case 'image/webp':
+      return 'webp';
+    case 'image/png':
+      return 'png';
+    case 'image/jpeg':
+      return 'jpg';
+    case 'video/webm':
+      return 'webm';
+    case 'video/quicktime':
+      return 'mov';
+    case 'video/mp4':
+      return 'mp4';
+    default:
+      return mediaType === 'image' ? 'jpg' : 'mp4';
+  }
 }
 
 function uint8ToBase64(bytes: Uint8Array): string {
@@ -155,6 +175,27 @@ export async function uploadChatMediaAttachment(input: {
     contentType = rawType;
   }
 
+  if (isSupabaseConfigured && supabase) {
+    if (payloadBlob.size === 0 || payloadBlob.size > MAX_CHAT_VIDEO_BYTES) {
+      throw new Error('This media file exceeds the chat size limit (9.5 MB).');
+    }
+    const ext = extensionForMime(contentType, mediaType);
+    const storagePath = `${conversationId}/${senderId}/${mediaId}.${ext}`;
+    const { error } = await supabase.storage
+      .from('chat-media')
+      .upload(storagePath, payloadBlob, {
+        contentType,
+        upsert: true,
+      });
+    if (error) {
+      throw new Error(error.message || 'Could not upload chat media to storage.');
+    }
+    return {
+      attachmentPath: `sb://chat-media/${storagePath}`,
+      contentType,
+    };
+  }
+
   const buffer = new Uint8Array(await payloadBlob.arrayBuffer());
   const chunkCount = Math.max(1, Math.ceil(buffer.byteLength / RAW_CHUNK_BYTES));
   if (chunkCount > 20 || buffer.byteLength === 0) {
@@ -214,6 +255,19 @@ export function loadChatMediaAttachmentUrl(input: {
   if (existing) return existing;
 
   const loader = (async () => {
+    if (isSupabaseConfigured && supabase && input.attachmentPath) {
+      const storagePath = input.attachmentPath.startsWith('sb://chat-media/')
+        ? input.attachmentPath.slice('sb://chat-media/'.length)
+        : input.attachmentPath;
+      const { data, error } = await supabase.storage
+        .from('chat-media')
+        .createSignedUrl(storagePath, 3600);
+      if (error || !data?.signedUrl) {
+        throw new Error('Attachment could not be loaded.');
+      }
+      return data.signedUrl;
+    }
+
     const mediaId = extractMediaId(input.attachmentPath);
     if (mediaId) {
       const mediaSnap = await getDoc(

@@ -12,6 +12,7 @@ import {
   where,
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
+import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import {
   playCallConnectedChime,
   playCallEndedTone,
@@ -19,6 +20,7 @@ import {
   startOutgoingRingback,
   stopCallRinging,
 } from '../utils/callSounds';
+import { generateId } from '../utils/format';
 import { recordMissedCallInChat } from '../utils/missedCallLog';
 
 type CallMode = 'audio' | 'video';
@@ -50,9 +52,21 @@ const MAX_RING_AGE_MS = 65_000;
 
 function isFreshRingingCall(data: Record<string, unknown>): boolean {
   if (data.status !== 'ringing') return false;
-  const createdAt = data.createdAt as { toMillis?: () => number } | undefined;
-  if (createdAt && typeof createdAt.toMillis === 'function') {
+  const createdAt = data.createdAt as { toMillis?: () => number } | string | undefined;
+  if (createdAt && typeof createdAt === 'object' && typeof createdAt.toMillis === 'function') {
     return Date.now() - createdAt.toMillis() < MAX_RING_AGE_MS;
+  }
+  const iso =
+    typeof data.created_at === 'string'
+      ? data.created_at
+      : typeof createdAt === 'string'
+      ? createdAt
+      : null;
+  if (iso) {
+    const ms = Date.parse(iso);
+    if (!Number.isNaN(ms)) {
+      return Date.now() - ms < MAX_RING_AGE_MS;
+    }
   }
   return true;
 }
@@ -116,6 +130,7 @@ export function useChatCall({
   const ringTimeoutRef = useRef<number | null>(null);
   const processedReOfferRef = useRef<string | null>(null);
   const processedReAnswerRef = useRef<string | null>(null);
+  const processedCandidateIdsRef = useRef<Set<string>>(new Set());
   const wasConnectedRef = useRef(false);
   const activeSessionRef = useRef<{
     convId: string;
@@ -140,6 +155,7 @@ export function useChatCall({
     localStreamRef.current = null;
     processedReOfferRef.current = null;
     processedReAnswerRef.current = null;
+    processedCandidateIdsRef.current.clear();
     wasConnectedRef.current = false;
     activeSessionRef.current = null;
     setLocalStream(null);
@@ -183,6 +199,63 @@ export function useChatCall({
   const listenCandidates = useCallback(
     (convId: string, sessionId: string, peer: RTCPeerConnection, source: string) => {
       candidatesUnsubRef.current?.();
+
+      if (isSupabaseConfigured && supabase) {
+        const sb = supabase;
+        const remoteSide = source === 'callerCandidates' ? 'caller' : 'callee';
+
+        const applyCandidateRow = (row: Record<string, unknown>) => {
+          const rowId = String(row.id || '');
+          if (rowId && processedCandidateIdsRef.current.has(rowId)) return;
+          if (rowId) processedCandidateIdsRef.current.add(rowId);
+          const candidateText = String(row.candidate || '').trim();
+          if (!candidateText) return;
+          void peer
+            .addIceCandidate({
+              candidate: candidateText,
+              sdpMid: typeof row.sdp_mid === 'string' ? row.sdp_mid : null,
+              sdpMLineIndex: typeof row.sdp_m_line_index === 'number' ? row.sdp_m_line_index : null,
+            })
+            .catch((candidateError: unknown) => {
+              console.error('Could not apply remote call candidate.', candidateError);
+            });
+        };
+
+        const channel = sb
+          .channel(`call-cand-${sessionId}-${remoteSide}-${Date.now()}`)
+          .on(
+            'postgres_changes',
+            {
+              event: 'INSERT',
+              schema: 'public',
+              table: 'call_candidates',
+              filter: `call_id=eq.${sessionId}`,
+            },
+            (payload) => {
+              const row = payload.new as Record<string, unknown>;
+              if (row.side === remoteSide) {
+                applyCandidateRow(row);
+              }
+            }
+          )
+          .subscribe();
+
+        void sb
+          .from('call_candidates')
+          .select('id, candidate, sdp_mid, sdp_m_line_index, side')
+          .eq('call_id', sessionId)
+          .eq('side', remoteSide)
+          .order('created_at', { ascending: true })
+          .then(({ data }) => {
+            (data || []).forEach((row) => applyCandidateRow(row as Record<string, unknown>));
+          });
+
+        candidatesUnsubRef.current = () => {
+          void sb.removeChannel(channel);
+        };
+        return;
+      }
+
       candidatesUnsubRef.current = onSnapshot(
         collection(db, 'conversations', convId, 'calls', sessionId, source),
         (snapshot) => {
@@ -232,9 +305,31 @@ export function useChatCall({
       };
       peer.onicecandidate = (event) => {
         if (!event.candidate || !event.candidate.candidate) return;
-        const target = role === 'caller' ? 'callerCandidates' : 'calleeCandidates';
         const candidate = event.candidate.toJSON();
         if (!candidate.candidate) return;
+
+        if (isSupabaseConfigured && supabase) {
+          void supabase
+            .from('call_candidates')
+            .insert({
+              id: generateId('cand'),
+              call_id: sessionId,
+              conversation_id: convId,
+              sender_id: uid,
+              side: role,
+              candidate: candidate.candidate,
+              sdp_mid: candidate.sdpMid ?? null,
+              sdp_m_line_index: candidate.sdpMLineIndex ?? null,
+            })
+            .then(({ error: insertErr }) => {
+              if (insertErr) {
+                console.error('Could not send call network candidate.', insertErr);
+              }
+            });
+          return;
+        }
+
+        const target = role === 'caller' ? 'callerCandidates' : 'calleeCandidates';
         void setDoc(doc(collection(db, 'conversations', convId, 'calls', sessionId, target)), {
           candidate: candidate.candidate,
           sdpMid: candidate.sdpMid ?? null,
@@ -256,7 +351,7 @@ export function useChatCall({
       };
       return peer;
     },
-    []
+    [uid]
   );
 
   const addLocalMedia = useCallback(async (mode: CallMode, peer: RTCPeerConnection) => {
@@ -275,6 +370,131 @@ export function useChatCall({
   const watchCallSession = useCallback(
     (convId: string, sessionId: string, peer: RTCPeerConnection, role: CallRole) => {
       callDocUnsubRef.current?.();
+
+      if (isSupabaseConfigured && supabase) {
+        const sb = supabase;
+
+        const applyCallData = async (data: Record<string, any>) => {
+          if (data.status === 'ended' || data.status === 'rejected') {
+            if (wasConnectedRef.current) {
+              playCallEndedTone();
+            } else {
+              stopCallRinging();
+            }
+            activeSessionRef.current = null;
+            wasConnectedRef.current = false;
+            releaseMedia();
+            setCallId(null);
+            setCallMode(null);
+            setCallStatus(null);
+            return;
+          }
+
+          if (data.mode === 'video') {
+            setCallMode((prev) => (prev === 'audio' ? 'video' : prev));
+          }
+
+          if (data.status === 'connected') {
+            stopCallRinging();
+            wasConnectedRef.current = true;
+            setCallStatus('connected');
+            if (ringTimeoutRef.current !== null) {
+              window.clearTimeout(ringTimeoutRef.current);
+              ringTimeoutRef.current = null;
+            }
+          }
+
+          if (role === 'caller' && data.answer && !peer.remoteDescription) {
+            try {
+              await peer.setRemoteDescription(data.answer as RTCSessionDescriptionInit);
+              listenCandidates(convId, sessionId, peer, 'calleeCandidates');
+            } catch (sessionError) {
+              console.error('Could not set the remote call answer.', sessionError);
+              setError('Could not connect the call. Please try again.');
+            }
+          }
+
+          const reOffer = data.re_offer as { sdp?: string; by?: string } | null | undefined;
+          if (
+            reOffer &&
+            typeof reOffer.sdp === 'string' &&
+            reOffer.by !== uid &&
+            processedReOfferRef.current !== reOffer.sdp
+          ) {
+            processedReOfferRef.current = reOffer.sdp;
+            try {
+              await peer.setRemoteDescription({
+                type: 'offer',
+                sdp: reOffer.sdp,
+              });
+              const reAnswer = await peer.createAnswer();
+              await peer.setLocalDescription(reAnswer);
+              await sb
+                .from('calls')
+                .update({
+                  re_answer: {
+                    type: 'answer',
+                    sdp: reAnswer.sdp || '',
+                    by: uid,
+                  },
+                  updated_at: new Date().toISOString(),
+                })
+                .eq('id', sessionId);
+            } catch (reError) {
+              console.error('Could not accept video upgrade offer.', reError);
+            }
+          }
+
+          const reAnswer = data.re_answer as { sdp?: string; by?: string } | null | undefined;
+          if (
+            reAnswer &&
+            typeof reAnswer.sdp === 'string' &&
+            reAnswer.by !== uid &&
+            processedReAnswerRef.current !== reAnswer.sdp
+          ) {
+            processedReAnswerRef.current = reAnswer.sdp;
+            try {
+              await peer.setRemoteDescription({
+                type: 'answer',
+                sdp: reAnswer.sdp,
+              });
+            } catch (reAnsError) {
+              console.error('Could not apply video upgrade answer.', reAnsError);
+            }
+          }
+        };
+
+        const channel = sb
+          .channel(`call-doc-${sessionId}-${Date.now()}`)
+          .on(
+            'postgres_changes',
+            {
+              event: 'UPDATE',
+              schema: 'public',
+              table: 'calls',
+              filter: `id=eq.${sessionId}`,
+            },
+            (payload) => {
+              void applyCallData(payload.new as Record<string, any>);
+            }
+          )
+          .subscribe();
+
+        void sb
+          .from('calls')
+          .select('*')
+          .eq('id', sessionId)
+          .maybeSingle()
+          .then(({ data }) => {
+            if (data) void applyCallData(data as Record<string, any>);
+          });
+
+        callDocUnsubRef.current = () => {
+          void sb.removeChannel(channel);
+        };
+        return;
+      }
+
       callDocUnsubRef.current = onSnapshot(
         doc(db, 'conversations', convId, 'calls', sessionId),
         async (snapshot) => {
@@ -379,6 +599,55 @@ export function useChatCall({
       setIncomingCall(null);
       return;
     }
+
+    if (isSupabaseConfigured && supabase) {
+      const sb = supabase;
+      const refreshIncoming = async () => {
+        const { data } = await sb
+          .from('calls')
+          .select('id, mode, caller_name, status, created_at')
+          .eq('conversation_id', conversationId)
+          .eq('callee_id', uid)
+          .eq('status', 'ringing')
+          .order('created_at', { ascending: false })
+          .limit(5);
+
+        const ringing = (data || []).find((item) =>
+          isFreshRingingCall(item as unknown as Record<string, unknown>)
+        );
+        if (ringing && ringing.id !== callId) {
+          setIncomingCall({
+            id: ringing.id,
+            mode: ringing.mode === 'video' ? 'video' : 'audio',
+            callerName: String(ringing.caller_name || 'Cherry member'),
+          });
+        } else if (!ringing) {
+          setIncomingCall(null);
+        }
+      };
+
+      void refreshIncoming();
+      const channel = sb
+        .channel(`chat-incoming-${conversationId}-${uid}`)
+        .on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table: 'calls',
+            filter: `conversation_id=eq.${conversationId}`,
+          },
+          () => {
+            void refreshIncoming();
+          }
+        )
+        .subscribe();
+
+      return () => {
+        void sb.removeChannel(channel);
+      };
+    }
+
     return onSnapshot(
       query(
         collection(db, 'conversations', conversationId, 'calls'),
@@ -417,6 +686,60 @@ export function useChatCall({
       try {
         const safeCallerName = displayName.trim().slice(0, 80) || 'Cherry member';
         const safeCalleeName = remoteUserName.trim().slice(0, 80) || 'Cherry member';
+
+        if (isSupabaseConfigured && supabase) {
+          const sb = supabase;
+          const sessionId = generateId('call');
+          const peer = makePeer(conversationId, sessionId, 'caller');
+          setCallId(sessionId);
+          setCallMode(mode);
+          setCallStatus('ringing');
+          await addLocalMedia(mode, peer);
+          const offer = await peer.createOffer();
+          const nowIso = new Date().toISOString();
+          const { error: insertErr } = await sb.from('calls').insert({
+            id: sessionId,
+            conversation_id: conversationId,
+            caller_id: uid,
+            caller_name: safeCallerName,
+            callee_id: remoteUserId,
+            callee_name: safeCalleeName,
+            mode,
+            offer: { type: offer.type, sdp: offer.sdp },
+            status: 'ringing',
+            created_at: nowIso,
+            updated_at: nowIso,
+          });
+          if (insertErr) throw new Error(insertErr.message);
+
+          activeSessionRef.current = {
+            convId: conversationId,
+            sessionId,
+            role: 'caller',
+            mode,
+          };
+          watchCallSession(conversationId, sessionId, peer, 'caller');
+          ringTimeoutRef.current = window.setTimeout(() => {
+            const active = activeSessionRef.current;
+            if (!active || wasConnectedRef.current) return;
+            stopCallRinging();
+            activeSessionRef.current = null;
+            void sb
+              .from('calls')
+              .update({ status: 'ended', updated_at: new Date().toISOString() })
+              .eq('id', sessionId);
+            void recordMissedCallInChat({
+              conversationId: active.convId,
+              callId: active.sessionId,
+              mode: active.mode,
+              senderUid: uid,
+              callerName: safeCallerName,
+            });
+          }, 45_000);
+          await peer.setLocalDescription(offer);
+          return;
+        }
+
         const sessionRef = doc(collection(db, 'conversations', conversationId, 'calls'));
         const peer = makePeer(conversationId, sessionRef.id, 'caller');
         setCallId(sessionRef.id);
@@ -499,21 +822,48 @@ export function useChatCall({
       const peer = makePeer(conversationId, sessionId, 'callee');
       setCallId(sessionId);
       await addLocalMedia(requestedMode, peer);
-      const sessionRef = doc(db, 'conversations', conversationId, 'calls', sessionId);
-      const session = await getDoc(sessionRef);
-      const data = session.data();
-      if (!data?.offer || data.status !== 'ringing') {
-        throw new Error('This call has already ended.');
+
+      if (isSupabaseConfigured && supabase) {
+        const sb = supabase;
+        const { data, error: fetchErr } = await sb
+          .from('calls')
+          .select('offer, status')
+          .eq('id', sessionId)
+          .maybeSingle();
+        if (fetchErr || !data?.offer || data.status !== 'ringing') {
+          throw new Error('This call has already ended.');
+        }
+        await peer.setRemoteDescription(data.offer as RTCSessionDescriptionInit);
+        listenCandidates(conversationId, sessionId, peer, 'callerCandidates');
+        const answer = await peer.createAnswer();
+        await peer.setLocalDescription(answer);
+        const { error: updErr } = await sb
+          .from('calls')
+          .update({
+            answer: { type: answer.type, sdp: answer.sdp },
+            status: 'connected',
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', sessionId);
+        if (updErr) throw new Error(updErr.message);
+      } else {
+        const sessionRef = doc(db, 'conversations', conversationId, 'calls', sessionId);
+        const session = await getDoc(sessionRef);
+        const data = session.data();
+        if (!data?.offer || data.status !== 'ringing') {
+          throw new Error('This call has already ended.');
+        }
+        await peer.setRemoteDescription(data.offer as RTCSessionDescriptionInit);
+        listenCandidates(conversationId, sessionId, peer, 'callerCandidates');
+        const answer = await peer.createAnswer();
+        await peer.setLocalDescription(answer);
+        await updateDoc(sessionRef, {
+          answer: { type: answer.type, sdp: answer.sdp },
+          status: 'connected',
+          updatedAt: serverTimestamp(),
+        });
       }
-      await peer.setRemoteDescription(data.offer as RTCSessionDescriptionInit);
-      listenCandidates(conversationId, sessionId, peer, 'callerCandidates');
-      const answer = await peer.createAnswer();
-      await peer.setLocalDescription(answer);
-      await updateDoc(sessionRef, {
-        answer: { type: answer.type, sdp: answer.sdp },
-        status: 'connected',
-        updatedAt: serverTimestamp(),
-      });
+
       wasConnectedRef.current = true;
       activeSessionRef.current = {
         convId: conversationId,
@@ -551,10 +901,18 @@ export function useChatCall({
     const rejected = incomingCall;
     stopCallRinging();
     try {
-      await updateDoc(doc(db, 'conversations', conversationId, 'calls', rejected.id), {
-        status: 'rejected',
-        updatedAt: serverTimestamp(),
-      });
+      if (isSupabaseConfigured && supabase) {
+        const { error: rejErr } = await supabase
+          .from('calls')
+          .update({ status: 'rejected', updated_at: new Date().toISOString() })
+          .eq('id', rejected.id);
+        if (rejErr) throw new Error(rejErr.message);
+      } else {
+        await updateDoc(doc(db, 'conversations', conversationId, 'calls', rejected.id), {
+          status: 'rejected',
+          updatedAt: serverTimestamp(),
+        });
+      }
       setIncomingCall(null);
       void recordMissedCallInChat({
         conversationId,
@@ -578,10 +936,18 @@ export function useChatCall({
     wasConnectedRef.current = false;
     activeSessionRef.current = null;
     try {
-      await updateDoc(doc(db, 'conversations', conversationId, 'calls', callId), {
-        status: 'ended',
-        updatedAt: serverTimestamp(),
-      });
+      if (isSupabaseConfigured && supabase) {
+        const { error: endErr } = await supabase
+          .from('calls')
+          .update({ status: 'ended', updated_at: new Date().toISOString() })
+          .eq('id', callId);
+        if (endErr) throw new Error(endErr.message);
+      } else {
+        await updateDoc(doc(db, 'conversations', conversationId, 'calls', callId), {
+          status: 'ended',
+          updatedAt: serverTimestamp(),
+        });
+      }
       if (active && active.role === 'caller' && !wasConnected) {
         void recordMissedCallInChat({
           conversationId: active.convId,
@@ -661,12 +1027,24 @@ export function useChatCall({
         setIsVideoPaused(false);
         const reOffer = await peer.createOffer();
         await peer.setLocalDescription(reOffer);
-        await updateDoc(doc(db, 'conversations', conversationId, 'calls', callId), {
-          mode: 'video',
-          reOffer: { type: 'offer', sdp: reOffer.sdp || '', by: uid },
-          reAnswer: null,
-          updatedAt: serverTimestamp(),
-        });
+        if (isSupabaseConfigured && supabase) {
+          await supabase
+            .from('calls')
+            .update({
+              mode: 'video',
+              re_offer: { type: 'offer', sdp: reOffer.sdp || '', by: uid },
+              re_answer: null,
+              updated_at: new Date().toISOString(),
+            })
+            .eq('id', callId);
+        } else {
+          await updateDoc(doc(db, 'conversations', conversationId, 'calls', callId), {
+            mode: 'video',
+            reOffer: { type: 'offer', sdp: reOffer.sdp || '', by: uid },
+            reAnswer: null,
+            updatedAt: serverTimestamp(),
+          });
+        }
       } catch (camErr) {
         setError(formatCallError(camErr, 'Could not enable camera.'));
       }
@@ -713,16 +1091,32 @@ export function useChatCall({
       setCallMode('video');
       const reOffer = await peer.createOffer();
       await peer.setLocalDescription(reOffer);
-      await updateDoc(doc(db, 'conversations', conversationId, 'calls', callId), {
-        mode: 'video',
-        reOffer: {
-          type: 'offer',
-          sdp: reOffer.sdp || '',
-          by: uid,
-        },
-        reAnswer: null,
-        updatedAt: serverTimestamp(),
-      });
+      if (isSupabaseConfigured && supabase) {
+        await supabase
+          .from('calls')
+          .update({
+            mode: 'video',
+            re_offer: {
+              type: 'offer',
+              sdp: reOffer.sdp || '',
+              by: uid,
+            },
+            re_answer: null,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', callId);
+      } else {
+        await updateDoc(doc(db, 'conversations', conversationId, 'calls', callId), {
+          mode: 'video',
+          reOffer: {
+            type: 'offer',
+            sdp: reOffer.sdp || '',
+            by: uid,
+          },
+          reAnswer: null,
+          updatedAt: serverTimestamp(),
+        });
+      }
     } catch (upgradeErr) {
       setError(
         formatCallError(
@@ -770,10 +1164,17 @@ export function useChatCall({
       const wasConnected = wasConnectedRef.current;
       if (active) {
         activeSessionRef.current = null;
-        void updateDoc(doc(db, 'conversations', active.convId, 'calls', active.sessionId), {
-          status: 'ended',
-          updatedAt: serverTimestamp(),
-        }).catch(() => {});
+        if (isSupabaseConfigured && supabase) {
+          void supabase
+            .from('calls')
+            .update({ status: 'ended', updated_at: new Date().toISOString() })
+            .eq('id', active.sessionId);
+        } else {
+          void updateDoc(doc(db, 'conversations', active.convId, 'calls', active.sessionId), {
+            status: 'ended',
+            updatedAt: serverTimestamp(),
+          }).catch(() => {});
+        }
         if (active.role === 'caller' && !wasConnected) {
           void recordMissedCallInChat({
             conversationId: active.convId,

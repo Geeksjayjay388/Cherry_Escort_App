@@ -34,6 +34,7 @@ import {
 } from 'lucide-react';
 import { doc, serverTimestamp, updateDoc } from 'firebase/firestore';
 import { db } from '../../lib/firebase';
+import { isSupabaseConfigured, supabase } from '../../lib/supabase';
 import { useCherry } from '../../hooks/useCherry';
 import { useBackOverlay } from '../../hooks/useBackOverlay';
 import { SafeImage } from '../../components/SafeImage';
@@ -456,6 +457,14 @@ export function MessagesPage() {
     const delayMs = isTypingNow ? 1000 : 400;
     const timer = window.setTimeout(() => {
       lastSentTypingRef.current = { convId, typing: isTypingNow };
+      if (isSupabaseConfigured && supabase) {
+        const col = isProvider ? 'provider_typing' : 'client_typing';
+        void supabase
+          .from('conversations')
+          .update({ [col]: isTypingNow, updated_at: new Date().toISOString() })
+          .eq('id', convId);
+        return;
+      }
       void updateDoc(doc(db, 'conversations', convId), {
         [field]: isTypingNow,
         updatedAt: serverTimestamp(),
@@ -473,6 +482,14 @@ export function MessagesPage() {
       if (activeConvIdForTyping && lastSent?.convId === activeConvIdForTyping && lastSent.typing) {
         const field = isProvider ? 'providerTyping' : 'clientTyping';
         lastSentTypingRef.current = { convId: activeConvIdForTyping, typing: false };
+        if (isSupabaseConfigured && supabase) {
+          const col = isProvider ? 'provider_typing' : 'client_typing';
+          void supabase
+            .from('conversations')
+            .update({ [col]: false, updated_at: new Date().toISOString() })
+            .eq('id', activeConvIdForTyping);
+          return;
+        }
         void updateDoc(doc(db, 'conversations', activeConvIdForTyping), {
           [field]: false,
           updatedAt: serverTimestamp(),
@@ -498,10 +515,18 @@ export function MessagesPage() {
     if (lastSent?.convId === convId && lastSent.typing) {
       const field = isProvider ? 'providerTyping' : 'clientTyping';
       lastSentTypingRef.current = { convId, typing: false };
-      void updateDoc(doc(db, 'conversations', convId), {
-        [field]: false,
-        updatedAt: serverTimestamp(),
-      }).catch(() => {});
+      if (isSupabaseConfigured && supabase) {
+        const col = isProvider ? 'provider_typing' : 'client_typing';
+        void supabase
+          .from('conversations')
+          .update({ [col]: false, updated_at: new Date().toISOString() })
+          .eq('id', convId);
+      } else {
+        void updateDoc(doc(db, 'conversations', convId), {
+          [field]: false,
+          updatedAt: serverTimestamp(),
+        }).catch(() => {});
+      }
     }
 
     try {
