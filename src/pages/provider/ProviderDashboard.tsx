@@ -50,6 +50,7 @@ export function ProviderDashboard() {
   } = useCherry();
 
   const uid = firebaseUser?.uid ?? '';
+  const greeting = useTimeGreeting();
 
   const completion = useMemo(
     () => (activeProvider ? calculateProfileCompletion(activeProvider) : { percent: 0, missing: [] }),
@@ -119,8 +120,6 @@ export function ProviderDashboard() {
     activeProvider.city && activeProvider.city !== activeProvider.neighborhood
       ? `${activeProvider.neighborhood}, ${activeProvider.city}`
       : getKenyaCityLabel(activeProvider.neighborhood);
-
-  const greeting = useTimeGreeting();
 
   const quickActions = [
     {

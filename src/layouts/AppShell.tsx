@@ -75,6 +75,7 @@ export function AppShell({ children }: AppShellProps) {
     { id: 'providers', label: 'Companions', icon: UserCheck, badge: pendingAdminVerificationsCount },
     { id: 'users', label: 'Clients', icon: Users },
     { id: 'bookings', label: 'Bookings', icon: CalendarCheck },
+    { id: 'revenue', label: 'Revenue & Escrow', icon: Coins },
     { id: 'reports', label: 'Reports', icon: ShieldAlert, badge: openAdminReportsCount },
   ];
 
@@ -108,6 +109,7 @@ export function AppShell({ children }: AppShellProps) {
       providers: 'Companion verification',
       users: 'Member directory',
       bookings: 'All bookings',
+      revenue: 'Revenue & escrow ledger',
       reports: 'Reports & disputes',
     };
     return map[adminRoute];
@@ -170,20 +172,12 @@ export function AppShell({ children }: AppShellProps) {
 
   return (
     <div data-cherry-app="" className="min-h-screen bg-[#FFF8FB] text-[#25131F] flex">
-      {/* Desktop Sidebar ONLY (hidden on mobile & small tablet) */}
+      {/* Desktop Sidebar ONLY (hidden on mobile & small tablet) - Luxury Noir Dark Theme */}
       <aside
-        data-cherry-sidebar={isAdmin ? 'dark' : 'light'}
-        className={`hidden lg:flex lg:flex-col lg:w-[272px] lg:fixed lg:inset-y-0 lg:left-0 z-30 border-r shadow-[8px_0_30px_rgba(53,25,35,0.045)] ${
-          isAdmin
-            ? 'text-white border-white/10'
-            : 'text-[#25131F] border-[#EBDCE2]'
-        }`}
+        data-cherry-sidebar="dark"
+        className="hidden lg:flex lg:flex-col lg:w-[272px] lg:fixed lg:inset-y-0 lg:left-0 z-30 border-r shadow-[8px_0_30px_rgba(20,8,16,0.35)] text-white border-white/10"
       >
-        <div
-          className={`px-6 h-[78px] flex items-center justify-between border-b ${
-            isAdmin ? 'border-white/10' : 'border-[#EBDCE2]/90'
-          }`}
-        >
+        <div className="px-6 h-[78px] flex items-center justify-between border-b border-white/10">
           <button
             type="button"
             onClick={() => {
@@ -193,13 +187,9 @@ export function AppShell({ children }: AppShellProps) {
             }}
             className="focus:outline-none transition-transform duration-150 hover:scale-[1.02] active:scale-[0.98]"
           >
-            <CherryLogo size="md" variant={isAdmin ? 'light' : 'dark'} />
+            <CherryLogo size="md" variant="light" />
           </button>
-          <span
-            className={`text-xs font-semibold tracking-wide ${
-              isAdmin ? 'text-[#E6A4B8]' : 'text-[#8F294E]'
-            }`}
-          >
+          <span className="text-xs font-semibold tracking-wide text-[#E6A4B8]">
             Kenya
           </span>
         </div>
@@ -221,15 +211,15 @@ export function AppShell({ children }: AppShellProps) {
                     onClick={() => navigateClient(item.id)}
                     className={`group w-full flex items-center justify-between gap-3 px-4 h-12 rounded-[14px] text-[15px] leading-5 whitespace-nowrap ${
                       active
-                        ? 'bg-white text-[#8F294E] font-semibold shadow-[0_4px_14px_rgba(143,41,78,0.1)] ring-1 ring-[#EAD6DF]'
-                        : 'text-[#5C4953] font-medium hover:bg-white/80 hover:text-[#351923] hover:shadow-[0_2px_10px_rgba(53,25,35,0.05)]'
+                        ? 'bg-[#C13F69] text-white font-semibold shadow-[0_4px_14px_rgba(193,63,105,0.3)]'
+                        : 'text-white/80 font-medium hover:bg-white/10 hover:text-white'
                     }`}
                   >
                     <span className="flex items-center gap-3.5 min-w-0">
                       <Icon
                         data-cherry-nav-icon=""
                         className={`w-5 h-5 shrink-0 ${
-                          active ? 'text-[#C13F69]' : 'text-[#7D6671] group-hover:text-[#9F3154]'
+                          active ? 'text-white' : 'text-white/70 group-hover:text-white'
                         }`}
                       />
                       <span className="truncate">{item.label}</span>
@@ -248,8 +238,8 @@ export function AppShell({ children }: AppShellProps) {
                 onClick={() => navigateClient('notifications')}
                 className={`group w-full flex items-center justify-between gap-3 px-4 h-12 rounded-[14px] text-[15px] leading-5 whitespace-nowrap ${
                   clientRoute === 'notifications'
-                    ? 'bg-white text-[#8F294E] font-semibold shadow-[0_4px_14px_rgba(143,41,78,0.1)] ring-1 ring-[#EAD6DF]'
-                    : 'text-[#5C4953] font-medium hover:bg-white/80 hover:text-[#351923] hover:shadow-[0_2px_10px_rgba(53,25,35,0.05)]'
+                    ? 'bg-[#C13F69] text-white font-semibold shadow-[0_4px_14px_rgba(193,63,105,0.3)]'
+                    : 'text-white/80 font-medium hover:bg-white/10 hover:text-white'
                 }`}
               >
                 <span className="flex items-center gap-3.5 min-w-0">
@@ -257,8 +247,8 @@ export function AppShell({ children }: AppShellProps) {
                     data-cherry-nav-icon=""
                     className={`w-5 h-5 shrink-0 ${
                       clientRoute === 'notifications'
-                        ? 'text-[#C13F69]'
-                        : 'text-[#7D6671] group-hover:text-[#9F3154]'
+                        ? 'text-white'
+                        : 'text-white/70 group-hover:text-white'
                     }`}
                   />
                   <span className="truncate">Notifications</span>
@@ -285,15 +275,15 @@ export function AppShell({ children }: AppShellProps) {
                     onClick={() => navigateProvider(item.id)}
                     className={`group w-full flex items-center justify-between gap-3 px-4 h-12 rounded-[14px] text-[15px] leading-5 whitespace-nowrap ${
                       active
-                        ? 'bg-white text-[#8F294E] font-semibold shadow-[0_4px_14px_rgba(143,41,78,0.1)] ring-1 ring-[#EAD6DF]'
-                        : 'text-[#5C4953] font-medium hover:bg-white/80 hover:text-[#351923] hover:shadow-[0_2px_10px_rgba(53,25,35,0.05)]'
+                        ? 'bg-[#C13F69] text-white font-semibold shadow-[0_4px_14px_rgba(193,63,105,0.3)]'
+                        : 'text-white/80 font-medium hover:bg-white/10 hover:text-white'
                     }`}
                   >
                     <span className="flex items-center gap-3.5 min-w-0">
                       <Icon
                         data-cherry-nav-icon=""
                         className={`w-5 h-5 shrink-0 ${
-                          active ? 'text-[#C13F69]' : 'text-[#7D6671] group-hover:text-[#9F3154]'
+                          active ? 'text-white' : 'text-white/70 group-hover:text-white'
                         }`}
                       />
                       <span className="truncate">{item.label}</span>
@@ -306,15 +296,15 @@ export function AppShell({ children }: AppShellProps) {
                   </button>
                 );
               })}
-              <div className="pt-3 mt-3 border-t border-[#EBDCE2]/90 space-y-1.5">
+              <div className="pt-3 mt-3 border-t border-white/10 space-y-1.5">
                 <button
                   type="button"
                   data-cherry-nav-item=""
                   onClick={() => navigateProvider('messages')}
                   className={`group w-full flex items-center justify-between gap-3 px-4 h-12 rounded-[14px] text-[15px] leading-5 whitespace-nowrap ${
                     providerRoute === 'messages'
-                      ? 'bg-white text-[#8F294E] font-semibold shadow-[0_4px_14px_rgba(143,41,78,0.1)] ring-1 ring-[#EAD6DF]'
-                      : 'text-[#5C4953] font-medium hover:bg-white/80 hover:text-[#351923] hover:shadow-[0_2px_10px_rgba(53,25,35,0.05)]'
+                      ? 'bg-[#C13F69] text-white font-semibold shadow-[0_4px_14px_rgba(193,63,105,0.3)]'
+                      : 'text-white/80 font-medium hover:bg-white/10 hover:text-white'
                   }`}
                 >
                   <span className="flex items-center gap-3.5 min-w-0">
@@ -322,8 +312,8 @@ export function AppShell({ children }: AppShellProps) {
                       data-cherry-nav-icon=""
                       className={`w-5 h-5 shrink-0 ${
                         providerRoute === 'messages'
-                          ? 'text-[#C13F69]'
-                          : 'text-[#7D6671] group-hover:text-[#9F3154]'
+                          ? 'text-white'
+                          : 'text-white/70 group-hover:text-white'
                       }`}
                     />
                     <span className="truncate">Messages</span>
@@ -340,8 +330,8 @@ export function AppShell({ children }: AppShellProps) {
                   onClick={() => navigateProvider('notifications')}
                   className={`group w-full flex items-center justify-between gap-3 px-4 h-12 rounded-[14px] text-[15px] leading-5 whitespace-nowrap ${
                     providerRoute === 'notifications'
-                      ? 'bg-white text-[#8F294E] font-semibold shadow-[0_4px_14px_rgba(143,41,78,0.1)] ring-1 ring-[#EAD6DF]'
-                      : 'text-[#5C4953] font-medium hover:bg-white/80 hover:text-[#351923] hover:shadow-[0_2px_10px_rgba(53,25,35,0.05)]'
+                      ? 'bg-[#C13F69] text-white font-semibold shadow-[0_4px_14px_rgba(193,63,105,0.3)]'
+                      : 'text-white/80 font-medium hover:bg-white/10 hover:text-white'
                   }`}
                 >
                   <span className="flex items-center gap-3.5 min-w-0">
@@ -349,8 +339,8 @@ export function AppShell({ children }: AppShellProps) {
                       data-cherry-nav-icon=""
                       className={`w-5 h-5 shrink-0 ${
                         providerRoute === 'notifications'
-                          ? 'text-[#C13F69]'
-                          : 'text-[#7D6671] group-hover:text-[#9F3154]'
+                          ? 'text-white'
+                          : 'text-white/70 group-hover:text-white'
                       }`}
                     />
                     <span className="truncate">Notifications</span>
@@ -400,22 +390,14 @@ export function AppShell({ children }: AppShellProps) {
         </nav>
 
         {/* Bottom currency, safety & account section */}
-        <div
-          className={`p-4 border-t space-y-2.5 ${
-            isAdmin ? 'border-white/10' : 'border-[#EBDCE2]/90'
-          }`}
-        >
+        <div className="p-4 border-t border-white/10 space-y-2.5">
           <button
             type="button"
             onClick={toggleCurrency}
-            className={`w-full flex items-center justify-between gap-2 px-4 h-11 rounded-[13px] text-[13.5px] font-medium border transition-all duration-150 hover:-translate-y-0.5 ${
-              isAdmin
-                ? 'bg-white/8 border-white/15 text-white hover:bg-white/14'
-                : 'bg-white/85 border-[#EBDCE2] text-[#351923] hover:border-[#C13F69] hover:bg-white hover:shadow-xs'
-            }`}
+            className="w-full flex items-center justify-between gap-2 px-4 h-11 rounded-[13px] text-[13.5px] font-medium border border-white/15 bg-white/8 text-white hover:bg-white/14 transition-all duration-150 hover:-translate-y-0.5"
           >
             <span>Display currency</span>
-            <span className={`font-semibold tabular-nums ${isAdmin ? 'text-[#E6A4B8]' : 'text-[#9F3154]'}`}>
+            <span className="font-semibold tabular-nums text-[#E6A4B8]">
               {currency === 'KES' ? 'KES (KSh)' : 'USD ($)'}
             </span>
           </button>
@@ -424,9 +406,9 @@ export function AppShell({ children }: AppShellProps) {
             <button
               type="button"
               onClick={() => setEmergencyModalOpen(true)}
-              className="w-full flex items-center gap-2.5 px-4 h-11 rounded-[13px] text-[13.5px] font-medium text-[#9F3154] bg-white/85 hover:bg-white border border-[#EBDCE2] hover:border-[#C13F69] hover:shadow-xs transition-all duration-150 hover:-translate-y-0.5"
+              className="w-full flex items-center gap-2.5 px-4 h-11 rounded-[13px] text-[13.5px] font-medium text-[#FFB3CA] bg-white/8 hover:bg-white/14 border border-white/15 hover:border-[#F42E85] transition-all duration-150 hover:-translate-y-0.5"
             >
-              <Shield className="w-4.5 h-4.5 shrink-0" />
+              <Shield className="w-4.5 h-4.5 shrink-0 text-[#F42E85]" />
               <span>Safety assistance</span>
             </button>
           )}
@@ -438,7 +420,7 @@ export function AppShell({ children }: AppShellProps) {
               className={`w-full flex items-center gap-2.5 px-4 h-11 rounded-[13px] text-[13.5px] font-medium border transition-all duration-150 hover:-translate-y-0.5 ${
                 isAdmin
                   ? 'bg-white text-[#25131F] border-white hover:bg-white/90'
-                  : 'bg-[#351923] text-white border-[#351923] hover:bg-[#492331]'
+                  : 'bg-[#C13F69] text-white border-[#C13F69] hover:bg-[#A93259]'
               }`}
             >
               <ShieldCheck className="w-4.5 h-4.5 shrink-0" />
@@ -453,25 +435,25 @@ export function AppShell({ children }: AppShellProps) {
                   src={getPrimaryPhoto(activeProvider)}
                   alt={displayName}
                   fallbackName={displayName}
-                  className="w-9 h-9 rounded-full shrink-0 ring-1 ring-[#EBDCE2]"
+                  className="w-9 h-9 rounded-full shrink-0 ring-1 ring-white/20"
                 />
               ) : role === 'client' && userAccount?.avatarUrl ? (
                 <SafeImage
                   src={userAccount.avatarUrl}
                   alt={displayName}
                   fallbackName={displayName}
-                  className="w-9 h-9 rounded-full shrink-0 ring-1 ring-[#EBDCE2]"
+                  className="w-9 h-9 rounded-full shrink-0 ring-1 ring-white/20"
                 />
               ) : (
-                <div className="w-9 h-9 rounded-full bg-[#351923] text-white text-xs font-semibold flex items-center justify-center shrink-0">
+                <div className="w-9 h-9 rounded-full bg-white/15 border border-white/20 text-white text-xs font-semibold flex items-center justify-center shrink-0">
                   {isAdmin ? 'AD' : userAccount?.initials || 'CH'}
                 </div>
               )}
               <div className="min-w-0">
-                <p className={`text-sm font-semibold truncate ${isAdmin ? 'text-white' : 'text-[#351923]'}`}>
+                <p className="text-sm font-semibold truncate text-white">
                   {displayName}
                 </p>
-                <p className={`text-xs truncate ${isAdmin ? 'text-white/65' : 'text-[#776A70]'}`}>
+                <p className="text-xs truncate text-white/65">
                   {subtitle}
                 </p>
               </div>
@@ -479,11 +461,7 @@ export function AppShell({ children }: AppShellProps) {
             <button
               type="button"
               onClick={() => void logout()}
-              className={`p-2 rounded-xl transition-all duration-150 hover:scale-105 ${
-                isAdmin
-                  ? 'text-white/70 hover:text-white hover:bg-white/10'
-                  : 'text-[#776A70] hover:text-[#9F3154] hover:bg-white'
-              }`}
+              className="p-2 rounded-xl text-white/70 hover:text-white hover:bg-white/10 transition-all duration-150 hover:scale-105"
               title="Sign out"
               aria-label="Sign out"
             >

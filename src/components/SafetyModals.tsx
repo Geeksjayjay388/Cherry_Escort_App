@@ -19,7 +19,7 @@ const REPORT_REASONS = [
 ];
 
 export function ReportModal() {
-  const { reportTarget, closeReportModal, submitSafetyReport } = useCherry();
+  const { reportTarget, closeReportModal, submitSafetyReport, pushToast } = useCherry();
   const [reason, setReason] = useState(REPORT_REASONS[0]);
   const [details, setDetails] = useState('');
 
@@ -27,12 +27,21 @@ export function ReportModal() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const trimmed = details.trim();
+    if (trimmed.length < 5) {
+      pushToast({
+        title: 'Add report details',
+        description: 'Please describe what happened so Trust & Safety can review accurate facts.',
+        variant: 'warning',
+      });
+      return;
+    }
     await submitSafetyReport({
       targetType: reportTarget.targetType,
       targetId: reportTarget.targetId,
       targetName: reportTarget.targetName,
       reason,
-      details: details.trim() || 'Submitted via Cherry Trust & Safety form.',
+      details: trimmed,
     });
     setDetails('');
     setReason(REPORT_REASONS[0]);
@@ -94,6 +103,8 @@ export function ReportModal() {
             </label>
             <textarea
               rows={4}
+              required
+              minLength={5}
               value={details}
               onChange={(e) => setDetails(e.target.value)}
               placeholder="Describe what happened, including any relevant date, venue, or message details..."

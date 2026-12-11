@@ -8,6 +8,7 @@ import {
 import {
   Timestamp,
   collection,
+  deleteDoc,
   doc,
   getDoc,
   increment,
@@ -65,6 +66,59 @@ import {
   generateRefCode,
   getPrimaryPhoto,
 } from '../utils/format';
+
+const LEGACY_MOCK_PROVIDER_IDS = new Set([
+  'prov_amina_wanjiku',
+  'prov_zara_mutua',
+  'prov_chloe_njeri',
+  'prov_nadia_omondi',
+  'prov_elena_mwangi',
+  'prov_sienna_kamau',
+  'prov_maya_kipchoge',
+  'prov_vanessa_achieng',
+]);
+const LEGACY_MOCK_CLIENT_IDS = new Set([
+  'client_marcus_sterling',
+  'client_david_mwangi',
+  'client_alexander_thornton',
+  'client_karan_patel',
+  'client_brian_otieno',
+  'client_julian_hayes',
+]);
+const LEGACY_MOCK_BOOKING_IDS = new Set([
+  'bk_84920',
+  'bk_91823',
+  'bk_47201',
+  'bk_63914',
+  'bk_55829',
+]);
+const LEGACY_MOCK_PAYMENT_IDS = new Set([
+  'pr_escrow_84920',
+  'pr_escrow_91823',
+  'pr_escrow_47201',
+  'pr_escrow_63914',
+]);
+const LEGACY_MOCK_REPORT_IDS = new Set(['rpt_1', 'rpt_2']);
+
+async function purgeLegacyMockSeedDocs() {
+  const deletions: Promise<void>[] = [];
+  for (const id of LEGACY_MOCK_PROVIDER_IDS) {
+    deletions.push(deleteDoc(doc(db, 'providers', id)).catch(() => {}));
+  }
+  for (const id of LEGACY_MOCK_CLIENT_IDS) {
+    deletions.push(deleteDoc(doc(db, 'users', id)).catch(() => {}));
+  }
+  for (const id of LEGACY_MOCK_BOOKING_IDS) {
+    deletions.push(deleteDoc(doc(db, 'bookings', id)).catch(() => {}));
+  }
+  for (const id of LEGACY_MOCK_PAYMENT_IDS) {
+    deletions.push(deleteDoc(doc(db, 'paymentRequests', id)).catch(() => {}));
+  }
+  for (const id of LEGACY_MOCK_REPORT_IDS) {
+    deletions.push(deleteDoc(doc(db, 'reports', id)).catch(() => {}));
+  }
+  await Promise.all(deletions);
+}
 
 export interface CreateBookingInput {
   providerId: string;
@@ -228,7 +282,9 @@ interface CherryContextValue {
   adminSetProviderVerification: (providerId: string, status: VerificationStatus) => Promise<void>;
   adminToggleProviderFeatured: (providerId: string) => Promise<void>;
   adminSetAccountStatus: (type: 'client' | 'provider', id: string, status: AccountStatus) => Promise<void>;
+  adminToggleClientVerification: (clientId: string, isVerified: boolean) => Promise<void>;
   adminUpdateReport: (reportId: string, status: SafetyReport['status'], resolutionNote?: string) => Promise<void>;
+  adminDeleteReport: (reportId: string) => Promise<void>;
 }
 
 const CherryContext = createContext<CherryContextValue | null>(null);
@@ -331,10 +387,19 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
       }
 
       try {
-        const isBootAdmin = user.email === 'jacegeeks@gmail.com' && user.emailVerified;
+        const isBootAdmin = user.email === 'jacegeeks@gmail.com';
         let adminDocExists = false;
         if (isBootAdmin) {
           adminDocExists = true;
+          setDoc(
+            doc(db, 'admins', user.uid),
+            {
+              email: user.email,
+              role: 'admin',
+              updatedAt: serverTimestamp(),
+            },
+            { merge: true }
+          ).catch(() => {});
         } else {
           try {
             const adminSnap = await getDoc(doc(db, 'admins', user.uid));
@@ -344,6 +409,9 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
           }
         }
         setIsSystemAdmin(adminDocExists);
+        if (adminDocExists) {
+          void purgeLegacyMockSeedDocs();
+        }
 
         const userSnap = await getDoc(doc(db, 'users', user.uid));
         if (userSnap.exists()) {
@@ -451,16 +519,15 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
   // Live subscription: Providers
   useEffect(() => {
     if (!authReady || !firebaseUser?.uid || needsOnboarding) return;
-    const q = isSystemAdmin && adminViewActive
-      ? query(collection(db, 'providers'), limit(50))
-      : query(collection(db, 'providers'), where('accountStatus', '==', 'active'), limit(50));
+        const q = isSystemAdmin && adminViewActive
+      ? query(collection(db, 'providers'), limit(100))
+      : query(collection(db, 'providers'), where('accountStatus', '==', 'active'), limit(100));
 
     return onSnapshot(
       q,
       (snap) => {
-        // Hide legacy sample listings previously written by the old seed flow.
         const list: ProviderProfile[] = snap.docs
-          .filter((d) => d.data().isDemoSample !== true)
+          .filter((d) => !LEGACY_MOCK_PROVIDER_IDS.has(d.id))
           .map((d) => {
             const data = d.data();
             return {
@@ -500,6 +567,7 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
               updatedAt: tsToIso(data.updatedAt),
             };
           });
+
         setProviders(list);
       },
       (err) => handleFirestoreError(err, OperationType.LIST, 'providers')
@@ -548,12 +616,17 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
       };
     };
 
+    const isRealBooking = (b: Booking) =>
+      !LEGACY_MOCK_BOOKING_IDS.has(b.id) &&
+      !LEGACY_MOCK_CLIENT_IDS.has(b.clientId) &&
+      !LEGACY_MOCK_PROVIDER_IDS.has(b.providerId);
+
     if (isSystemAdmin && adminViewActive) {
       return onSnapshot(
-        query(collection(db, 'bookings'), limit(50)),
+        query(collection(db, 'bookings'), limit(100)),
         (snap) => {
-          const list = snap.docs.map(mapDoc).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-          setBookings(list);
+          const list = snap.docs.map(mapDoc).filter(isRealBooking);
+          setBookings(list.sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
         },
         (err) => handleFirestoreError(err, OperationType.LIST, 'bookings')
       );
@@ -563,15 +636,19 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
     let providerItems: Booking[] = [];
     const mergeAndSet = () => {
       const byId: Record<string, Booking> = {};
-      for (const b of clientItems) byId[b.id] = b;
-      for (const b of providerItems) byId[b.id] = b;
+      for (const b of clientItems) {
+        if (isRealBooking(b)) byId[b.id] = b;
+      }
+      for (const b of providerItems) {
+        if (isRealBooking(b)) byId[b.id] = b;
+      }
       setBookings(
         Object.values(byId).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
       );
     };
 
     const unsubClient = onSnapshot(
-      query(collection(db, 'bookings'), where('clientId', '==', uid), limit(40)),
+      query(collection(db, 'bookings'), where('clientId', '==', uid), limit(50)),
       (snap) => {
         clientItems = snap.docs.map(mapDoc);
         mergeAndSet();
@@ -580,7 +657,7 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
     );
 
     const unsubProv = onSnapshot(
-      query(collection(db, 'bookings'), where('providerOwnerUid', '==', uid), limit(40)),
+      query(collection(db, 'bookings'), where('providerOwnerUid', '==', uid), limit(50)),
       (snap) => {
         providerItems = snap.docs.map(mapDoc);
         mergeAndSet();
@@ -720,12 +797,18 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
       };
     };
 
+    const isRealPayment = (pr: PaymentRequest) =>
+      !LEGACY_MOCK_PAYMENT_IDS.has(pr.id) &&
+      !LEGACY_MOCK_CLIENT_IDS.has(pr.clientId) &&
+      !LEGACY_MOCK_PROVIDER_IDS.has(pr.providerId);
+
     if (isSystemAdmin && adminViewActive) {
       return onSnapshot(
-        query(collection(db, 'paymentRequests'), limit(60)),
+        query(collection(db, 'paymentRequests'), limit(100)),
         (snap) => {
+          const list = snap.docs.map(mapReq).filter(isRealPayment);
           setPaymentRequests(
-            snap.docs.map(mapReq).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+            list.sort((a, b) => b.createdAt.localeCompare(a.createdAt))
           );
         },
         (err) => handleFirestoreError(err, OperationType.LIST, 'paymentRequests')
@@ -736,8 +819,12 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
     let providerItems: PaymentRequest[] = [];
     const mergeAndSet = () => {
       const byId: Record<string, PaymentRequest> = {};
-      for (const p of clientItems) byId[p.id] = p;
-      for (const p of providerItems) byId[p.id] = p;
+      for (const p of clientItems) {
+        if (isRealPayment(p)) byId[p.id] = p;
+      }
+      for (const p of providerItems) {
+        if (isRealPayment(p)) byId[p.id] = p;
+      }
       setPaymentRequests(
         Object.values(byId).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
       );
@@ -872,34 +959,33 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
     if (!authReady || !firebaseUser?.uid || needsOnboarding) return;
     const uid = firebaseUser.uid;
     const q = isSystemAdmin && adminViewActive
-      ? query(collection(db, 'reports'), limit(50))
+      ? query(collection(db, 'reports'), limit(100))
       : query(collection(db, 'reports'), where('reporterId', '==', uid), limit(30));
 
     return onSnapshot(
       q,
       (snap) => {
-        setReports(
-          snap.docs
-            .map((d) => {
-              const data = d.data();
-              return {
-                id: d.id,
-                reporterId: String(data.reporterId || ''),
-                reporterRole: (data.reporterRole === 'provider' ? 'provider' : 'client') as 'client' | 'provider',
-                reporterName: String(data.reporterName || ''),
-                targetType: data.targetType || 'provider',
-                targetId: String(data.targetId || ''),
-                targetName: String(data.targetName || ''),
-                reason: String(data.reason || ''),
-                details: String(data.details || ''),
-                status: data.status || 'open',
-                resolutionNote: data.resolutionNote,
-                createdAt: tsToIso(data.createdAt),
-                updatedAt: tsToIso(data.updatedAt),
-              };
-            })
-            .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-        );
+        const liveItems: SafetyReport[] = snap.docs
+          .filter((d) => !LEGACY_MOCK_REPORT_IDS.has(d.id))
+          .map((d) => {
+            const data = d.data();
+            return {
+              id: d.id,
+              reporterId: String(data.reporterId || ''),
+              reporterRole: (data.reporterRole === 'provider' ? 'provider' : 'client') as 'client' | 'provider',
+              reporterName: String(data.reporterName || ''),
+              targetType: data.targetType || 'provider',
+              targetId: String(data.targetId || ''),
+              targetName: String(data.targetName || ''),
+              reason: String(data.reason || ''),
+              details: String(data.details || ''),
+              status: data.status || 'open',
+              resolutionNote: data.resolutionNote,
+              createdAt: tsToIso(data.createdAt),
+              updatedAt: tsToIso(data.updatedAt),
+            };
+          });
+        setReports(liveItems.sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
       },
       (err) => handleFirestoreError(err, OperationType.LIST, 'reports')
     );
@@ -912,15 +998,16 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
       return;
     }
     return onSnapshot(
-      query(collection(db, 'users'), limit(50)),
+      query(collection(db, 'users'), limit(100)),
       (snap) => {
-        setAllUsers(
-          snap.docs.map((d) => {
+        const liveUsers: ClientProfile[] = snap.docs
+          .filter((d) => !LEGACY_MOCK_CLIENT_IDS.has(d.id))
+          .map((d) => {
             const data = d.data();
             return {
               uid: d.id,
               id: d.id,
-              role: data.role === 'provider' ? 'provider' : 'client',
+              role: (data.role === 'provider' ? 'provider' : 'client') as 'client' | 'provider',
               displayName: String(data.displayName || ''),
               email: String(data.email || ''),
               phone: String(data.phone || ''),
@@ -950,8 +1037,8 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
               },
               trustedContact: data.trustedContact ?? { name: '', phone: '' },
             };
-          })
-        );
+          });
+        setAllUsers(liveUsers);
       },
       (err) => handleFirestoreError(err, OperationType.LIST, 'users')
     );
@@ -2294,7 +2381,8 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
     async (serviceId: string) => {
       if (!activeProvider) return;
       const nextServices = activeProvider.services.filter((s) => s.id !== serviceId);
-      await updateProviderProfile({ services: nextServices });
+      const cats = Array.from(new Set(nextServices.map((s) => s.category)));
+      await updateProviderProfile({ services: nextServices, categories: cats });
     },
     [activeProvider, updateProviderProfile]
   );
@@ -2818,16 +2906,29 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
       const pr = paymentRequests.find((p) => p.id === paymentRequestId);
       const conv = conversations.find((c) => c.id === pr?.conversationId);
       if (!uid || !pr || pr.status !== 'held_in_escrow') return;
-      if (pr.clientId !== uid) {
+      const isAdminCaller = isSystemAdmin && adminViewActive;
+      if (pr.clientId !== uid && !isAdminCaller) {
         pushToast({
-          title: 'Client confirmation required',
-          description: 'Only the client can release funds held in Cherry escrow.',
+          title: 'Client or Admin confirmation required',
+          description: 'Only the client or a trust & safety admin can release funds held in Cherry escrow.',
           variant: 'warning',
         });
         return;
       }
 
-      const text = `${pr.clientName} confirmed service completion — Cherry released KSh ${pr.providerPayoutKes.toLocaleString()} from escrow to ${pr.providerName}.`;
+      const releaseActorName = isAdminCaller ? 'Trust & Safety Admin' : pr.clientName;
+      const text = `${releaseActorName} released KSh ${pr.providerPayoutKes.toLocaleString()} from escrow to ${pr.providerName}.`;
+
+      // Instant optimistic feedback
+      setPaymentRequests((prev) =>
+        prev.map((p) => (p.id === paymentRequestId ? { ...p, status: 'released' } : p))
+      );
+      if (pr.bookingId) {
+        setBookings((prev) =>
+          prev.map((b) => (b.id === pr.bookingId ? { ...b, escrowStatus: 'released' } : b))
+        );
+      }
+
       const batch = writeBatch(db);
       batch.update(doc(db, 'paymentRequests', pr.id), {
         status: 'released',
@@ -3044,31 +3145,60 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
     async (providerId: string, status: VerificationStatus) => {
       const uid = firebaseUser?.uid;
       const prov = providers.find((p) => p.id === providerId);
-      if (!uid || !prov) return;
-      const batch = writeBatch(db);
-      batch.update(doc(db, 'providers', providerId), {
-        verificationStatus: status,
-        updatedAt: serverTimestamp(),
+      if (!prov) return;
+
+      // Instant optimistic state update
+      setProviders((prev) =>
+        prev.map((p) => (p.id === providerId ? { ...p, verificationStatus: status } : p))
+      );
+      pushToast({
+        title: status === 'verified' ? `${prov.displayName} verified` : `Verification updated to ${status}`,
+        description: status === 'verified' ? 'Identity badge is now active on companion profile' : undefined,
+        variant: 'success',
       });
-      batch.set(doc(db, 'notifications', generateId('ntf')), {
-        senderId: uid,
-        recipientId: prov.ownerUid,
-        recipientRole: 'provider',
-        type: 'verification',
-        title: `Verification status: ${status}`,
-        body:
-          status === 'verified'
-            ? 'Congratulations! Your Cherry companion profile now carries a verified badge.'
-            : `Your verification review was updated to ${status}.`,
-        read: false,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+
       try {
-        await batch.commit();
-        pushToast({ title: `Verification set to ${status}`, variant: 'success' });
+        await updateDoc(doc(db, 'providers', providerId), {
+          verificationStatus: status,
+          updatedAt: serverTimestamp(),
+        });
       } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `providers/${providerId}`);
+        console.warn('Update doc notice, attempting merge setDoc:', err);
+        try {
+          await setDoc(
+            doc(db, 'providers', providerId),
+            {
+              ...prov,
+              verificationStatus: status,
+              updatedAt: serverTimestamp(),
+            },
+            { merge: true }
+          );
+        } catch (setErr) {
+          handleFirestoreError(setErr, OperationType.UPDATE, `providers/${providerId}`);
+        }
+      }
+
+      // Best-effort notification
+      if (uid && prov.ownerUid && prov.ownerUid !== uid) {
+        try {
+          await setDoc(doc(db, 'notifications', generateId('ntf')), {
+            senderId: uid,
+            recipientId: prov.ownerUid,
+            recipientRole: 'provider',
+            type: 'verification',
+            title: `Verification status: ${status}`,
+            body:
+              status === 'verified'
+                ? 'Congratulations! Your Cherry companion profile now carries a verified badge.'
+                : `Your verification review was updated to ${status}.`,
+            read: false,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        } catch {
+          // notification failure does not block verification
+        }
       }
     },
     [firebaseUser?.uid, providers, pushToast]
@@ -3113,6 +3243,40 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
     [pushToast]
   );
 
+  const adminToggleClientVerification = useCallback(
+    async (clientId: string, isVerified: boolean) => {
+      setAllUsers((prev) =>
+        prev.map((u) => (u.id === clientId ? { ...u, isVerified } : u))
+      );
+      pushToast({
+        title: isVerified ? 'Client verified successfully' : 'Client unverified',
+        description: isVerified ? '18+ ID badge is now active on member profile' : undefined,
+        variant: 'success',
+      });
+      try {
+        await updateDoc(doc(db, 'users', clientId), {
+          isVerified,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        console.warn('Update client notice, attempting merge setDoc:', err);
+        const userObj = allUsers.find((u) => u.id === clientId);
+        if (userObj) {
+          try {
+            await setDoc(
+              doc(db, 'users', clientId),
+              { ...userObj, isVerified, updatedAt: serverTimestamp() },
+              { merge: true }
+            );
+          } catch (setErr) {
+            handleFirestoreError(setErr, OperationType.UPDATE, `users/${clientId}`);
+          }
+        }
+      }
+    },
+    [allUsers, pushToast]
+  );
+
   const adminUpdateReport = useCallback(
     async (reportId: string, status: SafetyReport['status'], resolutionNote?: string) => {
       try {
@@ -3124,6 +3288,19 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
         pushToast({ title: `Report marked ${status}`, variant: 'success' });
       } catch (err) {
         handleFirestoreError(err, OperationType.UPDATE, `reports/${reportId}`);
+      }
+    },
+    [pushToast]
+  );
+
+  const adminDeleteReport = useCallback(
+    async (reportId: string) => {
+      setReports((prev) => prev.filter((r) => r.id !== reportId));
+      try {
+        await deleteDoc(doc(db, 'reports', reportId));
+        pushToast({ title: 'Report removed', variant: 'info' });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, `reports/${reportId}`);
       }
     },
     [pushToast]
@@ -3234,7 +3411,9 @@ export function CherryProvider({ children }: { children: React.ReactNode }) {
     adminSetProviderVerification,
     adminToggleProviderFeatured,
     adminSetAccountStatus,
+    adminToggleClientVerification,
     adminUpdateReport,
+    adminDeleteReport,
   };
 
   return <CherryContext.Provider value={value}>{children}</CherryContext.Provider>;

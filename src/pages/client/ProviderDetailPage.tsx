@@ -220,8 +220,11 @@ export function ProviderDetailPage() {
             </div>
 
             <div>
-              <h1 className="font-display text-3xl sm:text-4xl font-semibold text-[#25131F] tracking-tight">
-                {provider.displayName}, {provider.age}
+              <h1 className="font-display text-3xl sm:text-4xl font-semibold text-[#25131F] tracking-tight inline-flex items-center gap-2">
+                {provider.verificationStatus === 'verified' && (
+                  <BadgeCheck className="w-8 h-8 text-[#F42E85] shrink-0" aria-label="Verified identity" />
+                )}
+                <span>{provider.displayName}, {provider.age}</span>
               </h1>
               <p className="text-base sm:text-lg text-[#9F3154] font-medium mt-1">
                 {provider.headline}

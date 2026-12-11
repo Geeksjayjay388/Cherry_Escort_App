@@ -38,6 +38,7 @@ export type AdminRoute =
   | 'providers'
   | 'users'
   | 'bookings'
+  | 'revenue'
   | 'reports';
 
 export interface ProviderPhoto {

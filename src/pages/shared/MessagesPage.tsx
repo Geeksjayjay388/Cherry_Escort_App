@@ -24,7 +24,6 @@ import {
   Send,
   ShieldCheck,
   Smartphone,
-  Sparkles,
   SwitchCamera,
   Wallet,
   Video,
@@ -33,6 +32,8 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
+import { doc, serverTimestamp, updateDoc } from 'firebase/firestore';
+import { db } from '../../lib/firebase';
 import { useCherry } from '../../hooks/useCherry';
 import { useBackOverlay } from '../../hooks/useBackOverlay';
 import { SafeImage } from '../../components/SafeImage';
@@ -429,6 +430,45 @@ export function MessagesPage() {
     stream.scrollTo({ top: stream.scrollHeight, behavior: 'smooth' });
   }, [activeMessages.length, currentConv?.id]);
 
+  // Typing indicator sync
+  useEffect(() => {
+    if (!currentConv) return;
+    const convId = currentConv.id;
+    const field = isProvider ? 'providerTyping' : 'clientTyping';
+    const isTypingNow = draft.trim().length > 0;
+
+    const updateTyping = async () => {
+      try {
+        await updateDoc(doc(db, 'conversations', convId), {
+          [field]: isTypingNow,
+          updatedAt: serverTimestamp(),
+        });
+      } catch {
+        // non-blocking
+      }
+    };
+
+    const timer = window.setTimeout(() => {
+      void updateTyping();
+    }, 250);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [draft, currentConv, isProvider]);
+
+  useEffect(() => {
+    return () => {
+      if (currentConv) {
+        const field = isProvider ? 'providerTyping' : 'clientTyping';
+        void updateDoc(doc(db, 'conversations', currentConv.id), {
+          [field]: false,
+          updatedAt: serverTimestamp(),
+        }).catch(() => {});
+      }
+    };
+  }, [currentConv?.id, isProvider]);
+
   const handleSelectConv = (id: string) => {
     openConversation(id);
     void markConversationRead(id);
@@ -439,6 +479,11 @@ export function MessagesPage() {
     if (!currentConv || !draft.trim() || currentConv.isBlocked) return;
     const textToSend = draft;
     setDraft('');
+    const field = isProvider ? 'providerTyping' : 'clientTyping';
+    void updateDoc(doc(db, 'conversations', currentConv.id), {
+      [field]: false,
+      updatedAt: serverTimestamp(),
+    }).catch(() => {});
     await sendMessage(currentConv.id, textToSend);
   };
 
@@ -1167,9 +1212,7 @@ export function MessagesPage() {
                               <div className="absolute -right-10 -top-10 w-36 h-36 rounded-full bg-[#F42E85]/20 blur-2xl pointer-events-none" />
                               <div className="px-4.5 py-3 flex items-center justify-between border-b border-white/10 bg-black/25 backdrop-blur-md">
                                 <span className="inline-flex items-center gap-2 text-xs font-semibold text-[#FFB3CA]">
-                                  <span className="w-6 h-6 rounded-full bg-[#F42E85] text-white flex items-center justify-center shadow-sm">
-                                    <Sparkles className="w-3.5 h-3.5" />
-                                  </span>
+                                  <Wallet className="w-4 h-4 text-[#FF8DB7]" />
                                   Cherry Escrow Bubble
                                 </span>
                                 <span

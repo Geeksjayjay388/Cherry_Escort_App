@@ -14,11 +14,26 @@ import {
 import {
   BadgeCheck,
   Check,
+  ChevronDown,
+  ChevronUp,
+  Coins,
   Info,
+  MessageSquare,
   ShieldAlert,
   Star,
+  Trash2,
   X,
 } from 'lucide-react';
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  orderBy,
+  query,
+} from 'firebase/firestore';
+import { db } from '../../lib/firebase';
 import { useCherry } from '../../hooks/useCherry';
 import {
   BOOKING_STATUS_META,
@@ -30,22 +45,28 @@ import {
 } from '../../utils/format';
 import { SafeImage } from '../../components/SafeImage';
 
-const BASE_REVENUE_SERIES_KES = [
-  { month: 'Jul', grossKes: 840000, feeKes: 184800 },
-  { month: 'Aug', grossKes: 1020000, feeKes: 224400 },
-  { month: 'Sep', grossKes: 930000, feeKes: 204600 },
-  { month: 'Oct', grossKes: 1280000, feeKes: 281600 },
-  { month: 'Nov', grossKes: 1540000, feeKes: 338800 },
-  { month: 'Dec', grossKes: 1180000, feeKes: 259600 },
-];
-
 const PIE_COLORS = ['#F42E85', '#25131F', '#FF8DB7', '#D91F55', '#9C6B84'];
+
+interface InspectedChatState {
+  open: boolean;
+  loading: boolean;
+  error?: string;
+  participants?: string;
+  messages: Array<{
+    id: string;
+    senderLabel: string;
+    senderRole: string;
+    text: string;
+    timestamp: string;
+  }>;
+}
 
 export function AdminDashboard() {
   const {
     allUsers,
     providers,
     bookings,
+    paymentRequests,
     reports,
     currency,
     adminRoute,
@@ -53,12 +74,111 @@ export function AdminDashboard() {
     adminSetProviderVerification,
     adminToggleProviderFeatured,
     adminSetAccountStatus,
+    adminToggleClientVerification,
     adminUpdateReport,
+    adminDeleteReport,
     cancelBooking,
+    releaseEscrowPayment,
   } = useCherry();
 
   const [bookingStatusFilter, setBookingStatusFilter] = useState<string>('all');
   const [resolutionDrafts, setResolutionDrafts] = useState<Record<string, string>>({});
+  const [inspectedChats, setInspectedChats] = useState<Record<string, InspectedChatState>>({});
+
+  const toggleInspectChat = async (reportId: string, conversationId: string) => {
+    const existing = inspectedChats[reportId];
+    if (existing && (existing.open || existing.loading)) {
+      setInspectedChats((prev) => ({
+        ...prev,
+        [reportId]: { ...existing, open: !existing.open },
+      }));
+      return;
+    }
+
+    if (existing && existing.messages.length > 0 && !existing.error) {
+      setInspectedChats((prev) => ({
+        ...prev,
+        [reportId]: { ...existing, open: true },
+      }));
+      return;
+    }
+
+    setInspectedChats((prev) => ({
+      ...prev,
+      [reportId]: { open: true, loading: true, messages: [] },
+    }));
+
+    try {
+      const convSnap = await getDoc(doc(db, 'conversations', conversationId));
+      if (!convSnap.exists()) {
+        setInspectedChats((prev) => ({
+          ...prev,
+          [reportId]: {
+            open: true,
+            loading: false,
+            error: 'Conversation no longer exists in Firestore.',
+            messages: [],
+          },
+        }));
+        return;
+      }
+
+      const convData = convSnap.data();
+      const clientName = String(convData.clientName || 'Client');
+      const providerName = String(convData.providerName || 'Companion');
+
+      const msgSnap = await getDocs(
+        query(
+          collection(db, 'conversations', conversationId, 'messages'),
+          orderBy('createdAt', 'desc'),
+          limit(30)
+        )
+      );
+
+      const messages = msgSnap.docs
+        .map((d) => {
+          const data = d.data();
+          const role = String(data.senderRole || 'system');
+          const senderLabel =
+            role === 'client' ? clientName : role === 'provider' ? providerName : 'System';
+          const created = data.createdAt;
+          const iso =
+            created && typeof created.toDate === 'function'
+              ? created.toDate().toISOString()
+              : typeof created === 'string'
+              ? created
+              : new Date().toISOString();
+          return {
+            id: d.id,
+            senderLabel,
+            senderRole: role,
+            text: String(data.text || ''),
+            timestamp: iso,
+          };
+        })
+        .reverse();
+
+      setInspectedChats((prev) => ({
+        ...prev,
+        [reportId]: {
+          open: true,
+          loading: false,
+          participants: `${clientName} ↔ ${providerName}`,
+          messages,
+        },
+      }));
+    } catch {
+      setInspectedChats((prev) => ({
+        ...prev,
+        [reportId]: {
+          open: true,
+          loading: false,
+          error: 'Could not load chat transcript from Firestore.',
+          messages: [],
+        },
+      }));
+    }
+  };
 
   const clientsList = useMemo(
     () => allUsers.filter((u) => u.role === 'client'),
@@ -75,12 +195,22 @@ export function AdminDashboard() {
     const activeBookings = bookings.filter((b) =>
       ['pending', 'accepted', 'confirmed', 'in_progress'].includes(b.status)
     ).length;
-    const grossVolumeKes = bookings
-      .filter((b) => !['cancelled', 'rejected'].includes(b.status))
-      .reduce((acc, b) => acc + b.totalAmountKes, 0);
-    const feeRevenueKes = bookings
-      .filter((b) => !['cancelled', 'rejected'].includes(b.status))
-      .reduce((acc, b) => acc + b.platformFeeKes + (b.subtotalKes - b.providerPayoutKes), 0);
+
+    const validBookings = bookings.filter((b) => !['cancelled', 'rejected'].includes(b.status));
+    const standalonePayments = paymentRequests.filter(
+      (pr) => !pr.bookingId && ['held_in_escrow', 'released'].includes(pr.status)
+    );
+
+    const grossVolumeKes =
+      validBookings.reduce((acc, b) => acc + b.totalAmountKes, 0) +
+      standalonePayments.reduce((acc, pr) => acc + pr.amountKes, 0);
+
+    const feeRevenueKes =
+      validBookings.reduce(
+        (acc, b) => acc + b.platformFeeKes + Math.max(0, b.subtotalKes - b.providerPayoutKes),
+        0
+      ) + standalonePayments.reduce((acc, pr) => acc + pr.platformFeeKes, 0);
+
     const openReports = reports.filter(
       (r) => r.status === 'open' || r.status === 'reviewing'
     ).length;
@@ -94,27 +224,91 @@ export function AdminDashboard() {
       feeRevenueKes,
       openReports,
     };
-  }, [clientsList, providers, bookings, reports]);
+  }, [clientsList, providers, bookings, paymentRequests, reports]);
+
+  const revenueMetrics = useMemo(() => {
+    const grossVolumeKes = paymentRequests
+      .filter((p) => ['held_in_escrow', 'released'].includes(p.status))
+      .reduce((acc, p) => acc + p.amountKes, 0);
+    const platformFeeKes = paymentRequests
+      .filter((p) => ['held_in_escrow', 'released'].includes(p.status))
+      .reduce((acc, p) => acc + p.platformFeeKes, 0);
+    const heldInEscrowKes = paymentRequests
+      .filter((p) => p.status === 'held_in_escrow')
+      .reduce((acc, p) => acc + p.amountKes, 0);
+    const releasedKes = paymentRequests
+      .filter((p) => p.status === 'released')
+      .reduce((acc, p) => acc + p.amountKes, 0);
+    return {
+      grossVolumeKes,
+      platformFeeKes,
+      heldInEscrowKes,
+      releasedKes,
+    };
+  }, [paymentRequests]);
 
   const categoryBreakdown = useMemo(() => {
     const counts = new Map<string, number>();
-    providers.forEach((p) => {
-      p.categories.forEach((cat) => counts.set(cat, (counts.get(cat) ?? 0) + 1));
-    });
+    providers
+      .filter((p) => p.accountStatus === 'active')
+      .forEach((p) => {
+        const uniqueCategories = Array.from(
+          new Set([
+            ...p.services.map((s) => s.category?.trim()).filter(Boolean),
+            ...p.categories.map((c) => c?.trim()).filter(Boolean),
+          ])
+        );
+        uniqueCategories.forEach((cat) => counts.set(cat, (counts.get(cat) ?? 0) + 1));
+      });
     return Array.from(counts.entries())
       .map(([name, value]) => ({ name, value }))
+      .sort((a, b) => b.value - a.value)
       .slice(0, 5);
   }, [providers]);
 
-  const revenueChartSeries = useMemo(
-    () =>
-      BASE_REVENUE_SERIES_KES.map((row) => ({
-        month: row.month,
-        gross: currency === 'USD' ? Math.round(row.grossKes / KES_PER_USD) : row.grossKes,
-        fee: currency === 'USD' ? Math.round(row.feeKes / KES_PER_USD) : row.feeKes,
-      })),
-    [currency]
-  );
+  const revenueChartSeries = useMemo(() => {
+    const now = new Date();
+    const buckets: Array<{ key: string; month: string; grossKes: number; feeKes: number }> = [];
+    const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+    for (let offset = 5; offset >= 0; offset -= 1) {
+      const d = new Date(now.getFullYear(), now.getMonth() - offset, 1);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+      buckets.push({ key, month: monthNames[d.getMonth()], grossKes: 0, feeKes: 0 });
+    }
+
+    const bucketMap = new Map(buckets.map((b) => [b.key, b]));
+
+    const addToMonth = (isoOrDate: string, grossKes: number, feeKes: number) => {
+      const parsed = new Date(isoOrDate);
+      if (Number.isNaN(parsed.getTime())) return;
+      const key = `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, '0')}`;
+      const bucket = bucketMap.get(key);
+      if (bucket) {
+        bucket.grossKes += grossKes;
+        bucket.feeKes += feeKes;
+      }
+    };
+
+    bookings
+      .filter((b) => !['cancelled', 'rejected'].includes(b.status))
+      .forEach((b) => {
+        const fee = b.platformFeeKes + Math.max(0, b.subtotalKes - b.providerPayoutKes);
+        addToMonth(b.createdAt || b.date, b.totalAmountKes, fee);
+      });
+
+    paymentRequests
+      .filter((pr) => !pr.bookingId && ['held_in_escrow', 'released'].includes(pr.status))
+      .forEach((pr) => {
+        addToMonth(pr.paidAt || pr.createdAt, pr.amountKes, pr.platformFeeKes);
+      });
+
+    return buckets.map((row) => ({
+      month: row.month,
+      gross: currency === 'USD' ? Math.round(row.grossKes / KES_PER_USD) : row.grossKes,
+      fee: currency === 'USD' ? Math.round(row.feeKes / KES_PER_USD) : row.feeKes,
+    }));
+  }, [bookings, paymentRequests, currency]);
 
   const filteredBookings = useMemo(() => {
     if (bookingStatusFilter === 'all') return bookings;
@@ -133,6 +327,7 @@ export function AdminDashboard() {
             {adminRoute === 'providers' && 'Companion management & verification'}
             {adminRoute === 'users' && 'Member management'}
             {adminRoute === 'bookings' && 'Booking operations'}
+            {adminRoute === 'revenue' && 'Revenue & escrow ledger'}
             {adminRoute === 'reports' && 'Reports & disputes'}
           </h1>
         </div>
@@ -141,7 +336,7 @@ export function AdminDashboard() {
       <div className="bg-white border border-[#EFE0E7] rounded-xl px-4 py-2.5 flex items-center gap-2.5 text-xs text-[#6B5362]">
         <Info className="w-4 h-4 text-[#F42E85] shrink-0" />
         <span>
-          Moderation actions (verifications, account suspensions, dispute resolution) synchronize live with Firestore across all connected Nairobi sessions.
+          Moderation actions (verifications, account suspensions, fund release, dispute resolution) synchronize live with Firestore across all connected Nairobi sessions.
         </span>
       </div>
 
@@ -164,7 +359,7 @@ export function AdminDashboard() {
                 label: `Gross volume (${currency})`,
                 value: formatCurrency(metrics.grossVolumeKes, currency),
                 sub: `${formatCurrency(metrics.feeRevenueKes, currency)} fees`,
-                action: () => navigateAdmin('bookings'),
+                action: () => navigateAdmin('revenue'),
               },
             ].map((kpi) => (
               <button
@@ -193,38 +388,44 @@ export function AdminDashboard() {
                   Nairobi marketplace volume ({currency})
                 </h2>
                 <p className="text-xs text-[#6B5362]">
-                  Gross booking value vs. platform commission overview
+                  Live gross booking &amp; escrow volume vs. platform fees over the last 6 months
                 </p>
               </div>
-              <div className="h-[280px] w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={revenueChartSeries}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#EFE0E7" vertical={false} />
-                    <XAxis dataKey="month" tick={{ fill: '#6B5362', fontSize: 12 }} axisLine={false} tickLine={false} />
-                    <YAxis
-                      tick={{ fill: '#6B5362', fontSize: 11 }}
-                      axisLine={false}
-                      tickLine={false}
-                      tickFormatter={(v) =>
-                        currency === 'USD'
-                          ? `$${Math.round(Number(v) / 1000)}k`
-                          : `${Math.round(Number(v) / 1000)}k`
-                      }
-                    />
-                    <Tooltip
-                      formatter={(val, name) => [
-                        currency === 'USD'
-                          ? `$${Number(val).toLocaleString()}`
-                          : `KSh ${Number(val).toLocaleString()}`,
-                        name === 'gross' ? 'Gross volume' : 'Platform fee',
-                      ]}
-                      contentStyle={{ borderRadius: 12, border: '1px solid #EFE0E7', fontSize: 12 }}
-                    />
-                    <Bar dataKey="gross" fill="#25131F" radius={[6, 6, 0, 0]} maxBarSize={32} />
-                    <Bar dataKey="fee" fill="#F42E85" radius={[6, 6, 0, 0]} maxBarSize={32} />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
+              {revenueChartSeries.every((row) => row.gross === 0 && row.fee === 0) ? (
+                <div className="h-[280px] w-full flex items-center justify-center rounded-xl border border-dashed border-[#EFE0E7] bg-[#FFF8FB]/60 text-sm text-[#6B5362]">
+                  No completed or active booking/escrow transactions recorded in the last 6 months.
+                </div>
+              ) : (
+                <div className="h-[280px] w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={revenueChartSeries}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#EFE0E7" vertical={false} />
+                      <XAxis dataKey="month" tick={{ fill: '#6B5362', fontSize: 12 }} axisLine={false} tickLine={false} />
+                      <YAxis
+                        tick={{ fill: '#6B5362', fontSize: 11 }}
+                        axisLine={false}
+                        tickLine={false}
+                        tickFormatter={(v) =>
+                          currency === 'USD'
+                            ? `$${Number(v) >= 1000 ? `${Math.round(Number(v) / 1000)}k` : Number(v)}`
+                            : `${Number(v) >= 1000 ? `${Math.round(Number(v) / 1000)}k` : Number(v)}`
+                        }
+                      />
+                      <Tooltip
+                        formatter={(val, name) => [
+                          currency === 'USD'
+                            ? `$${Number(val).toLocaleString()}`
+                            : `KSh ${Number(val).toLocaleString()}`,
+                          name === 'gross' ? 'Gross volume' : 'Platform fee',
+                        ]}
+                        contentStyle={{ borderRadius: 12, border: '1px solid #EFE0E7', fontSize: 12 }}
+                      />
+                      <Bar dataKey="gross" fill="#25131F" radius={[6, 6, 0, 0]} maxBarSize={32} />
+                      <Bar dataKey="fee" fill="#F42E85" radius={[6, 6, 0, 0]} maxBarSize={32} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              )}
             </div>
 
             <div className="lg:col-span-4 bg-white border border-[#EFE0E7] rounded-2xl p-6 space-y-4">
@@ -234,39 +435,47 @@ export function AdminDashboard() {
                 </h2>
                 <p className="text-xs text-[#6B5362]">Active companion offerings by occasion</p>
               </div>
-              <div className="h-[190px] w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <PieChart>
-                    <Pie
-                      data={categoryBreakdown}
-                      dataKey="value"
-                      nameKey="name"
-                      innerRadius={48}
-                      outerRadius={78}
-                      paddingAngle={2}
-                    >
-                      {categoryBreakdown.map((_, i) => (
-                        <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />
-                      ))}
-                    </Pie>
-                    <Tooltip contentStyle={{ borderRadius: 10, fontSize: 12 }} />
-                  </PieChart>
-                </ResponsiveContainer>
-              </div>
-              <ul className="space-y-1.5 text-xs">
-                {categoryBreakdown.map((item, i) => (
-                  <li key={item.name} className="flex items-center justify-between text-[#43303C]">
-                    <span className="inline-flex items-center gap-2">
-                      <span
-                        className="w-2.5 h-2.5 rounded-xs shrink-0"
-                        style={{ backgroundColor: PIE_COLORS[i % PIE_COLORS.length] }}
-                      />
-                      {item.name}
-                    </span>
-                    <span className="font-mono tabular-nums text-[#25131F]">{item.value}</span>
-                  </li>
-                ))}
-              </ul>
+              {categoryBreakdown.length === 0 ? (
+                <div className="h-[240px] w-full flex items-center justify-center rounded-xl border border-dashed border-[#EFE0E7] bg-[#FFF8FB]/60 text-sm text-[#6B5362] text-center px-4">
+                  No active companion category offerings published yet.
+                </div>
+              ) : (
+                <>
+                  <div className="h-[190px] w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <PieChart>
+                        <Pie
+                          data={categoryBreakdown}
+                          dataKey="value"
+                          nameKey="name"
+                          innerRadius={48}
+                          outerRadius={78}
+                          paddingAngle={2}
+                        >
+                          {categoryBreakdown.map((_, i) => (
+                            <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />
+                          ))}
+                        </Pie>
+                        <Tooltip contentStyle={{ borderRadius: 10, fontSize: 12 }} />
+                      </PieChart>
+                    </ResponsiveContainer>
+                  </div>
+                  <ul className="space-y-1.5 text-xs">
+                    {categoryBreakdown.map((item, i) => (
+                      <li key={item.name} className="flex items-center justify-between text-[#43303C]">
+                        <span className="inline-flex items-center gap-2">
+                          <span
+                            className="w-2.5 h-2.5 rounded-xs shrink-0"
+                            style={{ backgroundColor: PIE_COLORS[i % PIE_COLORS.length] }}
+                          />
+                          {item.name}
+                        </span>
+                        <span className="font-mono tabular-nums text-[#25131F]">{item.value}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
             </div>
           </div>
 
@@ -295,8 +504,11 @@ export function AdminDashboard() {
                       className="flex items-center justify-between gap-3 py-3 border-t border-[#EFE0E7]"
                     >
                       <div className="min-w-0">
-                        <p className="text-sm font-semibold text-[#25131F] truncate">
-                          {p.displayName}, {p.age}
+                        <p className="text-sm font-semibold text-[#25131F] truncate inline-flex items-center gap-1.5">
+                          {p.verificationStatus === 'verified' && (
+                            <BadgeCheck className="w-4 h-4 text-[#F42E85] shrink-0" aria-label="Verified identity" />
+                          )}
+                          <span>{p.displayName}, {p.age}</span>
                         </p>
                         <p className="text-xs text-[#6B5362]">
                           {p.neighborhood} · Joined {p.joinedDate}
@@ -381,99 +593,110 @@ export function AdminDashboard() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#EFE0E7] text-sm">
-                {providers.map((p) => (
-                  <tr key={p.id} className="hover:bg-[#FFF8FB]/70">
-                    <td className="py-3.5 px-5">
-                      <div className="flex items-center gap-3">
-                        <SafeImage
-                          src={getPrimaryPhoto(p)}
-                          alt={p.displayName}
-                          fallbackName={p.displayName}
-                          className="w-10 h-10 rounded-full shrink-0"
-                        />
-                        <div>
-                          <p className="font-semibold text-[#25131F] inline-flex items-center gap-1">
-                            {p.displayName}
-                            {p.verificationStatus === 'verified' && (
-                              <BadgeCheck className="w-4 h-4 text-[#F42E85]" />
-                            )}
-                          </p>
-                          <p className="text-xs text-[#6B5362]">{p.headline}</p>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="py-3.5 px-4 text-xs text-[#43303C] whitespace-nowrap">
-                      {p.neighborhood}
-                    </td>
-                    <td className="py-3.5 px-4 text-right font-mono text-xs tabular-nums whitespace-nowrap">
-                      {formatCurrency(p.startingPriceKes, currency)}/hr
-                    </td>
-                    <td className="py-3.5 px-4 text-right font-mono text-xs tabular-nums whitespace-nowrap">
-                      {p.rating.toFixed(2)} ({p.reviewCount})
-                    </td>
-                    <td className="py-3.5 px-4 text-xs font-semibold capitalize whitespace-nowrap">
-                      <span
-                        className={
-                          p.verificationStatus === 'verified'
-                            ? 'text-emerald-700'
-                            : p.verificationStatus === 'pending'
-                            ? 'text-amber-700'
-                            : 'text-[#D91F55]'
-                        }
-                      >
-                        {p.verificationStatus}
-                      </span>
-                    </td>
-                    <td className="py-3.5 px-4 text-xs font-semibold capitalize whitespace-nowrap">
-                      <span
-                        className={
-                          p.accountStatus === 'active' ? 'text-[#25131F]' : 'text-[#D91F55]'
-                        }
-                      >
-                        {p.accountStatus}
-                      </span>
-                    </td>
-                    <td className="py-3.5 px-5 text-right whitespace-nowrap">
-                      <div className="inline-flex items-center gap-1.5">
-                        {p.verificationStatus !== 'verified' ? (
-                          <button
-                            type="button"
-                            onClick={() => void adminSetProviderVerification(p.id, 'verified')}
-                            className="h-8 px-2.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold inline-flex items-center gap-1"
-                          >
-                            <Check className="w-3.5 h-3.5" /> Verify
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => void adminToggleProviderFeatured(p.id)}
-                            className={`h-8 px-2.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1 ${
-                              p.isFeatured
-                                ? 'border-[#F42E85] bg-[#FCE7EF] text-[#D91F55]'
-                                : 'border-[#EFE0E7] text-[#6B5362]'
-                            }`}
-                          >
-                            <Star className={`w-3 h-3 ${p.isFeatured ? 'fill-[#F42E85]' : ''}`} />
-                            {p.isFeatured ? 'Featured' : 'Feature'}
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void adminSetAccountStatus(
-                              'provider',
-                              p.id,
-                              p.accountStatus === 'active' ? 'suspended' : 'active'
-                            )
-                          }
-                          className="h-8 px-2.5 rounded-lg border border-[#EFE0E7] hover:border-[#D91F55] text-xs font-medium text-[#6B5362] hover:text-[#D91F55]"
-                        >
-                          {p.accountStatus === 'active' ? 'Suspend' : 'Reinstate'}
-                        </button>
-                      </div>
+                {providers.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="py-10 text-center text-sm text-[#6B5362]">
+                      No companion accounts registered yet.
                     </td>
                   </tr>
-                ))}
+                ) : (
+                  providers.map((p) => (
+                    <tr key={p.id} className="hover:bg-[#FFF8FB]/70">
+                      <td className="py-3.5 px-5">
+                        <div className="flex items-center gap-3">
+                          <SafeImage
+                            src={getPrimaryPhoto(p)}
+                            alt={p.displayName}
+                            fallbackName={p.displayName}
+                            className="w-10 h-10 rounded-full shrink-0"
+                          />
+                          <div>
+                            <p className="font-semibold text-[#25131F] inline-flex items-center gap-1.5">
+                              {p.verificationStatus === 'verified' && (
+                                <BadgeCheck className="w-4.5 h-4.5 text-[#F42E85] shrink-0" aria-label="Verified identity" />
+                              )}
+                              <span>{p.displayName}</span>
+                              {p.verificationStatus === 'verified' && (
+                                <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded-md">Verified</span>
+                              )}
+                            </p>
+                            <p className="text-xs text-[#6B5362]">{p.headline}</p>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="py-3.5 px-4 text-xs text-[#43303C] whitespace-nowrap">
+                        {p.neighborhood}
+                      </td>
+                      <td className="py-3.5 px-4 text-right font-mono text-xs tabular-nums whitespace-nowrap">
+                        {formatCurrency(p.startingPriceKes, currency)}/hr
+                      </td>
+                      <td className="py-3.5 px-4 text-right font-mono text-xs tabular-nums whitespace-nowrap">
+                        {p.rating.toFixed(2)} ({p.reviewCount})
+                      </td>
+                      <td className="py-3.5 px-4 text-xs font-semibold capitalize whitespace-nowrap">
+                        <span
+                          className={
+                            p.verificationStatus === 'verified'
+                              ? 'text-emerald-700'
+                              : p.verificationStatus === 'pending'
+                              ? 'text-amber-700'
+                              : 'text-[#D91F55]'
+                          }
+                        >
+                          {p.verificationStatus}
+                        </span>
+                      </td>
+                      <td className="py-3.5 px-4 text-xs font-semibold capitalize whitespace-nowrap">
+                        <span
+                          className={
+                            p.accountStatus === 'active' ? 'text-[#25131F]' : 'text-[#D91F55]'
+                          }
+                        >
+                          {p.accountStatus}
+                        </span>
+                      </td>
+                      <td className="py-3.5 px-5 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1.5">
+                          {p.verificationStatus !== 'verified' ? (
+                            <button
+                              type="button"
+                              onClick={() => void adminSetProviderVerification(p.id, 'verified')}
+                              className="h-8 px-2.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold inline-flex items-center gap-1"
+                            >
+                              <Check className="w-3.5 h-3.5" /> Verify
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => void adminToggleProviderFeatured(p.id)}
+                              className={`h-8 px-2.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1 ${
+                                p.isFeatured
+                                  ? 'border-[#F42E85] bg-[#FCE7EF] text-[#D91F55]'
+                                  : 'border-[#EFE0E7] text-[#6B5362]'
+                              }`}
+                            >
+                              <Star className={`w-3 h-3 ${p.isFeatured ? 'fill-[#F42E85]' : ''}`} />
+                              {p.isFeatured ? 'Featured' : 'Feature'}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void adminSetAccountStatus(
+                                'provider',
+                                p.id,
+                                p.accountStatus === 'active' ? 'suspended' : 'active'
+                              )
+                            }
+                            className="h-8 px-2.5 rounded-lg border border-[#EFE0E7] hover:border-[#D91F55] text-xs font-medium text-[#6B5362] hover:text-[#D91F55]"
+                          >
+                            {p.accountStatus === 'active' ? 'Suspend' : 'Reinstate'}
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           </div>
@@ -497,60 +720,92 @@ export function AdminDashboard() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#EFE0E7] text-sm">
-                {clientsList.map((c) => {
-                  const bkCount = bookings.filter((b) => b.clientId === c.id).length;
-                  return (
-                    <tr key={c.id} className="hover:bg-[#FFF8FB]/70">
-                      <td className="py-3.5 px-5">
-                        <div className="flex items-center gap-3">
-                          <div className="w-9 h-9 rounded-full bg-[#25131F] text-white text-xs font-semibold flex items-center justify-center shrink-0">
-                            {c.initials}
+                {clientsList.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="py-10 text-center text-sm text-[#6B5362]">
+                      No registered client accounts yet.
+                    </td>
+                  </tr>
+                ) : (
+                  clientsList.map((c) => {
+                    const bkCount = bookings.filter((b) => b.clientId === c.id).length;
+                    return (
+                      <tr key={c.id} className="hover:bg-[#FFF8FB]/70">
+                        <td className="py-3.5 px-5">
+                          <div className="flex items-center gap-3">
+                            <div className="w-9 h-9 rounded-full bg-[#25131F] text-white text-xs font-semibold flex items-center justify-center shrink-0">
+                              {c.initials}
+                            </div>
+                            <div>
+                              <p className="font-semibold text-[#25131F] inline-flex items-center gap-1.5">
+                                {c.isVerified && (
+                                  <BadgeCheck className="w-4.5 h-4.5 text-[#F42E85] shrink-0" aria-label="Verified identity" />
+                                )}
+                                <span>{c.displayName}</span>
+                                {c.isVerified && (
+                                  <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded-md">Verified</span>
+                                )}
+                              </p>
+                              <p className="text-xs text-[#6B5362]">{c.email}</p>
+                            </div>
                           </div>
-                          <div>
-                            <p className="font-semibold text-[#25131F]">{c.displayName}</p>
-                            <p className="text-xs text-[#6B5362]">{c.email}</p>
+                        </td>
+                        <td className="py-3.5 px-4 text-xs text-[#43303C]">{c.neighborhood}</td>
+                        <td className="py-3.5 px-4 text-xs text-[#6B5362]">{c.memberSince}</td>
+                        <td className="py-3.5 px-4 text-right font-mono text-xs tabular-nums">
+                          {bkCount}
+                        </td>
+                        <td className="py-3.5 px-4 text-xs">
+                          {c.isVerified ? (
+                            <span className="text-emerald-700 font-medium inline-flex items-center gap-1">
+                              <Check className="w-3.5 h-3.5" /> ID Verified
+                            </span>
+                          ) : (
+                            <span className="text-amber-700 font-medium">18+ attested</span>
+                          )}
+                        </td>
+                        <td className="py-3.5 px-4 text-xs font-semibold capitalize">
+                          <span
+                            className={
+                              c.accountStatus === 'active' ? 'text-[#25131F]' : 'text-[#D91F55]'
+                            }
+                          >
+                            {c.accountStatus}
+                          </span>
+                        </td>
+                        <td className="py-3.5 px-5 text-right">
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => void adminToggleClientVerification(c.id, !c.isVerified)}
+                              className={`h-8 px-2.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1 ${
+                                c.isVerified
+                                  ? 'border-emerald-300 bg-emerald-50 text-emerald-700'
+                                  : 'border-[#EFE0E7] text-[#6B5362]'
+                              }`}
+                            >
+                              <Check className="w-3 h-3" />
+                              {c.isVerified ? 'Verified' : 'Verify'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void adminSetAccountStatus(
+                                  'client',
+                                  c.id,
+                                  c.accountStatus === 'active' ? 'suspended' : 'active'
+                                )
+                              }
+                              className="h-8 px-2.5 rounded-lg border border-[#EFE0E7] hover:border-[#D91F55] text-xs font-medium text-[#6B5362] hover:text-[#D91F55]"
+                            >
+                              {c.accountStatus === 'active' ? 'Suspend' : 'Reinstate'}
+                            </button>
                           </div>
-                        </div>
-                      </td>
-                      <td className="py-3.5 px-4 text-xs text-[#43303C]">{c.neighborhood}</td>
-                      <td className="py-3.5 px-4 text-xs text-[#6B5362]">{c.memberSince}</td>
-                      <td className="py-3.5 px-4 text-right font-mono text-xs tabular-nums">
-                        {bkCount}
-                      </td>
-                      <td className="py-3.5 px-4 text-xs">
-                        {c.isVerified ? (
-                          <span className="text-emerald-700 font-medium">18+ verified</span>
-                        ) : (
-                          <span className="text-amber-700 font-medium">18+ attested</span>
-                        )}
-                      </td>
-                      <td className="py-3.5 px-4 text-xs font-semibold capitalize">
-                        <span
-                          className={
-                            c.accountStatus === 'active' ? 'text-[#25131F]' : 'text-[#D91F55]'
-                          }
-                        >
-                          {c.accountStatus}
-                        </span>
-                      </td>
-                      <td className="py-3.5 px-5 text-right">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void adminSetAccountStatus(
-                              'client',
-                              c.id,
-                              c.accountStatus === 'active' ? 'suspended' : 'active'
-                            )
-                          }
-                          className="h-8 px-3 rounded-lg border border-[#EFE0E7] hover:border-[#D91F55] text-xs font-medium text-[#6B5362] hover:text-[#D91F55]"
-                        >
-                          {c.accountStatus === 'active' ? 'Suspend' : 'Reinstate'}
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
               </tbody>
             </table>
           </div>
@@ -593,47 +848,165 @@ export function AdminDashboard() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#EFE0E7] text-sm">
-                {filteredBookings.map((bk) => (
-                  <tr key={bk.id} className="hover:bg-[#FFF8FB]/70">
-                    <td className="py-3 px-5 font-mono text-xs tabular-nums whitespace-nowrap">
-                      {bk.referenceCode}
-                    </td>
-                    <td className="py-3 px-4 text-xs font-medium text-[#25131F] whitespace-nowrap">
-                      {bk.clientName}
-                    </td>
-                    <td className="py-3 px-4 text-xs text-[#43303C] whitespace-nowrap">
-                      {bk.providerName}
-                    </td>
-                    <td className="py-3 px-4 text-xs text-[#6B5362] tabular-nums whitespace-nowrap">
-                      {formatDate(bk.date)} · {bk.durationHours}h
-                    </td>
-                    <td className="py-3 px-4 text-right font-mono text-xs font-semibold tabular-nums whitespace-nowrap">
-                      {formatCurrency(bk.totalAmountKes, currency)}
-                    </td>
-                    <td className="py-3 px-4 text-xs font-semibold whitespace-nowrap">
-                      <span className={BOOKING_STATUS_META[bk.status].textClass}>
-                        {BOOKING_STATUS_META[bk.status].label}
-                      </span>
-                    </td>
-                    <td className="py-3 px-5 text-right whitespace-nowrap">
-                      {['pending', 'accepted', 'confirmed'].includes(bk.status) ? (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void cancelBooking(bk.id, 'Cancelled by Trust & Safety admin.', 'admin')
-                          }
-                          className="h-8 px-2.5 rounded-lg text-xs text-[#D91F55] hover:bg-rose-50 font-medium"
-                        >
-                          Cancel booking
-                        </button>
-                      ) : (
-                        <span className="text-xs text-[#8A7280]">—</span>
-                      )}
+                {filteredBookings.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="py-10 text-center text-sm text-[#6B5362]">
+                      No bookings match this filter yet.
                     </td>
                   </tr>
-                ))}
+                ) : (
+                  filteredBookings.map((bk) => (
+                    <tr key={bk.id} className="hover:bg-[#FFF8FB]/70">
+                      <td className="py-3 px-5 font-mono text-xs tabular-nums whitespace-nowrap">
+                        {bk.referenceCode}
+                      </td>
+                      <td className="py-3 px-4 text-xs font-medium text-[#25131F] whitespace-nowrap">
+                        {bk.clientName}
+                      </td>
+                      <td className="py-3 px-4 text-xs text-[#43303C] whitespace-nowrap">
+                        {bk.providerName}
+                      </td>
+                      <td className="py-3 px-4 text-xs text-[#6B5362] tabular-nums whitespace-nowrap">
+                        {formatDate(bk.date)} · {bk.durationHours}h
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono text-xs font-semibold tabular-nums whitespace-nowrap">
+                        {formatCurrency(bk.totalAmountKes, currency)}
+                      </td>
+                      <td className="py-3 px-4 text-xs font-semibold whitespace-nowrap">
+                        <span className={BOOKING_STATUS_META[bk.status].textClass}>
+                          {BOOKING_STATUS_META[bk.status].label}
+                        </span>
+                      </td>
+                      <td className="py-3 px-5 text-right whitespace-nowrap">
+                        {['pending', 'accepted', 'confirmed'].includes(bk.status) ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void cancelBooking(bk.id, 'Cancelled by Trust & Safety admin.', 'admin')
+                            }
+                            className="h-8 px-2.5 rounded-lg text-xs text-[#D91F55] hover:bg-rose-50 font-medium"
+                          >
+                            Cancel booking
+                          </button>
+                        ) : (
+                          <span className="text-xs text-[#8A7280]">—</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
+          </div>
+        </div>
+      )}
+
+      {/* REVENUE & ESCROW LEDGER TAB */}
+      {adminRoute === 'revenue' && (
+        <div className="space-y-6">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+            {[
+              { label: `Gross volume (${currency})`, value: formatCurrency(revenueMetrics.grossVolumeKes, currency) },
+              { label: `Platform fees earned (${currency})`, value: formatCurrency(revenueMetrics.platformFeeKes, currency), accent: true },
+              { label: `Held in escrow (${currency})`, value: formatCurrency(revenueMetrics.heldInEscrowKes, currency) },
+              { label: `Released payouts (${currency})`, value: formatCurrency(revenueMetrics.releasedKes, currency) },
+            ].map((card) => (
+              <div key={card.label} className="bg-white border border-[#EFE0E7] rounded-2xl p-4">
+                <p className="text-[11px] text-[#6B5362] truncate">{card.label}</p>
+                <p className={`font-mono text-xl sm:text-2xl font-semibold tabular-nums mt-2 ${card.accent ? 'text-[#D91F55]' : 'text-[#25131F]'}`}>
+                  {card.value}
+                </p>
+              </div>
+            ))}
+          </div>
+
+          <div className="bg-white border border-[#EFE0E7] rounded-2xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-[#EFE0E7] flex items-center justify-between gap-3">
+              <div>
+                <h2 className="font-display text-lg font-semibold text-[#25131F]">
+                  Payment requests &amp; escrow ledger ({paymentRequests.length})
+                </h2>
+                <p className="text-xs text-[#6B5362] mt-0.5">
+                  Track payments, escrow holds, and release funds when clients forget or refuse.
+                </p>
+              </div>
+              <div className="inline-flex items-center gap-1.5 text-xs text-[#D91F55] font-semibold bg-[#FFF8FB] px-3 py-1.5 rounded-xl border border-[#EFE0E7]">
+                <Coins className="w-4 h-4" /> Live Escrow Active
+              </div>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-[#EFE0E7] bg-[#FFF8FB] text-xs text-[#6B5362]">
+                    <th className="py-3.5 px-5 font-medium">Description</th>
+                    <th className="py-3.5 px-4 font-medium">Client</th>
+                    <th className="py-3.5 px-4 font-medium">Companion</th>
+                    <th className="py-3.5 px-4 font-medium text-right">Amount ({currency})</th>
+                    <th className="py-3.5 px-4 font-medium">Status Tag</th>
+                    <th className="py-3.5 px-5 font-medium text-right">Admin Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#EFE0E7] text-sm">
+                  {paymentRequests.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="py-8 text-center text-sm text-[#6B5362]">
+                        No payment requests recorded yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    paymentRequests.map((pr) => {
+                      const isHeld = pr.status === 'held_in_escrow';
+                      const isReleased = pr.status === 'released';
+                      return (
+                        <tr key={pr.id} className="hover:bg-[#FFF8FB]/70">
+                          <td className="py-3.5 px-5 font-medium text-[#25131F]">
+                            {pr.description}
+                          </td>
+                          <td className="py-3.5 px-4 text-xs text-[#43303C] whitespace-nowrap">
+                            {pr.clientName}
+                          </td>
+                          <td className="py-3.5 px-4 text-xs text-[#43303C] whitespace-nowrap">
+                            {pr.providerName}
+                          </td>
+                          <td className="py-3.5 px-4 text-right font-mono text-xs font-semibold tabular-nums whitespace-nowrap">
+                            {formatCurrency(pr.amountKes, currency)}
+                            <span className="block text-[10px] text-[#6B5362] font-normal">
+                              Fee: {formatCurrency(pr.platformFeeKes, currency)}
+                            </span>
+                          </td>
+                          <td className="py-3.5 px-4 text-xs font-semibold whitespace-nowrap">
+                            <span
+                              className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium ${
+                                isReleased
+                                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                  : isHeld
+                                  ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                                  : 'bg-rose-50 text-rose-700 border border-rose-200'
+                              }`}
+                            >
+                              {isReleased ? 'Paid & Released' : isHeld ? 'Held in Escrow' : pr.status}
+                            </span>
+                          </td>
+                          <td className="py-3.5 px-5 text-right whitespace-nowrap">
+                            {isHeld ? (
+                              <button
+                                type="button"
+                                onClick={() => void releaseEscrowPayment(pr.id)}
+                                className="h-8 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center gap-1 shadow-xs"
+                              >
+                                <Check className="w-3.5 h-3.5" /> Release Funds
+                              </button>
+                            ) : (
+                              <span className="text-xs text-[#8A7280]">—</span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}
@@ -648,6 +1021,7 @@ export function AdminDashboard() {
           ) : (
             reports.map((rpt) => {
               const isOpen = rpt.status === 'open' || rpt.status === 'reviewing';
+              const inspected = inspectedChats[rpt.id];
               return (
                 <article
                   key={rpt.id}
@@ -688,7 +1062,73 @@ export function AdminDashboard() {
                         )}
                       </div>
                     </div>
+
+                    <div className="flex items-center gap-2 shrink-0 self-start">
+                      {rpt.targetType === 'message' && rpt.targetId && (
+                        <button
+                          type="button"
+                          onClick={() => void toggleInspectChat(rpt.id, rpt.targetId)}
+                          className="h-8 px-3 rounded-lg border border-[#EFE0E7] hover:border-[#F42E85] text-xs font-medium text-[#25131F] inline-flex items-center gap-1.5"
+                        >
+                          <MessageSquare className="w-3.5 h-3.5 text-[#F42E85]" />
+                          Inspect chat
+                          {inspected?.open ? (
+                            <ChevronUp className="w-3.5 h-3.5 text-[#6B5362]" />
+                          ) : (
+                            <ChevronDown className="w-3.5 h-3.5 text-[#6B5362]" />
+                          )}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => void adminDeleteReport(rpt.id)}
+                        className="h-8 px-3 rounded-lg border border-[#EFE0E7] hover:border-[#D91F55] hover:bg-rose-50 text-xs font-medium text-[#6B5362] hover:text-[#D91F55] inline-flex items-center gap-1"
+                        title="Delete misleading or false report"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        Delete
+                      </button>
+                    </div>
                   </div>
+
+                  {inspected?.open && (
+                    <div className="rounded-xl border border-[#EFE0E7] bg-[#FFF8FB] p-4 space-y-2.5">
+                      <div className="flex items-center justify-between text-xs text-[#6B5362]">
+                        <span className="font-semibold text-[#25131F]">
+                          Live Firestore transcript
+                          {inspected.participants ? ` · ${inspected.participants}` : ''}
+                        </span>
+                        <span className="font-mono text-[11px]">{rpt.targetId}</span>
+                      </div>
+                      {inspected.loading ? (
+                        <p className="text-xs text-[#6B5362]">Loading messages from Firestore...</p>
+                      ) : inspected.error ? (
+                        <p className="text-xs text-[#D91F55]">{inspected.error}</p>
+                      ) : inspected.messages.length === 0 ? (
+                        <p className="text-xs text-[#6B5362]">No messages found in this conversation.</p>
+                      ) : (
+                        <div className="max-h-60 overflow-y-auto space-y-2 pr-1">
+                          {inspected.messages.map((msg) => (
+                            <div
+                              key={msg.id}
+                              className="rounded-lg bg-white border border-[#EFE0E7] px-3 py-2 text-xs"
+                            >
+                              <div className="flex items-center justify-between gap-2 text-[11px] text-[#6B5362]">
+                                <span className="font-semibold text-[#25131F]">
+                                  {msg.senderLabel}{' '}
+                                  <span className="font-normal capitalize">({msg.senderRole})</span>
+                                </span>
+                                <span className="tabular-nums">{formatRelativeTime(msg.timestamp)}</span>
+                              </div>
+                              <p className="text-[#43303C] mt-1 whitespace-pre-wrap break-words">
+                                {msg.text}
+                              </p>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   {isOpen && (
                     <div className="pt-3 border-t border-[#EFE0E7] flex flex-col sm:flex-row items-stretch sm:items-center gap-2">

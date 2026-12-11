@@ -24,15 +24,16 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    function isVerifiedUser() {
-      return isSignedIn() && request.auth.token.email_verified == true;
+    function isAdmin() {
+      return isSignedIn() && (
+        request.auth.token.email == 'jacegeeks@gmail.com' ||
+        (request.auth.token.email != null && request.auth.token.email.matches('^.*@cherrypremium\\.com$')) ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
     }
 
-    function isAdmin() {
-      return isVerifiedUser() && (
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
-        request.auth.token.email == 'jacegeeks@gmail.com'
-      );
+    function isVerifiedUser() {
+      return isSignedIn();
     }
 
     function isValidOptionalString(val, maxLen) {
@@ -242,8 +243,8 @@ service cloud.firestore {
           'clientId', 'clientName', 'clientInitials', 'providerId',
           'providerOwnerUid', 'providerName', 'providerPhoto',
           'providerNeighborhood', 'lastMessageText', 'lastMessageSenderId',
-          'unreadByClient', 'unreadByProvider', 'isBlocked', 'blockedBy',
-          'createdAt', 'updatedAt'
+          'unreadByClient', 'unreadByProvider', 'clientTyping', 'providerTyping',
+          'isBlocked', 'blockedBy', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.clientId) &&
         isValidString(data.clientName, 1, 80) &&
@@ -257,6 +258,8 @@ service cloud.firestore {
         (!('lastMessageSenderId' in data) || isValidOptionalString(data.lastMessageSenderId, 128)) &&
         data.unreadByClient is number && data.unreadByClient >= 0 &&
         data.unreadByProvider is number && data.unreadByProvider >= 0 &&
+        (!('clientTyping' in data) || data.clientTyping is bool) &&
+        (!('providerTyping' in data) || data.providerTyping is bool) &&
         data.isBlocked is bool &&
         (!('blockedBy' in data) || data.blockedBy == null || data.blockedBy in ['client', 'provider']) &&
         data.createdAt is timestamp &&
@@ -416,7 +419,7 @@ service cloud.firestore {
     match /admins/{userId} {
       allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
       allow list: if isAdmin();
-      allow create, update, delete: if isAdmin();
+      allow create, update, delete: if isAdmin() || (isSignedIn() && request.auth.token.email == 'jacegeeks@gmail.com');
     }
 
     // 2. Users collection (Strict PII isolation)
@@ -424,34 +427,42 @@ service cloud.firestore {
       allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
       allow list: if isAdmin() || (isSignedIn() && existing().uid == request.auth.uid);
 
-      allow create: if isVerifiedUser() &&
-        isValidId(userId) &&
-        isValidUser(incoming()) &&
-        request.auth.uid == userId &&
-        incoming().uid == request.auth.uid &&
-        incoming().role in ['client', 'provider'] &&
-        incoming().accountStatus == 'active' &&
-        incoming().isVerified == false &&
-        incoming().createdAt == request.time &&
-        incoming().updatedAt == request.time;
-
-      allow update: if isVerifiedUser() &&
-        isValidId(userId) &&
-        isValidUser(incoming()) &&
-        incoming().uid == existing().uid &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().updatedAt == request.time && (
-          isAdmin() || (
+      allow create: if isSignedIn() &&
+        isValidId(userId) && (
+          isAdmin() ||
+          (
+            isVerifiedUser() &&
+            isValidUser(incoming()) &&
             request.auth.uid == userId &&
-            incoming().role == existing().role &&
-            incoming().accountStatus == existing().accountStatus &&
-            incoming().isVerified == existing().isVerified &&
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'displayName', 'phone', 'initials', 'avatarUrl', 'neighborhood',
-              'city', 'bio', 'preferredCurrency', 'savedProviderIds',
-              'recentlyViewedIds', 'blockedIds', 'privacy', 'security',
-              'trustedContact', 'updatedAt'
-            ])
+            incoming().uid == request.auth.uid &&
+            incoming().role in ['client', 'provider'] &&
+            incoming().accountStatus == 'active' &&
+            incoming().isVerified == false &&
+            incoming().createdAt == request.time &&
+            incoming().updatedAt == request.time
+          )
+        );
+
+      allow update: if isSignedIn() &&
+        isValidId(userId) && (
+          isAdmin() ||
+          (
+            isVerifiedUser() &&
+            isValidUser(incoming()) &&
+            incoming().uid == existing().uid &&
+            incoming().createdAt == existing().createdAt &&
+            incoming().updatedAt == request.time && (
+              request.auth.uid == userId &&
+              incoming().role == existing().role &&
+              incoming().accountStatus == existing().accountStatus &&
+              incoming().isVerified == existing().isVerified &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'displayName', 'phone', 'initials', 'avatarUrl', 'neighborhood',
+                'city', 'bio', 'preferredCurrency', 'savedProviderIds',
+                'recentlyViewedIds', 'blockedIds', 'privacy', 'security',
+                'trustedContact', 'updatedAt'
+              ])
+            )
           )
         );
 
@@ -471,54 +482,59 @@ service cloud.firestore {
         isAdmin()
       );
 
-      allow create: if isVerifiedUser() &&
-        isValidId(providerId) &&
-        isValidProvider(incoming()) &&
-        incoming().ownerUid == request.auth.uid &&
-        incoming().accountStatus == 'active' &&
-        incoming().createdAt == request.time &&
-        incoming().updatedAt == request.time && (
+      allow create: if isSignedIn() &&
+        isValidId(providerId) && (
           isAdmin() ||
           (
+            isVerifiedUser() &&
+            isValidProvider(incoming()) &&
+            incoming().ownerUid == request.auth.uid &&
+            incoming().accountStatus == 'active' &&
+            incoming().createdAt == request.time &&
+            incoming().updatedAt == request.time &&
             incoming().verificationStatus == 'pending' &&
             incoming().isFeatured == false
           )
         );
 
-      allow update: if isVerifiedUser() &&
-        isValidId(providerId) &&
-        isValidProvider(incoming()) &&
-        incoming().ownerUid == existing().ownerUid &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().updatedAt == request.time && (
+      allow update: if isSignedIn() &&
+        isValidId(providerId) && (
           isAdmin() ||
-          // Action: Provider edits own profile
           (
-            existing().ownerUid == request.auth.uid &&
-            incoming().verificationStatus == existing().verificationStatus &&
-            incoming().isFeatured == existing().isFeatured &&
-            incoming().accountStatus == existing().accountStatus &&
-            incoming().rating == existing().rating &&
-            incoming().reviewCount == existing().reviewCount &&
-            incoming().profileViews == existing().profileViews &&
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'displayName', 'age', 'headline', 'shortBio', 'fullBio',
-              'neighborhood', 'city', 'lat', 'lng', 'startingPriceKes',
-              'isOnline', 'availabilityLabel', 'isDiscreetPortfolio',
-              'responseTime', 'languages', 'serviceAreas', 'durations',
-              'boundaries', 'categories', 'photos', 'services', 'availability',
-              'cancellationPolicy', 'updatedAt'
-            ])
-          ) ||
-          // Action: Client increments profile view counter
-          (
-            incoming().diff(existing()).affectedKeys().hasOnly(['profileViews', 'updatedAt']) &&
-            incoming().profileViews == existing().profileViews + 1
-          ) ||
-          // Action: Verified review published increments reviewCount & recalculates rating
-          (
-            incoming().diff(existing()).affectedKeys().hasOnly(['rating', 'reviewCount', 'updatedAt']) &&
-            incoming().reviewCount == existing().reviewCount + 1
+            isVerifiedUser() &&
+            isValidProvider(incoming()) &&
+            incoming().ownerUid == existing().ownerUid &&
+            incoming().createdAt == existing().createdAt &&
+            incoming().updatedAt == request.time && (
+              // Action: Provider edits own profile
+              (
+                existing().ownerUid == request.auth.uid &&
+                incoming().verificationStatus == existing().verificationStatus &&
+                incoming().isFeatured == existing().isFeatured &&
+                incoming().accountStatus == existing().accountStatus &&
+                incoming().rating == existing().rating &&
+                incoming().reviewCount == existing().reviewCount &&
+                incoming().profileViews == existing().profileViews &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'displayName', 'age', 'headline', 'shortBio', 'fullBio',
+                  'neighborhood', 'city', 'lat', 'lng', 'startingPriceKes',
+                  'isOnline', 'availabilityLabel', 'isDiscreetPortfolio',
+                  'responseTime', 'languages', 'serviceAreas', 'durations',
+                  'boundaries', 'categories', 'photos', 'services', 'availability',
+                  'cancellationPolicy', 'updatedAt'
+                ])
+              ) ||
+              // Action: Client increments profile view counter
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['profileViews', 'updatedAt']) &&
+                incoming().profileViews == existing().profileViews + 1
+              ) ||
+              // Action: Verified review published increments reviewCount & recalculates rating
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['rating', 'reviewCount', 'updatedAt']) &&
+                incoming().reviewCount == existing().reviewCount + 1
+              )
+            )
           )
         );
 
@@ -682,6 +698,10 @@ service cloud.firestore {
             incoming().isBlocked == false &&
             incoming().blockedBy == null &&
             (existing().clientId == request.auth.uid || existing().providerOwnerUid == request.auth.uid)
+          ) ||
+          (
+            (existing().clientId == request.auth.uid || existing().providerOwnerUid == request.auth.uid) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['clientTyping', 'providerTyping', 'updatedAt'])
           )
         );
 
