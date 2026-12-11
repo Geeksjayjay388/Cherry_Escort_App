@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
 import {
   ArrowLeft,
+  ArrowRight,
   BadgeCheck,
   Bookmark,
   Calendar,
+  Check,
   Clock,
   Flag,
   Globe,
@@ -12,13 +14,14 @@ import {
   MessageCircle,
   ShieldCheck,
   Star,
+  Wallet,
   X,
 } from 'lucide-react';
 import { useCherry } from '../../hooks/useCherry';
 import { useBackOverlay } from '../../hooks/useBackOverlay';
 import { SafeImage } from '../../components/SafeImage';
 import { NairobiMap } from '../../components/NairobiMap';
-import { formatCurrency, formatCurrencyDual, formatTime12h } from '../../utils/format';
+import { formatCurrency, formatCurrencyDual, formatTime12h, getPrimaryPhoto } from '../../utils/format';
 
 export function ProviderDetailPage() {
   const {
@@ -44,16 +47,16 @@ export function ProviderDetailPage() {
 
   if (!provider) {
     return (
-      <div className="bg-white border border-[#EFE0E7] rounded-2xl p-10 text-center space-y-3">
+      <div className="bg-white border border-[#EFE0E7] rounded-3xl p-10 text-center space-y-3">
         <p className="font-display text-2xl font-semibold text-[#25131F]">
           Companion profile not found
         </p>
         <button
           type="button"
           onClick={() => goBack('explore')}
-          className="h-10 px-5 rounded-xl bg-[#F42E85] text-white text-xs font-semibold"
+          className="h-11 px-6 rounded-xl bg-[#F42E85] text-white text-xs font-semibold"
         >
-          Back
+          Back to explore
         </button>
       </div>
     );
@@ -65,8 +68,8 @@ export function ProviderDetailPage() {
   const distanceKm = getProviderDistanceKm(provider);
 
   return (
-    <div className="space-y-8">
-      {/* Top back bar */}
+    <div className="space-y-8 sm:space-y-12 pb-16">
+      {/* Top Navigation & Actions Bar */}
       <div className="flex items-center justify-between gap-4">
         <button
           type="button"
@@ -74,21 +77,21 @@ export function ProviderDetailPage() {
           className="inline-flex items-center gap-2 text-sm font-medium text-[#6B5362] hover:text-[#25131F] min-h-[44px]"
         >
           <ArrowLeft className="w-4 h-4" />
-          Back
+          <span>Back</span>
         </button>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2.5">
           <button
             type="button"
             onClick={() => void toggleSaveProvider(provider.id)}
-            className={`h-10 px-3.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+            className={`min-h-[40px] px-4 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
               isSaved
                 ? 'border-[#F42E85] bg-[#FCE7EF] text-[#D91F55]'
                 : 'border-[#EFE0E7] bg-white text-[#25131F] hover:border-[#FF8DB7]'
             }`}
           >
             <Bookmark className={`w-4 h-4 ${isSaved ? 'fill-[#F42E85]' : ''}`} />
-            <span>{isSaved ? 'Saved' : 'Save'}</span>
+            <span>{isSaved ? 'Saved' : 'Save profile'}</span>
           </button>
 
           <button
@@ -100,172 +103,186 @@ export function ProviderDetailPage() {
                 targetName: provider.displayName,
               })
             }
-            className="h-10 px-3.5 rounded-xl border border-[#EFE0E7] bg-white text-xs font-medium text-[#6B5362] hover:text-[#D91F55] hover:border-rose-200 inline-flex items-center gap-1.5 transition-colors"
+            className="min-h-[40px] px-3.5 rounded-xl border border-[#EFE0E7] bg-white text-xs font-medium text-[#6B5362] hover:text-[#D91F55] hover:border-rose-200 inline-flex items-center gap-1.5 transition-colors"
           >
             <Flag className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Report profile</span>
+            <span className="hidden sm:inline">Report</span>
           </button>
         </div>
       </div>
 
-      {/* Main 2-column layout */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-        {/* Left: Portrait Gallery & Full Profile Content */}
-        <div className="lg:col-span-8 space-y-8">
-          <div className="space-y-3">
-            <button
-              type="button"
-              onClick={() => activePhoto && setLightboxOpen(true)}
-              className="relative w-full aspect-[4/3] sm:aspect-[16/10] lg:aspect-[16/11] rounded-3xl overflow-hidden border border-[#EFE0E7] bg-[#25131F] block text-left"
-            >
-              <SafeImage
-                src={activePhoto?.url}
-                alt={activePhoto?.caption ?? provider.displayName}
-                fallbackName={provider.displayName}
-                isDiscreet={provider.isDiscreetPortfolio && !activePhoto}
-                subtleLabel="Discreet private atelier · Message to request verified photo access"
-                className="w-full h-full"
-                objectPosition="object-[center_20%]"
-                fit="contain"
-              />
-              {activePhoto?.caption && (
-                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#25131F]/75 to-transparent p-5">
-                  <p className="text-xs text-white/90">{activePhoto.caption}</p>
-                </div>
-              )}
-            </button>
-
-            {photos.length > 1 && (
-              <div className="flex items-center gap-3 overflow-x-auto no-scrollbar pb-1">
-                {photos.map((ph, idx) => (
-                  <button
-                    key={ph.id}
-                    type="button"
-                    onClick={() => setActivePhotoIndex(idx)}
-                    className={`w-24 h-20 rounded-xl overflow-hidden border-2 shrink-0 transition-all ${
-                      idx === activePhotoIndex
-                        ? 'border-[#F42E85]'
-                        : 'border-transparent opacity-70 hover:opacity-100'
-                    }`}
-                  >
-                    <SafeImage
-                      src={ph.url}
-                      alt={ph.caption}
-                      fallbackName={provider.displayName}
-                      className="w-full h-full"
-                    />
-                  </button>
-                ))}
+      {/* PICTURES FIRST (Immersive Gallery Hero) */}
+      <section className="space-y-3.5">
+        <button
+          type="button"
+          onClick={() => activePhoto && setLightboxOpen(true)}
+          className="relative w-full aspect-[4/3] sm:aspect-[16/10] lg:aspect-[21/10] rounded-[28px] overflow-hidden border border-[#EFE0E7] bg-[#1A0C14] block text-left shadow-[0_20px_50px_rgba(37,19,31,0.22)] group"
+        >
+          <SafeImage
+            src={activePhoto?.url}
+            alt={activePhoto?.caption ?? provider.displayName}
+            fallbackName={provider.displayName}
+            isDiscreet={provider.isDiscreetPortfolio && !activePhoto}
+            subtleLabel="Discreet private atelier · Request verified photo access in chat"
+            className="w-full h-full transition-transform duration-700 ease-[cubic-bezier(0.32,0.72,0,1)] group-hover:scale-[1.02]"
+            objectPosition="object-[center_20%]"
+            fit="contain"
+          />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#1F0E18]/85 via-transparent to-transparent pointer-events-none" />
+          <div className="absolute bottom-4 left-4 right-4 sm:bottom-6 sm:left-6 sm:right-6 flex items-end justify-between gap-4 text-white">
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1 rounded-full bg-black/45 backdrop-blur-md px-3 py-1 text-xs font-semibold border border-white/20 tabular-nums">
+                  <Star className="w-3.5 h-3.5 fill-[#FF8DB7] text-[#FF8DB7]" />
+                  {provider.rating.toFixed(2)} ({provider.reviewCount} reviews)
+                </span>
+                <span className="rounded-full bg-[#F42E85] text-white px-3 py-1 text-xs font-semibold tabular-nums shadow-sm">
+                  {formatCurrency(provider.startingPriceKes, currency)} / hr
+                </span>
               </div>
-            )}
-
-            {provider.isDiscreetPortfolio && photos.length === 0 && (
-              <div className="rounded-2xl bg-white border border-[#EFE0E7] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="flex items-start gap-3">
-                  <Lock className="w-4.5 h-4.5 text-[#D91F55] shrink-0 mt-0.5" />
-                  <div>
-                    <p className="text-sm font-semibold text-[#25131F]">Discreet portfolio enabled</p>
-                    <p className="text-xs text-[#6B5362] mt-0.5">
-                      {provider.displayName} shares private editorial portraits selectively after a respectful introduction.
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    void startOrOpenConversation(
-                      provider.id,
-                      `Hello ${provider.displayName.split(' ')[0]}, I would love to connect and request access to your private portfolio.`
-                    )
-                  }
-                  className="h-9 px-4 rounded-xl bg-[#FCE7EF] text-[#D91F55] text-xs font-semibold whitespace-nowrap shrink-0"
-                >
-                  Request access
-                </button>
-              </div>
-            )}
+              <p className="text-sm sm:text-lg font-semibold text-white/95">
+                {activePhoto?.caption || `${provider.displayName} in ${provider.neighborhood}, Nairobi`}
+              </p>
+            </div>
           </div>
+        </button>
 
-          {/* Identity & Intro */}
-          <section className="space-y-4">
-            <div>
-              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[#6B5362] mb-1.5">
-                <span className={provider.isOnline ? 'text-emerald-700 font-semibold' : 'text-[#6B5362]'}>
-                  {provider.availabilityLabel}
-                </span>
-                <span aria-hidden="true">·</span>
-                <span className="inline-flex items-center gap-1">
-                  {provider.verificationStatus === 'verified' ? (
-                    <>
-                      <BadgeCheck className="w-3.5 h-3.5 text-[#F42E85]" />
-                      <span className="text-[#25131F] font-medium">Identity verified</span>
-                    </>
-                  ) : (
-                    <span>Verification {provider.verificationStatus}</span>
-                  )}
-                </span>
-                <span aria-hidden="true">·</span>
-                <span>Member since {provider.joinedDate}</span>
-              </div>
+        {photos.length > 1 && (
+          <div className="flex items-center gap-3 overflow-x-auto no-scrollbar pb-1">
+            {photos.map((ph, idx) => (
+              <button
+                key={ph.id}
+                type="button"
+                onClick={() => setActivePhotoIndex(idx)}
+                className={`w-24 h-20 sm:w-28 sm:h-24 rounded-2xl overflow-hidden border-2 shrink-0 transition-all shadow-xs ${
+                  idx === activePhotoIndex
+                    ? 'border-[#F42E85] ring-2 ring-[#F42E85]/30'
+                    : 'border-transparent opacity-75 hover:opacity-100'
+                }`}
+              >
+                <SafeImage
+                  src={ph.url}
+                  alt={ph.caption}
+                  fallbackName={provider.displayName}
+                  className="w-full h-full object-cover"
+                />
+              </button>
+            ))}
+          </div>
+        )}
 
-              <h1 className="font-display text-3xl sm:text-4xl font-semibold text-[#25131F]">
-                {provider.displayName}, {provider.age}
-              </h1>
-              <p className="text-base text-[#6B5362] mt-1">{provider.headline}</p>
-
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-[#6B5362] mt-3">
-                <span className="inline-flex items-center gap-1.5">
-                  <MapPin className="w-4 h-4 text-[#D91F55]" />
-                  {provider.neighborhood}, {provider.city} (~{distanceKm} km)
-                </span>
-                <span className="inline-flex items-center gap-1.5 text-[#25131F] font-medium tabular-nums">
-                  <Star className="w-4 h-4 fill-[#F42E85] text-[#F42E85]" />
-                  {provider.rating.toFixed(2)} ({provider.reviewCount} verified reviews)
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <Globe className="w-4 h-4 text-[#6B5362]" />
-                  {provider.languages.join(', ')}
-                </span>
+        {provider.isDiscreetPortfolio && photos.length === 0 && (
+          <div className="rounded-2xl bg-white border border-[#EFE0E7] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs">
+            <div className="flex items-start gap-3">
+              <Lock className="w-5 h-5 text-[#D91F55] shrink-0 mt-0.5" />
+              <div>
+                <p className="text-sm font-semibold text-[#25131F]">Discreet portfolio enabled</p>
+                <p className="text-xs text-[#6B5362] mt-0.5">
+                  {provider.displayName} shares private editorial portraits selectively after a respectful introduction.
+                </p>
               </div>
             </div>
+            <button
+              type="button"
+              onClick={() =>
+                void startOrOpenConversation(
+                  provider.id,
+                  `Hello ${provider.displayName.split(' ')[0]}, I would love to connect and request access to your private portfolio.`
+                )
+              }
+              className="min-h-[40px] px-4 rounded-xl bg-[#FCE7EF] text-[#D91F55] text-xs font-semibold whitespace-nowrap shrink-0"
+            >
+              Request access
+            </button>
+          </div>
+        )}
+      </section>
 
-            <div className="pt-4 border-t border-[#EFE0E7]">
-              <h2 className="font-display text-xl font-semibold text-[#25131F] mb-2">
+      {/* Main 2-column Content Grid */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+        {/* Left: DETAILED DESCRIPTION A LOT & Profile Sections */}
+        <div className="lg:col-span-8 space-y-10">
+          {/* Identity Header & Headline */}
+          <section className="space-y-4 bg-white border border-[#EFE0E7] rounded-[26px] p-6 sm:p-8 shadow-[0_6px_24px_rgba(37,19,31,0.035)]">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#6B5362]">
+              <span className={provider.isOnline ? 'text-emerald-700 font-semibold' : 'text-[#6B5362]'}>
+                {provider.availabilityLabel}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span className="inline-flex items-center gap-1 font-medium text-[#25131F]">
+                {provider.verificationStatus === 'verified' && (
+                  <BadgeCheck className="w-4 h-4 text-[#F42E85]" />
+                )}
+                {provider.verificationStatus === 'verified' ? 'Verified Identity' : provider.verificationStatus}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>Member since {provider.joinedDate}</span>
+            </div>
+
+            <div>
+              <h1 className="font-display text-3xl sm:text-4xl font-semibold text-[#25131F] tracking-tight">
+                {provider.displayName}, {provider.age}
+              </h1>
+              <p className="text-base sm:text-lg text-[#9F3154] font-medium mt-1">
+                {provider.headline}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2.5 text-sm text-[#6B5362] pt-2 border-t border-[#EFE0E7]">
+              <span className="inline-flex items-center gap-1.5 font-medium text-[#25131F]">
+                <MapPin className="w-4 h-4 text-[#D91F55]" />
+                {provider.neighborhood}, {provider.city} (~{distanceKm} km away)
+              </span>
+              <span className="inline-flex items-center gap-1.5 text-[#25131F] font-semibold tabular-nums">
+                <Star className="w-4 h-4 fill-[#F42E85] text-[#F42E85]" />
+                {provider.rating.toFixed(2)} ({provider.reviewCount} verified reviews)
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <Globe className="w-4 h-4 text-[#6B5362]" />
+                {provider.languages.join(', ')}
+              </span>
+            </div>
+
+            <div className="pt-2">
+              <h2 className="font-display text-lg font-semibold text-[#25131F] mb-2">
                 About {provider.displayName.split(' ')[0]}
               </h2>
-              <p className="text-[15px] text-[#43303C] leading-relaxed max-w-3xl">
+              <p className="text-base text-[#43303C] leading-relaxed">
                 {provider.fullBio}
               </p>
             </div>
           </section>
 
-          {/* Services & Pricing */}
-          <section className="space-y-4 pt-6 border-t border-[#EFE0E7]">
+          {/* Services & Detailed Pricing */}
+          <section className="space-y-4">
             <div>
-              <h2 className="font-display text-2xl font-semibold text-[#25131F]">
+              <p className="text-[11px] uppercase tracking-[0.18em] text-[#9F3154] font-semibold">
+                Curated engagements
+              </p>
+              <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[#25131F] mt-0.5">
                 Services &amp; rates
               </h2>
-              <p className="text-xs text-[#6B5362] mt-0.5">
+              <p className="text-xs text-[#6B5362] mt-1">
                 Standard durations: {provider.durations.map((d) => `${d}h`).join(' · ')} · Shown in {currency}
               </p>
             </div>
 
-            <div className="bg-white border border-[#EFE0E7] rounded-2xl divide-y divide-[#EFE0E7]">
+            <div className="bg-white border border-[#EFE0E7] rounded-[24px] divide-y divide-[#EFE0E7] overflow-hidden shadow-[0_6px_24px_rgba(37,19,31,0.035)]">
               {provider.services.map((srv) => (
                 <div
                   key={srv.id}
-                  className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                  className="p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
                 >
-                  <div className="space-y-1">
+                  <div className="space-y-1.5 min-w-0">
                     <p className="text-base font-semibold text-[#25131F]">{srv.title}</p>
                     <p className="text-xs text-[#6B5362]">
                       {srv.category} · Minimum {srv.minHours} hours
                     </p>
-                    <p className="text-sm text-[#6B5362] leading-relaxed pt-1 max-w-xl">
+                    <p className="text-sm text-[#43303C] leading-relaxed max-w-xl">
                       {srv.description}
                     </p>
                   </div>
-                  <div className="flex sm:flex-col items-center sm:items-end justify-between gap-2 shrink-0">
+                  <div className="flex sm:flex-col items-center sm:items-end justify-between gap-2.5 shrink-0">
                     <div className="sm:text-right">
                       <p className="text-lg font-semibold text-[#25131F] tabular-nums">
                         {formatCurrency(srv.hourlyRateKes, currency)}
@@ -278,9 +295,9 @@ export function ProviderDetailPage() {
                     <button
                       type="button"
                       onClick={() => openBookingModal(provider.id)}
-                      className="h-9 px-3.5 rounded-xl bg-[#FCE7EF] hover:bg-[#F42E85] text-[#D91F55] hover:text-white text-xs font-semibold transition-colors whitespace-nowrap"
+                      className="min-h-[40px] px-4 rounded-xl bg-[#FCE7EF] hover:bg-[#F42E85] text-[#D91F55] hover:text-white text-xs font-semibold transition-colors whitespace-nowrap"
                     >
-                      Select
+                      Select service
                     </button>
                   </div>
                 </div>
@@ -289,7 +306,7 @@ export function ProviderDetailPage() {
           </section>
 
           {/* Weekly Availability Calendar */}
-          <section className="space-y-4 pt-6 border-t border-[#EFE0E7]">
+          <section className="space-y-4">
             <div className="flex items-center gap-2">
               <Calendar className="w-5 h-5 text-[#F42E85]" />
               <h2 className="font-display text-2xl font-semibold text-[#25131F]">
@@ -300,7 +317,7 @@ export function ProviderDetailPage() {
               {provider.availability.map((day) => (
                 <div
                   key={day.day}
-                  className={`p-3 rounded-xl border text-center ${
+                  className={`p-3.5 rounded-2xl border text-center ${
                     day.enabled
                       ? 'bg-white border-[#EFE0E7]'
                       : 'bg-[#F6EFF3] border-[#EFE0E7] opacity-65'
@@ -328,15 +345,15 @@ export function ProviderDetailPage() {
             </div>
           </section>
 
-          {/* Service Boundaries */}
-          <section className="space-y-3 pt-6 border-t border-[#EFE0E7]">
+          {/* Boundaries & Expectations */}
+          <section className="space-y-3 bg-white border border-[#EFE0E7] rounded-[24px] p-6 sm:p-7 shadow-[0_6px_24px_rgba(37,19,31,0.035)]">
             <div className="flex items-center gap-2">
               <ShieldCheck className="w-5 h-5 text-[#F42E85]" />
-              <h2 className="font-display text-2xl font-semibold text-[#25131F]">
+              <h2 className="font-display text-xl font-semibold text-[#25131F]">
                 Boundaries &amp; expectations
               </h2>
             </div>
-            <ul className="space-y-2.5 text-sm text-[#43303C]">
+            <ul className="space-y-2.5 text-sm text-[#43303C] pt-1">
               {provider.boundaries.map((b, i) => (
                 <li key={i} className="flex items-start gap-2.5">
                   <span className="text-[#D91F55] font-semibold mt-0.5 tabular-nums text-xs">
@@ -346,32 +363,32 @@ export function ProviderDetailPage() {
                 </li>
               ))}
             </ul>
-            <p className="text-xs text-[#6B5362] pt-2">
+            <p className="text-xs text-[#6B5362] pt-3 border-t border-[#EFE0E7]">
               <strong className="text-[#25131F]">Cancellation policy:</strong>{' '}
               {provider.cancellationPolicy}
             </p>
           </section>
 
-          {/* Approximate Service Area Map */}
-          <section className="space-y-3 pt-6 border-t border-[#EFE0E7]">
+          {/* Service Area Map */}
+          <section className="space-y-3">
             <h2 className="font-display text-2xl font-semibold text-[#25131F]">
               Service areas across Kenya
             </h2>
             <p className="text-sm text-[#6B5362]">
-              Serves {provider.serviceAreas.join(' · ')}. Exact meeting point is shared only after booking confirmation.
+              Serves {provider.serviceAreas.join(' · ')}. Exact meeting point is shared securely after booking confirmation.
             </p>
             <NairobiMap
               providers={[provider]}
               selectedProviderId={provider.id}
               onViewProfile={() => {}}
-              heightClass="h-[280px]"
+              heightClass="h-[300px]"
               compact
               singleAreaMode
             />
           </section>
 
           {/* Verified Reviews */}
-          <section className="space-y-4 pt-6 border-t border-[#EFE0E7]">
+          <section className="space-y-4">
             <div className="flex items-center justify-between">
               <h2 className="font-display text-2xl font-semibold text-[#25131F]">
                 Client reviews ({providerReviews.length})
@@ -391,7 +408,7 @@ export function ProviderDetailPage() {
                 {providerReviews.map((rev) => (
                   <article
                     key={rev.id}
-                    className="bg-white border border-[#EFE0E7] rounded-2xl p-5 space-y-2"
+                    className="bg-white border border-[#EFE0E7] rounded-2xl p-5 space-y-2 shadow-xs"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <p className="text-sm font-semibold text-[#25131F]">
@@ -414,99 +431,98 @@ export function ProviderDetailPage() {
           </section>
         </div>
 
-        {/* Right Sticky Booking Summary Panel */}
+        {/* Right Sticky Booking Panel — STYLED SIMILAR TO COMPANION HOME (Escort Home iOS luxury card aesthetic) */}
         <aside className="order-first lg:order-last lg:col-span-4 lg:sticky lg:top-24 space-y-4">
-          <div className="bg-white border border-[#EFE0E7] rounded-2xl p-6 space-y-5 shadow-sm">
-            <div className="flex items-baseline justify-between gap-2">
-              <div>
-                <p className="text-2xl font-semibold text-[#25131F] tabular-nums">
-                  {formatCurrency(provider.startingPriceKes, currency)}
-                  <span className="text-sm font-normal text-[#6B5362]"> / hour</span>
-                </p>
-                <p className="text-[11px] text-[#8A7280] mt-0.5 tabular-nums">
-                  {formatCurrency(provider.startingPriceKes, currency === 'KES' ? 'USD' : 'KES')} equiv.
-                </p>
-              </div>
-              <span className="text-xs text-[#6B5362]">~{distanceKm} km away</span>
-            </div>
+          <div className="relative overflow-hidden bg-gradient-to-br from-[#281721] via-[#3A1C2C] to-[#64223F] border border-white/15 rounded-[28px] p-6 sm:p-7 text-white shadow-[0_20px_60px_rgba(53,25,35,0.3)]">
+            <div className="pointer-events-none absolute -right-12 -top-12 w-60 h-60 rounded-full bg-[#E05285]/20 blur-3xl" />
+            <div className="pointer-events-none absolute right-12 -bottom-20 w-48 h-48 rounded-full bg-[#F1B7CB]/10 blur-3xl" />
 
-            <div className="space-y-2.5 py-4 border-y border-[#EFE0E7] text-xs text-[#6B5362]">
-              <div className="flex items-center justify-between">
-                <span>Response time</span>
-                <span className="font-medium text-[#25131F]">{provider.responseTime}</span>
+            <div className="relative z-10 space-y-5">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-[11px] uppercase tracking-[0.2em] text-[#FFB3CA] font-semibold">
+                    {provider.neighborhood}, Nairobi
+                  </p>
+                  <h3 className="font-display text-2xl font-semibold text-white mt-0.5">
+                    {provider.displayName.split(' ')[0]}
+                  </h3>
+                </div>
+                <div className="w-12 h-12 rounded-2xl overflow-hidden ring-2 ring-white/25 bg-[#351923] shrink-0 shadow-md">
+                  <SafeImage
+                    src={getPrimaryPhoto(provider)}
+                    alt={provider.displayName}
+                    fallbackName={provider.displayName}
+                    className="w-full h-full object-cover"
+                  />
+                </div>
               </div>
-              <div className="flex items-center justify-between">
-                <span>Availability</span>
-                <span className={provider.isOnline ? 'font-medium text-emerald-700' : 'font-medium text-[#25131F]'}>
-                  {provider.availabilityLabel}
-                </span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span>Identity check</span>
-                <span className="font-medium text-[#25131F] capitalize">
-                  {provider.verificationStatus}
-                </span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span>Primary area</span>
-                <span className="font-medium text-[#25131F]">{provider.neighborhood}</span>
-              </div>
-            </div>
 
-            <div className="space-y-2.5">
-              <button
-                type="button"
-                onClick={() => void startOrOpenConversation(provider.id)}
-                className="w-full h-12 rounded-xl bg-[#25131F] hover:bg-[#3a1f31] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors"
-              >
-                <MessageCircle className="w-4 h-4 text-[#FF8DB7]" />
-                Text {provider.displayName.split(' ')[0]} directly
-              </button>
-              <button
-                type="button"
-                onClick={() => openBookingModal(provider.id)}
-                className="w-full h-12 rounded-xl bg-[#F42E85] hover:bg-[#D91F55] text-white text-sm font-semibold transition-colors"
-              >
-                Book now
-              </button>
-            </div>
+              <div className="rounded-2xl bg-black/30 backdrop-blur-xl border border-white/15 p-4 space-y-3">
+                <div className="flex items-baseline justify-between gap-2">
+                  <div>
+                    <p className="font-mono text-2xl font-semibold text-white tabular-nums">
+                      {formatCurrency(provider.startingPriceKes, currency)}
+                      <span className="text-xs font-normal text-white/70"> / hour</span>
+                    </p>
+                    <p className="text-[11px] text-white/60 mt-0.5 tabular-nums">
+                      {formatCurrency(provider.startingPriceKes, currency === 'KES' ? 'USD' : 'KES')} equivalent
+                    </p>
+                  </div>
+                  <span className="inline-flex items-center gap-1 text-xs text-emerald-300 font-medium">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                    {provider.availabilityLabel}
+                  </span>
+                </div>
 
-            <p className="text-[11px] text-[#6B5362] leading-relaxed text-center">
-              <Clock className="w-3 h-3 inline mr-1 -mt-0.5" />
-              Chat directly anytime. Live location sharing enables automatically once a booking is made.
-            </p>
+                <div className="space-y-1.5 text-xs text-white/80 pt-2 border-t border-white/10">
+                  <div className="flex items-center justify-between">
+                    <span>Response time</span>
+                    <span className="font-medium text-white">{provider.responseTime}</span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span>Distance</span>
+                    <span className="font-medium text-white tabular-nums">~{distanceKm} km away</span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span>Escrow protection</span>
+                    <span className="font-medium text-[#FFB3CA]">100% Protected</span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => openBookingModal(provider.id)}
+                  className="w-full min-h-[48px] rounded-2xl bg-[#F42E85] hover:bg-[#D91F55] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 shadow-[0_12px_30px_rgba(244,46,133,0.4)] transition-all active:scale-[0.98]"
+                >
+                  <Calendar className="w-4.5 h-4.5" />
+                  <span>Request booking &amp; live map</span>
+                  <ArrowRight className="w-4.5 h-4.5" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    void startOrOpenConversation(
+                      provider.id,
+                      `Hello ${provider.displayName.split(' ')[0]}, I saw your profile on Cherry and would love to connect.`
+                    )
+                  }
+                  className="w-full min-h-[44px] rounded-2xl border border-white/25 bg-white/10 hover:bg-white/18 text-white text-sm font-medium inline-flex items-center justify-center gap-2 backdrop-blur-xl transition-all active:scale-[0.98]"
+                >
+                  <MessageCircle className="w-4.5 h-4.5 text-[#FF8DB7]" />
+                  <span>Direct secure chat</span>
+                </button>
+              </div>
+
+              <p className="text-[11px] text-center text-white/60 leading-relaxed pt-1">
+                Funds are held securely by Cherry in escrow and released only after service completion.
+              </p>
+            </div>
           </div>
         </aside>
       </div>
-
-      {/* Lightbox modal */}
-      {lightboxOpen && activePhoto && (
-        <div
-          className="fixed inset-0 z-50 bg-[#25131F]/92 flex items-center justify-center p-4"
-          onClick={() => setLightboxOpen(false)}
-        >
-          <button
-            type="button"
-            onClick={() => setLightboxOpen(false)}
-            className="absolute top-4 right-4 w-11 h-11 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center"
-            aria-label="Close photo viewer"
-          >
-            <X className="w-5 h-5" />
-          </button>
-          <div className="max-w-3xl max-h-[85vh] flex flex-col items-center" onClick={(e) => e.stopPropagation()}>
-            <SafeImage
-              src={activePhoto.url}
-              alt={activePhoto.caption}
-              fallbackName={provider.displayName}
-              className="max-h-[78vh] w-auto rounded-2xl object-contain"
-              objectPosition="object-center"
-            />
-            {activePhoto.caption && (
-              <p className="text-sm text-white/85 mt-3">{activePhoto.caption}</p>
-            )}
-          </div>
-        </div>
-      )}
     </div>
   );
 }
