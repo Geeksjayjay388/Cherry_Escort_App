@@ -498,6 +498,18 @@ export function AppShell({ children }: AppShellProps) {
 
           {/* Right actions */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {isSystemAdmin && (
+              <button
+                type="button"
+                onClick={() => setAdminMode(true)}
+                className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl text-xl transition-colors hover:bg-[#FFF4D6] focus:outline-none focus:ring-2 focus:ring-amber-400/50"
+                aria-label="Open admin dashboard"
+                title="Admin dashboard"
+              >
+                👑
+              </button>
+            )}
+
             {/* KES / USD toggle */}
             <button
               type="button"

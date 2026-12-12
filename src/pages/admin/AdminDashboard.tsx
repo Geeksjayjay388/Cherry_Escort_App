@@ -91,11 +91,13 @@ export function AdminDashboard() {
   const [adminEmail, setAdminEmail] = useState('');
   const [adminsLoading, setAdminsLoading] = useState(false);
   const [adminSaving, setAdminSaving] = useState(false);
+  const [adminGrantTarget, setAdminGrantTarget] = useState<{ id: string; email: string; name: string } | null>(null);
+  const [adminGrantSaving, setAdminGrantSaving] = useState(false);
   const [resolutionDrafts, setResolutionDrafts] = useState<Record<string, string>>({});
   const [inspectedChats, setInspectedChats] = useState<Record<string, InspectedChatState>>({});
 
   useEffect(() => {
-    if (adminRoute !== 'admins') return;
+    if (adminRoute !== 'admins' && adminRoute !== 'users') return;
     let mounted = true;
     setAdminsLoading(true);
     void adminListAccounts().then((rows) => {
@@ -117,6 +119,20 @@ export function AdminDashboard() {
       }
     } finally {
       setAdminSaving(false);
+    }
+  };
+
+  const confirmMemberAdminGrant = async () => {
+    if (!adminGrantTarget) return;
+    setAdminGrantSaving(true);
+    try {
+      const added = await adminAddUserAsAdmin(adminGrantTarget.email);
+      if (added) {
+        setAdminAccounts(await adminListAccounts());
+        setAdminGrantTarget(null);
+      }
+    } finally {
+      setAdminGrantSaving(false);
     }
   };
 
@@ -868,6 +884,19 @@ export function AdminDashboard() {
                         </td>
                         <td className="py-3.5 px-5 text-right">
                           <div className="inline-flex items-center gap-1.5">
+                            {adminAccounts.some((account) => account.userId === c.id) ? (
+                              <span className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#FFF4D6] px-2.5 text-xs font-semibold text-amber-800">
+                                👑 Admin
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setAdminGrantTarget({ id: c.id, email: c.email, name: c.displayName })}
+                                className="inline-flex h-8 items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2.5 text-xs font-semibold text-amber-800 transition hover:bg-amber-100"
+                              >
+                                👑 Make admin
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() =>
@@ -1314,6 +1343,41 @@ export function AdminDashboard() {
             <p className="mt-3 text-[11px] leading-relaxed text-[#8A7280]">
               Only existing administrators can grant this access. Clients and companions continue using their regular accounts unless explicitly added here.
             </p>
+          </section>
+        </div>
+      )}
+
+      {adminGrantTarget && (
+        <div
+          className="fixed inset-0 z-[90] flex items-center justify-center bg-[#1D0B15]/50 p-4 backdrop-blur-sm"
+          onClick={() => !adminGrantSaving && setAdminGrantTarget(null)}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="grant-member-admin-title"
+            className="w-full max-w-md rounded-[26px] border border-white/80 bg-white p-6 shadow-[0_24px_80px_rgba(37,19,31,0.28)]"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-50 text-xl">👑</div>
+            <h2 id="grant-member-admin-title" className="font-display text-xl font-semibold text-[#25131F]">Make this member an admin?</h2>
+            <p className="mt-2 text-sm leading-relaxed text-[#6B5362]">
+              <span className="font-semibold text-[#25131F]">{adminGrantTarget.name}</span> ({adminGrantTarget.email}) will be able to access the admin dashboard and moderation tools the next time they sign in.
+            </p>
+            <div className="mt-6 flex justify-end gap-2.5">
+              <button
+                type="button"
+                disabled={adminGrantSaving}
+                onClick={() => setAdminGrantTarget(null)}
+                className="h-10 rounded-xl border border-[#EFE0E7] px-4 text-sm font-semibold text-[#6B5362] hover:bg-[#FAF6F8] disabled:opacity-50"
+              >Cancel</button>
+              <button
+                type="button"
+                disabled={adminGrantSaving}
+                onClick={() => void confirmMemberAdminGrant()}
+                className="h-10 rounded-xl bg-[#25131F] px-4 text-sm font-semibold text-white hover:bg-[#49283B] disabled:opacity-50"
+              >{adminGrantSaving ? 'Saving…' : 'Grant admin access'}</button>
+            </div>
           </section>
         </div>
       )}

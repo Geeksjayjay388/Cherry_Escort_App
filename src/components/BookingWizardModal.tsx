@@ -11,7 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { useCherry } from '../hooks/useCherry';
-import { Booking } from '../types';
+import { Booking, ProviderService } from '../types';
 import {
   formatCurrency,
   formatCurrencyDual,
@@ -61,8 +61,18 @@ export function BookingWizardModal() {
 
   if (!provider) return null;
 
+  const fallbackService: ProviderService | undefined = provider.startingPriceKes > 0
+    ? {
+        id: `companion-session-${provider.id}`,
+        title: 'Companion session',
+        category: 'Companionship',
+        description: 'A companion session at the listed hourly rate.',
+        hourlyRateKes: provider.startingPriceKes,
+        minHours: 1,
+      }
+    : undefined;
   const activeService =
-    provider.services.find((s) => s.id === selectedServiceId) ?? provider.services[0];
+    provider.services.find((s) => s.id === selectedServiceId) ?? provider.services[0] ?? fallbackService;
 
   const effectiveDuration = Math.max(durationHours, activeService?.minHours ?? 2);
   const hourlyRateKes = activeService?.hourlyRateKes ?? provider.startingPriceKes;
@@ -170,7 +180,7 @@ export function BookingWizardModal() {
                 </p>
               </div>
               <div className="space-y-3">
-                {provider.services.map((srv) => {
+                {provider.services.length > 0 ? provider.services.map((srv) => {
                   const selected = activeService?.id === srv.id;
                   return (
                     <button
@@ -202,7 +212,27 @@ export function BookingWizardModal() {
                       </p>
                     </button>
                   );
-                })}
+                }) : activeService ? (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedServiceId(activeService.id)}
+                    className="w-full rounded-xl border border-[#F42E85] bg-[#FFF8FB] p-4 text-left"
+                  >
+                    <div className="flex items-start justify-between gap-4">
+                      <div>
+                        <p className="text-sm font-semibold text-[#25131F]">{activeService.title}</p>
+                        <p className="mt-1 text-xs text-[#6B5362]">Hourly rate set by this companion</p>
+                      </div>
+                      <p className="whitespace-nowrap text-sm font-semibold tabular-nums text-[#25131F]">
+                        {formatCurrency(activeService.hourlyRateKes, currency)}/hr
+                      </p>
+                    </div>
+                  </button>
+                ) : (
+                  <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+                    This companion has not set an hourly rate yet, so booking is unavailable.
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -547,6 +577,7 @@ export function BookingWizardModal() {
             {step < 4 ? (
               <button
                 type="button"
+                disabled={step === 0 && !activeService}
                 onClick={() => setStep((s) => s + 1)}
                 className="h-11 px-6 rounded-xl bg-[#F42E85] hover:bg-[#D91F55] text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors"
               >

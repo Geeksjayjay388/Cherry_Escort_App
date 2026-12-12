@@ -1854,8 +1854,26 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
       const uid = firebaseUser?.uid;
       if (!uid || !userAccount) return null;
       const provider = providers.find((p) => p.id === input.providerId);
-      const service = provider?.services.find((s) => s.id === input.serviceId);
-      if (!provider || !service) return null;
+      const service = provider?.services.find((s) => s.id === input.serviceId) ??
+        provider?.services[0] ??
+        (provider && provider.startingPriceKes > 0
+          ? {
+              id: `companion-session-${provider.id}`,
+              title: 'Companion session',
+              category: 'Companionship',
+              description: 'A companion session at the listed hourly rate.',
+              hourlyRateKes: provider.startingPriceKes,
+              minHours: 1,
+            }
+          : undefined);
+      if (!provider || !service) {
+        pushToast({
+          title: 'Booking unavailable',
+          description: provider ? 'This companion needs to add an hourly rate before bookings can be submitted.' : 'This companion profile could not be found.',
+          variant: 'warning',
+        });
+        return null;
+      }
 
       const subtotalKes = service.hourlyRateKes * input.durationHours;
       const platformFeeKes = Math.round(subtotalKes * 0.12);
@@ -2458,7 +2476,7 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
       const primaryPhoto = getPrimaryPhoto(provider);
       const nowIso = new Date().toISOString();
 
-      const { error: convErr } = await sb.from('conversations').insert({
+      const conversationPayload = {
         id: convId,
         client_id: uid,
         client_name: (userAccount.displayName || 'Cherry Member').slice(0, 80),
@@ -2476,18 +2494,30 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
         is_blocked: false,
         created_at: nowIso,
         updated_at: nowIso,
-      });
+      };
+
+      let { error: convErr } = await sb.from('conversations').insert(conversationPayload);
+      if (
+        convErr &&
+        (/client_photo/i.test(convErr.message) || convErr.code === 'PGRST204' || convErr.code === '42703')
+      ) {
+        // Existing Supabase projects may not have applied the optional client_photo migration yet.
+        const { client_photo: _clientPhoto, ...legacyPayload } = conversationPayload;
+        const retry = await sb.from('conversations').insert(legacyPayload);
+        convErr = retry.error;
+      }
 
       if (convErr) {
+        console.error('Could not create conversation:', convErr);
         pushToast({
           title: 'Could not open chat',
-          description: 'Please try again in a moment.',
+          description: convErr.message || 'Check that your account and this companion are available, then try again.',
           variant: 'warning',
         });
         return null;
       }
 
-      await sb.from('messages').insert({
+      const { error: firstMessageError } = await sb.from('messages').insert({
         id: generateId('msg'),
         conversation_id: convId,
         sender_id: uid,
@@ -2497,6 +2527,15 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
         read: false,
         created_at: nowIso,
       });
+
+      if (firstMessageError) {
+        console.error('Could not create the opening chat message:', firstMessageError);
+        pushToast({
+          title: 'Chat started, but the greeting did not send',
+          description: firstMessageError.message || 'Open the chat and send your message again.',
+          variant: 'warning',
+        });
+      }
 
       await sb.from('notifications').insert({
         id: generateId('ntf'),

@@ -271,7 +271,28 @@ export function ProviderDetailPage() {
             </div>
 
             <div className="bg-white border border-[#EFE0E7] rounded-[24px] divide-y divide-[#EFE0E7] overflow-hidden shadow-[0_6px_24px_rgba(37,19,31,0.035)]">
-              {provider.services.map((srv) => (
+              {provider.services.length === 0 ? (
+                <div className="p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="space-y-1.5 min-w-0">
+                    <p className="text-base font-semibold text-[#25131F]">Companion session</p>
+                    <p className="text-xs text-[#6B5362]">Hourly rate · Booking details agreed in chat</p>
+                    <p className="text-sm leading-relaxed text-[#43303C]">Book using the companion’s starting rate, then confirm the plan together in chat.</p>
+                  </div>
+                  <div className="flex shrink-0 items-center justify-between gap-3 sm:flex-col sm:items-end">
+                    <p className="text-lg font-semibold tabular-nums text-[#25131F]">
+                      {formatCurrency(provider.startingPriceKes, currency)}<span className="text-xs font-normal text-[#6B5362]"> / hr</span>
+                    </p>
+                    <button
+                      type="button"
+                      disabled={provider.startingPriceKes <= 0}
+                      onClick={() => openBookingModal(provider.id)}
+                      className="min-h-[40px] rounded-xl bg-[#FCE7EF] px-4 text-xs font-semibold text-[#D91F55] transition-colors hover:bg-[#F42E85] hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      Book session
+                    </button>
+                  </div>
+                </div>
+              ) : provider.services.map((srv) => (
                 <div
                   key={srv.id}
                   className="p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
