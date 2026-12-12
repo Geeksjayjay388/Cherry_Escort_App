@@ -580,12 +580,53 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
   useEffect(() => {
     if (!authReady || !firebaseUser?.uid || needsOnboarding) return;
     const uid = firebaseUser.uid;
+    let activityCheckInFlight = false;
+    let lastActivityCheckAt = 0;
     const refreshUser = async () => {
       const { data } = await sb.from('users').select('*').eq('id', uid).maybeSingle();
       if (data) {
         const profile = mapUserRow(data);
         setUserAccount(profile);
         setCurrencyState(profile.preferredCurrency);
+      }
+    };
+    // Revalidate suspension on navigation and ordinary user activity. Supabase
+    // RLS remains the enforcement boundary if an action races this check.
+    const checkAccountStatusOnActivity = async () => {
+      const now = Date.now();
+      if (
+        activityCheckInFlight ||
+        document.visibilityState !== 'visible' ||
+        now - lastActivityCheckAt < 1_500
+      ) return;
+      activityCheckInFlight = true;
+      lastActivityCheckAt = now;
+      try {
+        const { data: userRow } = await sb.from('users').select('*').eq('id', uid).maybeSingle();
+        if (userRow) {
+          const profile = mapUserRow(userRow);
+          setUserAccount(profile);
+          setCurrencyState(profile.preferredCurrency);
+          if (profile.role === 'provider') {
+            const { data: providerRow } = await sb
+              .from('providers')
+              .select('*')
+              .eq('owner_uid', uid)
+              .maybeSingle();
+            if (providerRow) {
+              const provider = mapProviderRow(providerRow);
+              setProviders((current) =>
+                current.some((item) => item.id === provider.id)
+                  ? current.map((item) => item.id === provider.id ? provider : item)
+                  : [...current, provider]
+              );
+            }
+          }
+        }
+      } catch {
+        // Transient network failures must not break the user's current gesture.
+      } finally {
+        activityCheckInFlight = false;
       }
     };
 
@@ -601,12 +642,24 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
       .subscribe();
     const statusRefresh = window.setInterval(() => void refreshUser(), 30_000);
     const refreshWhenVisible = () => {
-      if (document.visibilityState === 'visible') void refreshUser();
+      if (document.visibilityState === 'visible') {
+        void refreshUser();
+        void checkAccountStatusOnActivity();
+      }
     };
+    const activityEvents: Array<keyof WindowEventMap> = [
+      'pointerdown', 'pointermove', 'touchstart', 'keydown', 'click', 'scroll', 'popstate',
+    ];
+    activityEvents.forEach((eventName) =>
+      window.addEventListener(eventName, checkAccountStatusOnActivity, { passive: true })
+    );
     document.addEventListener('visibilitychange', refreshWhenVisible);
 
     return () => {
       window.clearInterval(statusRefresh);
+      activityEvents.forEach((eventName) =>
+        window.removeEventListener(eventName, checkAccountStatusOnActivity)
+      );
       document.removeEventListener('visibilitychange', refreshWhenVisible);
       void sb.removeChannel(channel);
     };
@@ -3529,7 +3582,9 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
       message: trimmedMessage,
     });
     if (error) {
-      const friendlyError = error.code === '42P01' || error.code === 'PGRST205'
+      const friendlyError = error.code === '23505'
+        ? 'An appeal has already been submitted for this account. Please wait for the admin review.'
+        : error.code === '42P01' || error.code === 'PGRST205'
         ? 'The appeal database has not been set up. Ask the administrator to run the suspension appeals migration in Supabase.'
         : error.code === '42501'
         ? 'Supabase denied the appeal submission. Check the suspension appeal insert policy.'

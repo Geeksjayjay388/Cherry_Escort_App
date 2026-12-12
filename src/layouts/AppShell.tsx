@@ -478,6 +478,10 @@ export function AppShell({ children }: AppShellProps) {
               <LogOut className="w-4.5 h-4.5" />
             </button>
           </div>
+          <div className="flex items-center gap-4 px-2 pt-1 text-[10px] font-medium text-white/50">
+            <a href="/terms" className="hover:text-white/85 transition-colors">Terms &amp; Conditions</a>
+            <a href="/guidelines" className="hover:text-white/85 transition-colors">Community Guidelines</a>
+          </div>
         </div>
       </aside>
 

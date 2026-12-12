@@ -5,6 +5,7 @@ import { AppShell } from './layouts/AppShell';
 import { ToastContainer } from './components/ToastContainer';
 import { CherryLogo } from './components/CherryLogo';
 import { SuspendedAccountPage } from './pages/shared/SuspendedAccountPage';
+import { LegalInfoPage } from './pages/shared/LegalInfoPage';
 import { AgeGateModal, AgeGateStatus } from './components/AgeGateModal';
 
 const AuthExperience = lazy(() => import('./pages/auth/AuthExperience').then((m) => ({ default: m.AuthExperience })));
@@ -89,6 +90,13 @@ function CherryRouter() {
     }
     setShowRecoveryNotice(false);
   };
+
+  if (window.location.pathname === '/terms') {
+    return <LegalInfoPage initialTab="terms" />;
+  }
+  if (window.location.pathname === '/guidelines') {
+    return <LegalInfoPage initialTab="guidelines" />;
+  }
 
   const handleConfirmAdult = () => {
     try {

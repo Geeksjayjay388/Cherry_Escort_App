@@ -10,7 +10,10 @@ export function SuspendedAccountPage() {
   const [contactInfo, setContactInfo] = useState('');
   const [sending, setSending] = useState(false);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
-  const canSubmit = message.trim().length >= 20 && !sending;
+  const existingAppeal = suspensionAppeals[0];
+  const hasAppealed = suspensionAppeals.length > 0;
+  const isAppealPending = existingAppeal?.status === 'submitted' || existingAppeal?.status === 'reviewing';
+  const canSubmit = message.trim().length >= 20 && !sending && !hasAppealed;
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -94,9 +97,18 @@ export function SuspendedAccountPage() {
               </div>
               <span className="rounded-full bg-[#F7E9ED] px-2.5 py-1 text-[10px] font-semibold text-[#8F294E]">Private to admins</span>
             </div>
-            <form onSubmit={handleSubmit} className="mt-4 space-y-3">
+            {hasAppealed && (
+              <div role="status" className="mt-4 rounded-[16px] border border-[#EAD8C5] bg-[#FFF8EC] px-4 py-3.5">
+                <p className="text-sm font-semibold text-[#704A21]">{isAppealPending ? 'Your appeal has been submitted' : 'Your appeal review is complete'}</p>
+                <p className="mt-1 text-xs leading-relaxed text-[#806544]">{isAppealPending ? 'Please wait for the admin team to finish reviewing it. You can’t submit another appeal while you wait.' : 'An appeal has already been submitted for this account. Check your appeal history below for the admin response.'}</p>
+              </div>
+            )}
+            {!hasAppealed && <form onSubmit={handleSubmit} className="mt-4 space-y-3">
               <label className="block">
-                <span className="mb-1.5 block text-xs font-medium text-[#49343E]">Message to the admin team</span>
+                <span className="mb-1.5 flex items-center justify-between gap-2 text-xs font-medium text-[#49343E]">
+                  <span>Message to the admin team</span>
+                  <span className="text-[10px] font-normal text-[#8D8187]">20–3,000 characters · {message.trim().length}/20 minimum</span>
+                </span>
                 <textarea
                   value={message}
                   onChange={(event) => setMessage(event.target.value)}
@@ -132,7 +144,7 @@ export function SuspendedAccountPage() {
                 <Send className="h-4 w-4" /> {sending ? 'Sending appeal…' : 'Send appeal'} <ArrowUpRight className="h-4 w-4" />
               </button>
               <p className="text-center text-[10px] text-[#97858D]">Your appeal and contact details are visible only to administrators.</p>
-            </form>
+            </form>}
           </section>
         </div>
 
@@ -153,7 +165,13 @@ export function SuspendedAccountPage() {
             </div>
           </section>
         )}
-        <p className="pb-2 text-center text-[10px] text-[#A3949A]">Cherry · Good company. Better moments.</p>
+        <div className="flex flex-col items-center justify-between gap-2 pb-2 text-[10px] text-[#A3949A] sm:flex-row">
+          <span>Cherry · Good company. Better moments.</span>
+          <span className="flex items-center gap-3">
+            <a href="/terms" className="underline underline-offset-2 hover:text-[#8F294E]">Terms</a>
+            <a href="/guidelines" className="underline underline-offset-2 hover:text-[#8F294E]">Guidelines</a>
+          </span>
+        </div>
       </div>
     </main>
   );

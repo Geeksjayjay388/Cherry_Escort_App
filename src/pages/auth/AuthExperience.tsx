@@ -27,6 +27,9 @@ export function AuthExperience() {
   } = useCherry();
 
   const [ageConfirmedGate, setAgeConfirmedGate] = useState(true);
+  const [legalAccepted, setLegalAccepted] = useState(() => {
+    try { return sessionStorage.getItem('cherry_legal_acceptance_v1') === 'accepted'; } catch { return false; }
+  });
   const [signingIn, setSigningIn] = useState(false);
 
   // Onboarding state (shown after Google Sign-In when user doc does not yet exist)
@@ -54,6 +57,15 @@ export function AuthExperience() {
       });
       return;
     }
+    if (!legalAccepted) {
+      pushToast({
+        title: 'Terms and guidelines required',
+        description: 'Please accept the Terms & Conditions and Community Guidelines before continuing.',
+        variant: 'warning',
+      });
+      return;
+    }
+    try { sessionStorage.setItem('cherry_legal_acceptance_v1', 'accepted'); } catch { /* OAuth can continue without storage. */ }
     setSigningIn(true);
     try {
       await signInWithGoogle();
@@ -65,6 +77,10 @@ export function AuthExperience() {
   const handleOnboardingSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError('');
+    if (!legalAccepted) {
+      setFormError('Please accept the Terms & Conditions and Community Guidelines first.');
+      return;
+    }
     const ageNum = Number(setupAge);
     if (!setupName.trim()) {
       setFormError('Please enter a display name.');
@@ -346,6 +362,26 @@ export function AuthExperience() {
               </span>
             </label>
 
+            <label className="inline-flex items-start gap-3 cursor-pointer select-none max-w-xl">
+              <input
+                type="checkbox"
+                checked={legalAccepted}
+                onChange={(e) => {
+                  setLegalAccepted(e.target.checked);
+                  if (!e.target.checked) {
+                    try { sessionStorage.removeItem('cherry_legal_acceptance_v1'); } catch { /* Ignore storage restrictions. */ }
+                  }
+                }}
+                className="mt-1 h-4.5 w-4.5 rounded border-white/40 accent-[#F42E85]"
+              />
+              <span className="text-xs sm:text-sm text-white/80 leading-relaxed">
+                I agree to Cherry’s{' '}
+                <a href="/terms" target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="font-semibold text-white underline underline-offset-2">Terms &amp; Conditions</a>
+                {' '}and{' '}
+                <a href="/guidelines" target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="font-semibold text-white underline underline-offset-2">Community Guidelines</a>.
+              </span>
+            </label>
+
             {/* Sign-in / Sign-up CTA */}
             <div className="pt-1 flex flex-col sm:flex-row items-stretch sm:items-center gap-3.5 max-w-xl">
               <button
@@ -404,7 +440,11 @@ export function AuthExperience() {
 
       <footer className="relative z-10 w-full max-w-7xl mx-auto px-5 sm:px-6 lg:px-10 py-4 border-t border-white/12 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-xs text-white/65">
         <span>cherry · Strictly 18+ adults · Kenya-wide curated companionship</span>
-        <span>Sign in with Google · Choose Client or Companion profile</span>
+        <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <a href="/terms" className="underline underline-offset-2 hover:text-white">Terms &amp; Conditions</a>
+          <a href="/guidelines" className="underline underline-offset-2 hover:text-white">Community Guidelines</a>
+          <span>Sign in with Google</span>
+        </span>
       </footer>
     </div>
   );
