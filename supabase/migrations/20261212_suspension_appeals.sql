@@ -12,6 +12,9 @@ create table if not exists public.suspension_appeals (
   updated_at timestamptz not null default now()
 );
 
+alter table public.suspension_appeals
+  add column if not exists contact_info text not null default '';
+
 alter table public.suspension_appeals enable row level security;
 
 drop policy if exists "suspension_appeals_read_own_or_admin" on public.suspension_appeals;
@@ -28,6 +31,7 @@ create policy "suspension_appeals_admin_update" on public.suspension_appeals
   for update to authenticated using (public.is_admin()) with check (public.is_admin());
 
 grant select, insert, update on public.suspension_appeals to authenticated;
+grant usage on schema public to authenticated;
 
 do $$
 begin

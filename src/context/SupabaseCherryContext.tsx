@@ -3506,7 +3506,8 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
   const submitSuspensionAppeal = useCallback(async (message: string, contactInfo = '') => {
     const uid = firebaseUser?.uid;
     const trimmedMessage = message.trim().slice(0, 3000);
-    if (!uid || !userAccount || trimmedMessage.length < 20) return false;
+    if (!uid || !userAccount) return { ok: false, error: 'Your account details are still loading. Refresh and try again.' };
+    if (trimmedMessage.length < 20) return { ok: false, error: 'Please write at least 20 characters.' };
     const { error } = await sb.from('suspension_appeals').insert({
       user_id: uid,
       display_name: userAccount.displayName,
@@ -3516,15 +3517,20 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
       message: trimmedMessage,
     });
     if (error) {
+      const friendlyError = error.code === '42P01' || error.code === 'PGRST205'
+        ? 'The appeal database has not been set up. Ask the administrator to run the suspension appeals migration in Supabase.'
+        : error.code === '42501'
+        ? 'Supabase denied the appeal submission. Check the suspension appeal insert policy.'
+        : error.message;
       pushToast({
         title: 'Appeal could not be sent',
-        description: error.message,
+        description: friendlyError,
         variant: 'error',
       });
-      return false;
+      return { ok: false, error: friendlyError };
     }
     await refreshSuspensionAppeals();
-    return true;
+    return { ok: true };
   }, [sb, firebaseUser?.uid, firebaseUser?.email, userAccount, pushToast, refreshSuspensionAppeals]);
 
   const adminUpdateSuspensionAppeal = useCallback(async (

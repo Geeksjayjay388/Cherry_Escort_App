@@ -18,13 +18,15 @@ export function SuspendedAccountPage() {
     setSending(true);
     setNotice(null);
     try {
-      const ok = await submitSuspensionAppeal(message, contactInfo);
-      if (ok) {
+      const result = await submitSuspensionAppeal(message, contactInfo);
+      if (result.ok) {
         setMessage('');
         setNotice({ ok: true, text: 'Your appeal was sent to the admin team. You can check for a response here.' });
       } else {
-        setNotice({ ok: false, text: 'We could not send your appeal. Please try again in a moment.' });
+        setNotice({ ok: false, text: result.error || 'We could not send your appeal. Please try again in a moment.' });
       }
+    } catch {
+      setNotice({ ok: false, text: 'A connection problem stopped the appeal from sending. Please try again.' });
     } finally {
       setSending(false);
     }

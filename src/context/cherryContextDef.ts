@@ -202,7 +202,10 @@ export interface CherryContextValue {
   adminAddUserAsAdmin: (email: string) => Promise<boolean>;
   adminUpdateReport: (reportId: string, status: SafetyReport['status'], resolutionNote?: string) => Promise<void>;
   adminDeleteReport: (reportId: string) => Promise<void>;
-  submitSuspensionAppeal: (message: string, contactInfo?: string) => Promise<boolean>;
+  submitSuspensionAppeal: (
+    message: string,
+    contactInfo?: string
+  ) => Promise<{ ok: boolean; error?: string }>;
   adminUpdateSuspensionAppeal: (
     appealId: string,
     status: SuspensionAppealStatus,
