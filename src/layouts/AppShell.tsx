@@ -8,6 +8,7 @@ import {
   Inbox,
   LayoutDashboard,
   LogOut,
+  MapPin,
   MessageCircle,
   Shield,
   ShieldAlert,
@@ -25,6 +26,54 @@ import { AdminRoute, ClientRoute, ProviderRoute } from '../types';
 
 interface AppShellProps {
   children: React.ReactNode;
+}
+
+function SidebarSectionLabel({ children }: { children: React.ReactNode }) {
+  return (
+    <p className="px-3 pt-3 pb-1 text-[10px] font-semibold tracking-[0.12em] text-white/45">
+      {children}
+    </p>
+  );
+}
+
+function SidebarNavItem({
+  icon: Icon,
+  label,
+  active,
+  badge,
+  onClick,
+}: {
+  icon: React.ElementType;
+  label: string;
+  active: boolean;
+  badge?: number;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      data-cherry-nav-item=""
+      onClick={onClick}
+      className={`group w-full flex items-center justify-between gap-2.5 px-3 h-11 rounded-[13px] text-sm leading-5 whitespace-nowrap ${
+        active
+          ? 'bg-[#C13F69] text-white font-semibold shadow-[0_4px_14px_rgba(193,63,105,0.3)]'
+          : 'text-white/80 font-medium hover:bg-white/10 hover:text-white'
+      }`}
+    >
+      <span className="flex items-center gap-3 min-w-0">
+        <Icon
+          data-cherry-nav-icon=""
+          className={`w-[19px] h-[19px] shrink-0 ${active ? 'text-white' : 'text-white/70 group-hover:text-white'}`}
+        />
+        <span className="truncate">{label}</span>
+      </span>
+      {badge !== undefined && badge > 0 && (
+        <span className="min-w-5 h-5 px-1.5 rounded-full bg-red-600 text-white text-[11px] font-semibold flex items-center justify-center tabular-nums">
+          {badge}
+        </span>
+      )}
+    </button>
+  );
 }
 
 export function AppShell({ children }: AppShellProps) {
@@ -127,7 +176,61 @@ export function AppShell({ children }: AppShellProps) {
     (role === 'provider' && providerRoute === 'messages');
 
   const baseInnerHeightRef = useRef<number>(typeof window !== 'undefined' ? window.innerHeight : 0);
+  const pageTouchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const swipeResetTimerRef = useRef<number | null>(null);
   const [layoutShrankByKeyboard, setLayoutShrankByKeyboard] = useState(false);
+  const [swipeEnterDirection, setSwipeEnterDirection] = useState<'left' | 'right' | null>(null);
+
+  const handlePageTouchStart = (event: React.TouchEvent<HTMLElement>) => {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    if (
+      target.closest(
+        'button, a, input, textarea, select, [role="button"], [role="dialog"], [data-cherry-no-swipe], [data-cherry-chat], .overflow-x-auto, canvas, .gm-style'
+      )
+    ) {
+      pageTouchStartRef.current = null;
+      return;
+    }
+    const touch = event.touches[0];
+    pageTouchStartRef.current = { x: touch.clientX, y: touch.clientY };
+  };
+
+  const handlePageTouchEnd = (event: React.TouchEvent<HTMLElement>) => {
+    const start = pageTouchStartRef.current;
+    pageTouchStartRef.current = null;
+    if (!start || isMessagesRoute || window.matchMedia('(min-width: 1024px)').matches) return;
+    const touch = event.changedTouches[0];
+    const deltaX = touch.clientX - start.x;
+    const deltaY = touch.clientY - start.y;
+    if (Math.abs(deltaX) < 64 || Math.abs(deltaX) < Math.abs(deltaY) * 1.25) return;
+
+    const routes: string[] = role === 'client'
+      ? ['home', 'explore', 'bookings', 'messages', 'profile']
+      : role === 'provider'
+      ? ['dashboard', 'requests', 'bookings', 'earnings', 'profile']
+      : ['overview', 'providers', 'users', 'bookings', 'revenue', 'reports', 'admins'];
+    const currentRoute = role === 'client' && clientRoute === 'provider-detail' ? 'explore'
+      : role === 'client' ? clientRoute
+      : role === 'provider' ? providerRoute
+      : adminRoute;
+    const currentIndex = routes.indexOf(currentRoute);
+    if (currentIndex < 0) return;
+    const nextIndex = currentIndex + (deltaX < 0 ? 1 : -1);
+    if (nextIndex < 0 || nextIndex >= routes.length) return;
+
+    setSwipeEnterDirection(deltaX < 0 ? 'left' : 'right');
+    if (swipeResetTimerRef.current !== null) window.clearTimeout(swipeResetTimerRef.current);
+    swipeResetTimerRef.current = window.setTimeout(() => setSwipeEnterDirection(null), 360);
+    const nextRoute = routes[nextIndex];
+    if (role === 'client') navigateClient(nextRoute as ClientRoute);
+    else if (role === 'provider') navigateProvider(nextRoute as ProviderRoute);
+    else navigateAdmin(nextRoute as AdminRoute);
+  };
+
+  useEffect(() => () => {
+    if (swipeResetTimerRef.current !== null) window.clearTimeout(swipeResetTimerRef.current);
+  }, []);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -172,6 +275,9 @@ export function AppShell({ children }: AppShellProps) {
         ? 'Online · Nairobi'
         : 'Offline'
       : 'Executive console';
+  const avatarSrc = role === 'provider'
+    ? activeProvider ? getPrimaryPhoto(activeProvider) : userAccount?.avatarUrl
+    : userAccount?.avatarUrl;
 
   return (
     <div data-cherry-app="" className="min-h-screen bg-[#FFF8FB] text-[#25131F] flex">
@@ -180,7 +286,7 @@ export function AppShell({ children }: AppShellProps) {
         data-cherry-sidebar="dark"
         className="hidden lg:flex lg:flex-col lg:w-[272px] lg:fixed lg:inset-y-0 lg:left-0 z-30 border-r shadow-[8px_0_30px_rgba(20,8,16,0.35)] text-white border-white/10"
       >
-        <div className="px-6 h-[78px] flex items-center justify-between border-b border-white/10">
+        <div className="px-4 h-[78px] flex items-center justify-between border-b border-white/10">
           <button
             type="button"
             onClick={() => {
@@ -198,202 +304,96 @@ export function AppShell({ children }: AppShellProps) {
         </div>
 
         {/* Primary sidebar navigation */}
-        <nav className="flex-1 px-4 py-6 space-y-1.5 overflow-y-auto" aria-label="Sidebar navigation">
+        <nav className="flex-1 px-3 py-4 overflow-y-auto" aria-label="Sidebar navigation">
           {role === 'client' && (
             <>
-              {clientNav.map((item) => {
-                const Icon = item.icon;
-                const active =
-                  clientRoute === item.id ||
-                  (item.id === 'explore' && clientRoute === 'provider-detail');
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    data-cherry-nav-item=""
-                    onClick={() => navigateClient(item.id)}
-                    className={`group w-full flex items-center justify-between gap-3 px-4 h-12 rounded-[14px] text-[15px] leading-5 whitespace-nowrap ${
-                      active
-                        ? 'bg-[#C13F69] text-white font-semibold shadow-[0_4px_14px_rgba(193,63,105,0.3)]'
-                        : 'text-white/80 font-medium hover:bg-white/10 hover:text-white'
-                    }`}
-                  >
-                    <span className="flex items-center gap-3.5 min-w-0">
-                      <Icon
-                        data-cherry-nav-icon=""
-                        className={`w-5 h-5 shrink-0 ${
-                          active ? 'text-white' : 'text-white/70 group-hover:text-white'
-                        }`}
-                      />
-                      <span className="truncate">{item.label}</span>
-                    </span>
-                    {item.badge !== undefined && item.badge > 0 && (
-                      <span className="min-w-[22px] h-5.5 px-1.5 rounded-full bg-red-600 text-white text-xs font-semibold flex items-center justify-center tabular-nums shadow-2xs">
-                        {item.badge}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-              <button
-                type="button"
-                data-cherry-nav-item=""
-                onClick={() => navigateClient('notifications')}
-                className={`group w-full flex items-center justify-between gap-3 px-4 h-12 rounded-[14px] text-[15px] leading-5 whitespace-nowrap ${
-                  clientRoute === 'notifications'
-                    ? 'bg-[#C13F69] text-white font-semibold shadow-[0_4px_14px_rgba(193,63,105,0.3)]'
-                    : 'text-white/80 font-medium hover:bg-white/10 hover:text-white'
-                }`}
-              >
-                <span className="flex items-center gap-3.5 min-w-0">
-                  <Bell
-                    data-cherry-nav-icon=""
-                    className={`w-5 h-5 shrink-0 ${
-                      clientRoute === 'notifications'
-                        ? 'text-white'
-                        : 'text-white/70 group-hover:text-white'
-                    }`}
-                  />
-                  <span className="truncate">Notifications</span>
-                </span>
-                {unreadClientNotifications > 0 && (
-                  <span className="min-w-[22px] h-5.5 px-1.5 rounded-full bg-red-600 text-white text-xs font-semibold flex items-center justify-center tabular-nums shadow-2xs">
-                    {unreadClientNotifications}
-                  </span>
-                )}
-              </button>
+              <SidebarSectionLabel>DISCOVER</SidebarSectionLabel>
+              {clientNav.slice(0, 2).map((item) => (
+                <SidebarNavItem key={item.id} icon={item.icon} label={item.label}
+                  active={clientRoute === item.id || (item.id === 'explore' && clientRoute === 'provider-detail')}
+                  badge={item.badge} onClick={() => navigateClient(item.id)} />
+              ))}
+              <div className="mt-3 border-t border-white/10">
+                <SidebarSectionLabel>YOUR ACTIVITY</SidebarSectionLabel>
+                {clientNav.slice(2, 4).map((item) => (
+                  <SidebarNavItem key={item.id} icon={item.icon} label={item.label}
+                    active={clientRoute === item.id} badge={item.badge}
+                    onClick={() => navigateClient(item.id)} />
+                ))}
+                <SidebarNavItem icon={Bell} label="Notifications" active={clientRoute === 'notifications'}
+                  badge={unreadClientNotifications} onClick={() => navigateClient('notifications')} />
+              </div>
+              <div className="mt-3 border-t border-white/10">
+                <SidebarSectionLabel>ACCOUNT</SidebarSectionLabel>
+                {clientNav.slice(4).map((item) => (
+                  <SidebarNavItem key={item.id} icon={item.icon} label={item.label}
+                    active={clientRoute === item.id} onClick={() => navigateClient(item.id)} />
+                ))}
+              </div>
             </>
           )}
 
           {role === 'provider' && (
             <>
-              {providerNav.map((item) => {
-                const Icon = item.icon;
-                const active = providerRoute === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    data-cherry-nav-item=""
-                    onClick={() => navigateProvider(item.id)}
-                    className={`group w-full flex items-center justify-between gap-3 px-4 h-12 rounded-[14px] text-[15px] leading-5 whitespace-nowrap ${
-                      active
-                        ? 'bg-[#C13F69] text-white font-semibold shadow-[0_4px_14px_rgba(193,63,105,0.3)]'
-                        : 'text-white/80 font-medium hover:bg-white/10 hover:text-white'
-                    }`}
-                  >
-                    <span className="flex items-center gap-3.5 min-w-0">
-                      <Icon
-                        data-cherry-nav-icon=""
-                        className={`w-5 h-5 shrink-0 ${
-                          active ? 'text-white' : 'text-white/70 group-hover:text-white'
-                        }`}
-                      />
-                      <span className="truncate">{item.label}</span>
-                    </span>
-                    {item.badge !== undefined && item.badge > 0 && (
-                      <span className="min-w-[22px] h-5.5 px-1.5 rounded-full bg-red-600 text-white text-xs font-semibold flex items-center justify-center tabular-nums shadow-2xs">
-                        {item.badge}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-              <div className="pt-3 mt-3 border-t border-white/10 space-y-1.5">
-                <button
-                  type="button"
-                  data-cherry-nav-item=""
-                  onClick={() => navigateProvider('messages')}
-                  className={`group w-full flex items-center justify-between gap-3 px-4 h-12 rounded-[14px] text-[15px] leading-5 whitespace-nowrap ${
-                    providerRoute === 'messages'
-                      ? 'bg-[#C13F69] text-white font-semibold shadow-[0_4px_14px_rgba(193,63,105,0.3)]'
-                      : 'text-white/80 font-medium hover:bg-white/10 hover:text-white'
-                  }`}
-                >
-                  <span className="flex items-center gap-3.5 min-w-0">
-                    <MessageCircle
-                      data-cherry-nav-icon=""
-                      className={`w-5 h-5 shrink-0 ${
-                        providerRoute === 'messages'
-                          ? 'text-white'
-                          : 'text-white/70 group-hover:text-white'
-                      }`}
-                    />
-                    <span className="truncate">Messages</span>
-                  </span>
-                  {unreadProviderMessages > 0 && (
-                    <span className="min-w-[22px] h-5.5 px-1.5 rounded-full bg-red-600 text-white text-xs font-semibold flex items-center justify-center tabular-nums shadow-2xs">
-                      {unreadProviderMessages}
-                    </span>
-                  )}
-                </button>
-                <button
-                  type="button"
-                  data-cherry-nav-item=""
-                  onClick={() => navigateProvider('notifications')}
-                  className={`group w-full flex items-center justify-between gap-3 px-4 h-12 rounded-[14px] text-[15px] leading-5 whitespace-nowrap ${
-                    providerRoute === 'notifications'
-                      ? 'bg-[#C13F69] text-white font-semibold shadow-[0_4px_14px_rgba(193,63,105,0.3)]'
-                      : 'text-white/80 font-medium hover:bg-white/10 hover:text-white'
-                  }`}
-                >
-                  <span className="flex items-center gap-3.5 min-w-0">
-                    <Bell
-                      data-cherry-nav-icon=""
-                      className={`w-5 h-5 shrink-0 ${
-                        providerRoute === 'notifications'
-                          ? 'text-white'
-                          : 'text-white/70 group-hover:text-white'
-                      }`}
-                    />
-                    <span className="truncate">Notifications</span>
-                  </span>
-                  {unreadProviderNotifications > 0 && (
-                    <span className="min-w-[22px] h-5.5 px-1.5 rounded-full bg-red-600 text-white text-xs font-semibold flex items-center justify-center tabular-nums shadow-2xs">
-                      {unreadProviderNotifications}
-                    </span>
-                  )}
-                </button>
+              <SidebarSectionLabel>OVERVIEW</SidebarSectionLabel>
+              {providerNav.slice(0, 1).map((item) => (
+                <SidebarNavItem key={item.id} icon={item.icon} label={item.label}
+                  active={providerRoute === item.id} onClick={() => navigateProvider(item.id)} />
+              ))}
+              <div className="mt-3 border-t border-white/10">
+                <SidebarSectionLabel>BOOKING TOOLS</SidebarSectionLabel>
+                {providerNav.slice(1, 4).map((item) => (
+                  <SidebarNavItem key={item.id} icon={item.icon} label={item.label}
+                    active={providerRoute === item.id} badge={item.badge}
+                    onClick={() => navigateProvider(item.id)} />
+                ))}
+              </div>
+              <div className="mt-3 border-t border-white/10">
+                <SidebarSectionLabel>COMMUNICATION</SidebarSectionLabel>
+                <SidebarNavItem icon={MessageCircle} label="Messages" active={providerRoute === 'messages'}
+                  badge={unreadProviderMessages} onClick={() => navigateProvider('messages')} />
+                <SidebarNavItem icon={Bell} label="Notifications" active={providerRoute === 'notifications'}
+                  badge={unreadProviderNotifications} onClick={() => navigateProvider('notifications')} />
+              </div>
+              <div className="mt-3 border-t border-white/10">
+                <SidebarSectionLabel>ACCOUNT</SidebarSectionLabel>
+                {providerNav.slice(4).map((item) => (
+                  <SidebarNavItem key={item.id} icon={item.icon} label={item.label}
+                    active={providerRoute === item.id} onClick={() => navigateProvider(item.id)} />
+                ))}
               </div>
             </>
           )}
 
-          {role === 'admin' &&
-            adminNav.map((item) => {
-              const Icon = item.icon;
-              const active = adminRoute === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  data-cherry-nav-item=""
-                  onClick={() => navigateAdmin(item.id)}
-                  className={`group w-full flex items-center justify-between gap-3 px-4 h-12 rounded-[14px] text-[15px] leading-5 whitespace-nowrap ${
-                    active
-                      ? 'bg-[#C13F69] text-white font-semibold shadow-[0_4px_14px_rgba(193,63,105,0.3)]'
-                      : 'text-white/80 font-medium hover:bg-white/10 hover:text-white'
-                  }`}
-                >
-                  <span className="flex items-center gap-3.5 min-w-0">
-                    <Icon data-cherry-nav-icon="" className="w-5 h-5 shrink-0" />
-                    <span className="truncate">{item.label}</span>
-                  </span>
-                  {item.badge !== undefined && item.badge > 0 && (
-                    <span
-                      className={`min-w-[22px] h-5.5 px-1.5 rounded-full text-xs font-semibold flex items-center justify-center tabular-nums ${
-                        active ? 'bg-white text-red-600' : 'bg-red-600 text-white'
-                      }`}
-                    >
-                      {item.badge}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
+          {role === 'admin' && (
+            <>
+              <SidebarSectionLabel>OVERVIEW</SidebarSectionLabel>
+              {adminNav.slice(0, 1).map((item) => (
+                <SidebarNavItem key={item.id} icon={item.icon} label={item.label}
+                  active={adminRoute === item.id} onClick={() => navigateAdmin(item.id)} />
+              ))}
+              <div className="mt-3 border-t border-white/10">
+                <SidebarSectionLabel>MEMBERS & BOOKINGS</SidebarSectionLabel>
+                {adminNav.slice(1, 4).map((item) => (
+                  <SidebarNavItem key={item.id} icon={item.icon} label={item.label}
+                    active={adminRoute === item.id} badge={item.badge}
+                    onClick={() => navigateAdmin(item.id)} />
+                ))}
+              </div>
+              <div className="mt-3 border-t border-white/10">
+                <SidebarSectionLabel>TRUST & ACCESS</SidebarSectionLabel>
+                {adminNav.slice(4).map((item) => (
+                  <SidebarNavItem key={item.id} icon={item.icon} label={item.label}
+                    active={adminRoute === item.id} badge={item.badge}
+                    onClick={() => navigateAdmin(item.id)} />
+                ))}
+              </div>
+            </>
+          )}
         </nav>
 
         {/* Bottom currency, safety & account section */}
-        <div className="p-4 border-t border-white/10 space-y-2.5">
+        <div className="p-3 border-t border-white/10 space-y-2.5">
           <button
             type="button"
             onClick={toggleCurrency}
@@ -476,10 +476,9 @@ export function AppShell({ children }: AppShellProps) {
 
       {/* Main Content Area */}
         <div className="flex-1 flex flex-col min-w-0 lg:pl-[272px]">
-        {/* Compact Top Bar (<=52px mobile, 64px desktop) */}
-        <header data-cherry-header="" className="sticky top-0 z-30 h-[52px] lg:h-16 bg-white/92 backdrop-blur-md border-b border-[#EFE0E7] px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
-          {/* Left: Logo on mobile, contextual heading on desktop */}
-          <div className="flex items-center gap-3 min-w-0">
+        {/* iOS-style contextual top bar */}
+        <header data-cherry-header="" className="sticky top-0 z-30 h-16 lg:h-[72px] bg-white/88 backdrop-blur-xl border-b border-[#EEE6E9] px-3.5 sm:px-6 lg:px-8 flex items-center justify-between gap-2.5 sm:gap-4 shadow-[0_2px_14px_rgba(53,25,35,0.035)]">
+          <div className="flex min-w-0 items-center gap-2.5 sm:gap-3.5">
             <button
               type="button"
               onClick={() => {
@@ -488,12 +487,17 @@ export function AppShell({ children }: AppShellProps) {
                 else navigateAdmin('overview');
               }}
               className="lg:hidden shrink-0"
+              aria-label="Go to home"
             >
               <CherryLogo size="sm" variant="dark" />
             </button>
-            <span className="hidden lg:inline text-sm font-semibold text-[#25131F] truncate">
-              {pageTitle}
-            </span>
+            <div className="min-w-0">
+              <p className="truncate text-[13px] font-semibold leading-tight tracking-[-0.02em] text-[#351923] sm:text-sm">{pageTitle}</p>
+              <p className="mt-0.5 flex min-w-0 items-center gap-1 truncate text-[10px] font-medium leading-tight text-[#8D8187] sm:text-[11px]">
+                {role === 'client' ? <MapPin className="h-3 w-3 shrink-0 text-[#C13F69]" /> : role === 'provider' ? <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${activeProvider?.isOnline ? 'bg-emerald-500' : 'bg-[#A69BA0]'}`} /> : <ShieldCheck className="h-3 w-3 shrink-0 text-[#C13F69]" />}
+                <span className="truncate">{subtitle}</span>
+              </p>
+            </div>
           </div>
 
           {/* Right actions */}
@@ -502,7 +506,7 @@ export function AppShell({ children }: AppShellProps) {
               <button
                 type="button"
                 onClick={() => setAdminMode(true)}
-                className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl text-xl transition-colors hover:bg-[#FFF4D6] focus:outline-none focus:ring-2 focus:ring-amber-400/50"
+                className="flex min-h-[38px] min-w-[38px] items-center justify-center rounded-[13px] text-[19px] transition-colors hover:bg-[#FFF4D6] focus:outline-none focus:ring-2 focus:ring-amber-400/50"
                 aria-label="Open admin dashboard"
                 title="Admin dashboard"
               >
@@ -514,7 +518,7 @@ export function AppShell({ children }: AppShellProps) {
             <button
               type="button"
               onClick={toggleCurrency}
-              className="hidden lg:inline-flex h-9 px-3 rounded-xl border border-[#EFE0E7] bg-[#FFF8FB] hover:border-[#F42E85] text-xs font-semibold text-[#25131F] items-center gap-1 transition-colors whitespace-nowrap shrink-0"
+              className="hidden lg:inline-flex h-9 px-3 rounded-[13px] border border-[#EEE6E9] bg-white/75 hover:border-[#C13F69] text-xs font-semibold text-[#351923] items-center gap-1 transition-colors whitespace-nowrap shrink-0 shadow-[0_2px_8px_rgba(53,25,35,0.035)]"
               aria-label="Toggle currency between KES and USD"
             >
               <span className={currency === 'KES' ? 'text-[#F42E85]' : 'text-[#6B5362]'}>KES</span>
@@ -526,7 +530,7 @@ export function AppShell({ children }: AppShellProps) {
               <button
                 type="button"
                 onClick={() => navigateProvider('messages')}
-                className="lg:hidden relative min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-[#25131F] hover:bg-[#FCE7EF]/60 transition-colors"
+                className="lg:hidden relative min-w-[38px] min-h-[38px] flex items-center justify-center rounded-[13px] text-[#514958] hover:bg-[#F7E9ED] transition-colors"
                 aria-label="Messages"
               >
                 <MessageCircle className="w-5 h-5" />
@@ -542,7 +546,7 @@ export function AppShell({ children }: AppShellProps) {
               <button
                 type="button"
                 onClick={() => setEmergencyModalOpen(true)}
-                className="lg:hidden min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-[#D91F55] hover:bg-[#FCE7EF]/60 transition-colors"
+                className="lg:hidden min-w-[38px] min-h-[38px] flex items-center justify-center rounded-[13px] text-[#C13F69] hover:bg-[#F7E9ED] transition-colors"
                 aria-label="Safety assistance"
               >
                 <Shield className="w-5 h-5" />
@@ -557,7 +561,7 @@ export function AppShell({ children }: AppShellProps) {
                     ? navigateClient('notifications')
                     : navigateProvider('notifications')
                 }
-                className="relative min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-[#25131F] hover:bg-[#FCE7EF]/60 transition-colors"
+                className="relative min-w-[38px] min-h-[38px] flex items-center justify-center rounded-[13px] text-[#514958] hover:bg-[#F7E9ED] transition-colors"
                 aria-label="Notifications"
               >
                 <Bell className="w-5 h-5" />
@@ -569,10 +573,25 @@ export function AppShell({ children }: AppShellProps) {
               </button>
             )}
 
+            <div className="hidden lg:flex min-w-0 items-center gap-2.5 border-l border-[#EEE6E9] pl-3.5">
+              <SafeImage
+                src={avatarSrc}
+                alt={displayName}
+                fallbackName={displayName}
+                className="h-9 w-9 shrink-0 rounded-full ring-1 ring-[#EEE6E9]"
+              />
+              <div className="min-w-0 max-w-[150px]">
+                <p className="truncate text-xs font-semibold text-[#351923]">{displayName}</p>
+                <p className="truncate text-[10px] text-[#8D8187]">
+                  {role === 'provider' ? activeProvider?.isOnline ? 'Available now' : 'Currently offline' : role === 'client' ? 'Cherry member' : 'Administrator'}
+                </p>
+              </div>
+            </div>
+
             <button
               type="button"
               onClick={() => void logout()}
-              className="lg:hidden min-w-[40px] min-h-[40px] flex items-center justify-center rounded-full text-[#6B5362] hover:bg-[#FCE7EF]/60 hover:text-[#D91F55] transition-colors"
+              className="lg:hidden min-w-[36px] min-h-[36px] flex items-center justify-center rounded-[13px] text-[#8D8187] hover:bg-[#F7E9ED] hover:text-[#9F3154] transition-colors"
               aria-label="Sign out"
               title="Sign out"
             >
@@ -583,10 +602,13 @@ export function AppShell({ children }: AppShellProps) {
 
         {/* Scrollable main content with generous bottom padding on mobile for fixed nav */}
         <main
+          onTouchStart={handlePageTouchStart}
+          onTouchEnd={handlePageTouchEnd}
+          onTouchCancel={() => { pageTouchStartRef.current = null; }}
           className={
             isMessagesRoute
               ? 'flex-1 w-full min-h-0 max-w-none mx-0 px-0 py-0 pb-0'
-              : `flex-1 w-full max-w-[1480px] mx-auto px-3.5 sm:px-6 lg:px-6 py-4 sm:py-5 lg:py-7 pb-24 lg:pb-12 ${
+              : `flex-1 w-full max-w-[1480px] mx-auto px-3.5 sm:px-6 lg:px-6 py-4 sm:py-5 lg:py-7 pb-28 lg:pb-12 ${
                   (role === 'client' && clientRoute === 'home') ||
                   (role === 'provider' && providerRoute === 'dashboard')
                     ? 'client-home-main'
@@ -603,7 +625,7 @@ export function AppShell({ children }: AppShellProps) {
           ) : (
             <div
               key={`${role}:${clientRoute}:${providerRoute}:${adminRoute}`}
-              className="cherry-view-enter"
+              className={swipeEnterDirection ? `cherry-swipe-enter-${swipeEnterDirection}` : 'cherry-view-enter'}
             >
               {children}
             </div>
@@ -615,12 +637,12 @@ export function AppShell({ children }: AppShellProps) {
       <nav
         data-cherry-tab-bar=""
         aria-hidden={layoutShrankByKeyboard}
-        className={`lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#EFE0E7] pb-safe transition-transform duration-150 ${
+        className={`lg:hidden fixed bottom-[calc(env(safe-area-inset-bottom,0px)+10px)] left-3 right-3 z-40 flex justify-center transition-transform duration-200 ${
           layoutShrankByKeyboard ? 'translate-y-full pointer-events-none' : 'translate-y-0'
         }`}
         aria-label="Mobile navigation"
       >
-        <div className="grid grid-cols-5 h-16 items-center max-w-xl mx-auto">
+        <div className={`flex h-[60px] w-full max-w-[720px] items-center gap-1 rounded-[24px] border border-white/90 bg-white/90 px-2 shadow-[0_10px_30px_rgba(53,25,35,0.15),0_2px_8px_rgba(53,25,35,0.05)] backdrop-blur-2xl ${role === 'admin' ? 'overflow-x-auto no-scrollbar' : ''}`}>
           {role === 'client' &&
             clientNav.map((item) => {
               const Icon = item.icon;
@@ -632,19 +654,19 @@ export function AppShell({ children }: AppShellProps) {
                   key={item.id}
                   type="button"
                   onClick={() => navigateClient(item.id)}
-                  className={`relative flex flex-col items-center justify-center h-full min-h-[44px] transition-colors ${
-                    active ? 'text-[#F42E85]' : 'text-[#7D6976] hover:text-[#25131F]'
+                  className={`relative flex min-w-0 flex-1 flex-col items-center justify-center h-[54px] rounded-[18px] transition-all duration-200 ${
+                    active ? 'bg-[#FCE7EF] text-[#C13F69]' : 'text-[#727080] hover:bg-[#F8F5F7] hover:text-[#351923]'
                   }`}
                 >
                   <span className="relative">
-                    <Icon className="w-5 h-5" strokeWidth={active ? 2.3 : 1.85} />
+                    <Icon className="w-5 h-5" strokeWidth={active ? 2.35 : 1.85} />
                     {item.badge !== undefined && item.badge > 0 && (
                       <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-red-600 text-white text-[9px] font-bold flex items-center justify-center tabular-nums">
                         {item.badge}
                       </span>
                     )}
                   </span>
-                  <span className={`text-[10px] mt-1 tracking-tight ${active ? 'font-semibold' : 'font-medium'}`}>
+                  <span className={`mt-0.5 max-w-full truncate px-0.5 text-[9px] leading-3 tracking-tight ${active ? 'font-semibold' : 'font-medium'}`}>
                     {item.label}
                   </span>
                 </button>
@@ -660,19 +682,19 @@ export function AppShell({ children }: AppShellProps) {
                   key={item.id}
                   type="button"
                   onClick={() => navigateProvider(item.id)}
-                  className={`relative flex flex-col items-center justify-center h-full min-h-[44px] transition-colors ${
-                    active ? 'text-[#F42E85]' : 'text-[#7D6976] hover:text-[#25131F]'
+                  className={`relative flex min-w-0 flex-1 flex-col items-center justify-center h-[54px] rounded-[18px] transition-all duration-200 ${
+                    active ? 'bg-[#FCE7EF] text-[#C13F69]' : 'text-[#727080] hover:bg-[#F8F5F7] hover:text-[#351923]'
                   }`}
                 >
                   <span className="relative">
-                    <Icon className="w-5 h-5" strokeWidth={active ? 2.3 : 1.85} />
+                    <Icon className="w-5 h-5" strokeWidth={active ? 2.35 : 1.85} />
                     {item.badge !== undefined && item.badge > 0 && (
                       <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-red-600 text-white text-[9px] font-bold flex items-center justify-center tabular-nums">
                         {item.badge}
                       </span>
                     )}
                   </span>
-                  <span className={`text-[10px] mt-1 tracking-tight ${active ? 'font-semibold' : 'font-medium'}`}>
+                  <span className={`mt-0.5 max-w-full truncate px-0.5 text-[9px] leading-3 tracking-tight ${active ? 'font-semibold' : 'font-medium'}`}>
                     {item.label}
                   </span>
                 </button>
@@ -688,19 +710,19 @@ export function AppShell({ children }: AppShellProps) {
                   key={item.id}
                   type="button"
                   onClick={() => navigateAdmin(item.id)}
-                  className={`relative flex flex-col items-center justify-center h-full min-h-[44px] transition-colors ${
-                    active ? 'text-[#F42E85]' : 'text-[#7D6976] hover:text-[#25131F]'
+                  className={`relative flex min-w-[50px] flex-1 flex-col items-center justify-center h-[54px] rounded-[18px] transition-all duration-200 ${
+                    active ? 'bg-[#FCE7EF] text-[#C13F69]' : 'text-[#727080] hover:bg-[#F8F5F7] hover:text-[#351923]'
                   }`}
                 >
                   <span className="relative">
-                    <Icon className="w-5 h-5" strokeWidth={active ? 2.3 : 1.85} />
+                    <Icon className="w-5 h-5" strokeWidth={active ? 2.35 : 1.85} />
                     {item.badge !== undefined && item.badge > 0 && (
                       <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-red-600 text-white text-[9px] font-bold flex items-center justify-center tabular-nums">
                         {item.badge}
                       </span>
                     )}
                   </span>
-                  <span className={`text-[10px] mt-1 tracking-tight ${active ? 'font-semibold' : 'font-medium'}`}>
+                  <span className={`mt-0.5 max-w-full truncate px-0.5 text-[9px] leading-3 tracking-tight ${active ? 'font-semibold' : 'font-medium'}`}>
                     {item.label}
                   </span>
                 </button>

@@ -586,17 +586,40 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
     };
   }, [sb, authReady, firebaseUser?.uid, needsOnboarding]);
 
+  // Keep a lightweight last-seen timestamp for chat presence. Only write while
+  // the app is visible so background tabs do not make an account look active.
+  useEffect(() => {
+    const uid = firebaseUser?.uid;
+    if (!authReady || !uid || needsOnboarding || userAccount?.accountStatus === 'suspended') return;
+
+    const updateLastSeen = () => {
+      if (document.visibilityState !== 'visible') return;
+      void sb.from('users').update({ last_seen_at: new Date().toISOString() }).eq('id', uid);
+    };
+    updateLastSeen();
+    const interval = window.setInterval(updateLastSeen, 60_000);
+    document.addEventListener('visibilitychange', updateLastSeen);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', updateLastSeen);
+    };
+  }, [sb, authReady, firebaseUser?.uid, needsOnboarding, userAccount?.accountStatus]);
+
   // Live subscription: Providers
   const refreshProviders = useCallback(async () => {
     const req =
       isSystemAdmin && adminViewActive
         ? sb.from('providers').select('*').limit(100)
-        : sb.from('providers').select('*').eq('account_status', 'active').limit(100);
+        : sb
+            .from('providers')
+            .select('*')
+            .or(`account_status.eq.active,owner_uid.eq.${firebaseUser?.uid ?? ''}`)
+            .limit(100);
     const { data, error } = await req;
     if (!error && data) {
       setProviders(data.map(mapProviderRow));
     }
-  }, [sb, isSystemAdmin, adminViewActive]);
+  }, [sb, isSystemAdmin, adminViewActive, firebaseUser?.uid]);
 
   useEffect(() => {
     if (!authReady || !firebaseUser?.uid || needsOnboarding) return;
@@ -3329,7 +3352,13 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
           setProviders((prev) =>
             prev.map((p) => (p.id === id ? { ...p, accountStatus: status } : p))
           );
+          setUserAccount((prev) =>
+            prev?.uid === id ? { ...prev, accountStatus: status } : prev
+          );
         } else {
+          setUserAccount((prev) =>
+            prev?.uid === id ? { ...prev, accountStatus: status } : prev
+          );
           setAllUsers((prev) =>
             prev.map((u) => (u.id === id ? { ...u, accountStatus: status } : u))
           );

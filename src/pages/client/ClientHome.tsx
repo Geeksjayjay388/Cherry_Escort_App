@@ -81,7 +81,7 @@ export function ClientHome() {
   const greeting = useTimeGreeting();
 
   return (
-    <div data-cherry-client-home="" className="space-y-12 sm:space-y-16 lg:space-y-20">
+    <div data-cherry-client-home="" className="space-y-12 sm:space-y-16 lg:space-y-6">
       {/* Hero Banner & Search Bar */}
       <section data-cherry-home-hero="" className="relative min-h-[370px] sm:min-h-[420px] flex items-end sm:items-center overflow-hidden bg-[#25131F] text-white border border-[#EFE0E7] shadow-[0_22px_60px_rgba(53,25,35,0.2)]">
         <div className="absolute inset-0">
@@ -176,7 +176,7 @@ export function ClientHome() {
 
       {/* Quick access to active bookings (if any) */}
       {activeBookings.length > 0 && (
-        <section className="cherry-ios-card bg-white border border-[#EDE3E7] rounded-[24px] p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-5 shadow-[0_10px_30px_-12px_rgba(53,25,35,0.08)]">
+        <section data-cherry-home-booking-alert="" className="cherry-ios-card bg-white border border-[#EDE3E7] rounded-[24px] p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-5 shadow-[0_10px_30px_-12px_rgba(53,25,35,0.08)]">
           <div className="flex items-center gap-3.5 min-w-0">
             <div className="w-12 h-12 rounded-[15px] bg-[#F7E9ED] text-[#9F3154] flex items-center justify-center shrink-0">
               <CalendarCheck className="w-5 h-5" />
@@ -205,13 +205,13 @@ export function ClientHome() {
         </section>
       )}
 
-      <section className="space-y-5 sm:space-y-6">
+      <section data-cherry-home-nearby="" className="space-y-5 sm:space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
           <div>
             <p className="text-[11px] uppercase tracking-[0.2em] font-semibold text-[#9F3154]">
               Handpicked · Live across Kenya
             </p>
-            <h2 className="font-display text-[26px] sm:text-4xl font-semibold text-[#351923] mt-1 tracking-[-0.035em]">
+            <h2 className="font-display text-[26px] sm:text-4xl lg:text-3xl font-semibold text-[#351923] mt-1 tracking-[-0.035em]">
               Companions near you
             </h2>
             <p className="text-sm text-[#7D6976] mt-1">
@@ -229,7 +229,7 @@ export function ClientHome() {
         </div>
 
         {nearbyProviders.length > 0 ? (
-          <div className="grid grid-cols-2 sm:grid-cols-2 xl:grid-cols-3 gap-3 sm:gap-5">
+          <div className="grid grid-cols-2 sm:grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-5 xl:gap-4">
             {nearbyProviders.map((provider) => (
               <ProviderCard
                 key={provider.id}

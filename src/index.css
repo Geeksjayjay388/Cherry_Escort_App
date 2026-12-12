@@ -47,6 +47,10 @@
 
   body {
     min-width: 320px;
+    color-scheme: light;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    overscroll-behavior-y: none;
   }
 }
 
@@ -143,7 +147,7 @@
 
 [data-cherry-header] {
   padding-top: env(safe-area-inset-top, 0px);
-  height: calc(52px + env(safe-area-inset-top, 0px));
+  height: calc(64px + env(safe-area-inset-top, 0px));
   background-color: rgb(255 249 250 / 94%);
   border-color: #EEE6E9;
   -webkit-backdrop-filter: saturate(180%) blur(18px);
@@ -189,14 +193,37 @@
 }
 
 [data-cherry-tab-bar] {
-  background-color: rgb(255 249 250 / 94%);
+  pointer-events: none;
+  background-color: transparent;
+  border-color: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+[data-cherry-tab-bar] > div {
+  pointer-events: auto;
+}
+
+[data-cherry-app] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+[data-cherry-app] textarea,
+[data-cherry-app] select {
+  border-radius: 13px;
+  transition: border-color 180ms ease, box-shadow 180ms ease, background-color 180ms ease;
+}
+
+[data-cherry-app] input[type="checkbox"],
+[data-cherry-app] input[type="radio"] {
+  accent-color: #C13F69;
+}
+
+[data-cherry-app] .bg-white.border {
   border-color: #EEE6E9;
-  -webkit-backdrop-filter: saturate(180%) blur(18px);
-  backdrop-filter: saturate(180%) blur(18px);
+  box-shadow: 0 4px 18px rgba(53, 25, 35, 0.045);
 }
 
 [data-cherry-tab-bar] button {
-  transition: color 160ms ease, background-color 160ms ease;
+  -webkit-tap-highlight-color: transparent;
+  transition: color 180ms ease, background-color 180ms ease, transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 [data-cherry-home-hero] {
@@ -247,8 +274,19 @@
 
 @media (min-width: 1024px) {
   .client-home-main {
-    padding-top: 2rem;
+    padding-top: 1.5rem;
     overflow-x: visible;
+    background-color: #fbf5f7;
+    background-image:
+      radial-gradient(circle at 1px 1px, rgb(143 41 78 / 7%) 1px, transparent 1.4px),
+      radial-gradient(ellipse at 12% 12%, rgb(255 255 255 / 94%), transparent 42%),
+      linear-gradient(145deg, #fbf5f7 0%, #f7eef2 55%, #fff9fa 100%);
+    background-size: 22px 22px, auto, auto;
+    background-attachment: fixed;
+  }
+
+  .client-home-main [data-cherry-client-home] {
+    gap: 1.5rem;
   }
 
   .client-home-main [data-cherry-home-hero] {
@@ -260,6 +298,38 @@
     border-radius: 28px;
   }
 
+  .client-home-main [data-cherry-home-booking-alert] {
+    padding: 1rem 1.25rem;
+    border-radius: 20px;
+  }
+
+  .client-home-main [data-cherry-home-nearby] {
+    padding: 1.25rem;
+    border: 1px solid rgb(237 227 231 / 82%);
+    border-radius: 24px;
+    background: rgb(255 255 255 / 66%);
+    box-shadow: 0 12px 34px -22px rgb(53 25 35 / 22%);
+    backdrop-filter: blur(14px);
+  }
+
+  .client-home-main [data-cherry-home-nearby] > div:last-child > article {
+    border-radius: 20px;
+    box-shadow: 0 8px 22px -14px rgb(53 25 35 / 24%);
+  }
+
+  .client-home-main [data-cherry-home-nearby] > div:last-child > article > div:first-child {
+    aspect-ratio: 4 / 3.7;
+  }
+
+  .client-home-main [data-cherry-home-nearby] > div:last-child > article > div:last-child {
+    padding: 0.75rem;
+    gap: 0.5rem;
+  }
+
+  .client-home-main [data-cherry-home-nearby] > div:last-child > article > div:last-child > div:last-child button {
+    height: 2.125rem;
+  }
+
   .client-home-main [data-cherry-client-home],
   .client-home-main [data-cherry-provider-home] {
     gap: 4.5rem;
@@ -268,7 +338,7 @@
 
 [data-cherry-chat] {
   height: calc(
-    100dvh - 116px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)
+    100dvh - 134px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)
   );
   min-height: 0;
   overscroll-behavior: contain;
@@ -374,12 +444,12 @@
 
 @media (min-width: 1024px) {
   [data-cherry-header] {
-    height: 64px;
+    height: 72px;
     padding-top: 0;
   }
 
   [data-cherry-chat] {
-    height: calc(100dvh - 64px);
+    height: calc(100dvh - 72px);
   }
 
   [data-cherry-chat-composer] {
@@ -395,7 +465,7 @@
   }
 
   [data-cherry-chat] {
-    height: calc(100dvh - 116px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+    height: calc(100dvh - 134px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
     overscroll-behavior: contain;
   }
 
@@ -415,6 +485,28 @@
   }
 }
 
+@keyframes cherry-swipe-enter-left {
+  from {
+    opacity: 0.72;
+    transform: translateX(22px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes cherry-swipe-enter-right {
+  from {
+    opacity: 0.72;
+    transform: translateX(-22px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
 @keyframes cherry-sheet-enter {
   from {
     opacity: 0;
@@ -430,6 +522,14 @@
   animation: cherry-view-enter 280ms cubic-bezier(0.32, 0.72, 0, 1) both;
 }
 
+.cherry-swipe-enter-left {
+  animation: cherry-swipe-enter-left 280ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.cherry-swipe-enter-right {
+  animation: cherry-swipe-enter-right 280ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
 .cherry-sheet-enter {
   animation: cherry-sheet-enter 300ms cubic-bezier(0.32, 0.72, 0, 1) both;
 }
@@ -443,6 +543,17 @@ a[href] {
 
 button:not(:disabled):active {
   transform: scale(0.97);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
 
 /* Custom subtle scrollbars */

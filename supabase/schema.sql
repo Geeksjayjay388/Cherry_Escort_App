@@ -56,6 +56,7 @@ create table if not exists public.users (
     "autoLockMinutes": 30
   }'::jsonb,
   trusted_contact jsonb not null default '{"name":"","phone":""}'::jsonb,
+  last_seen_at timestamptz,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
@@ -172,6 +173,28 @@ create table if not exists public.conversations (
 );
 
 alter table public.conversations add column if not exists client_photo text;
+
+create or replace function public.get_chat_last_seen(target_user_id uuid)
+returns timestamptz
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select u.last_seen_at
+  from public.users u
+  where u.id = target_user_id
+    and coalesce((u.privacy ->> 'hideLastSeen')::boolean, false) = false
+    and exists (
+      select 1
+      from public.conversations c
+      where ((c.client_id = auth.uid() and c.provider_owner_uid = target_user_id)
+         or (c.provider_owner_uid = auth.uid() and c.client_id = target_user_id))
+        and c.is_blocked = false
+    );
+$$;
+
+grant execute on function public.get_chat_last_seen(uuid) to authenticated;
 
 create table if not exists public.messages (
   id text primary key,

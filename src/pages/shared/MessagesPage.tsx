@@ -101,6 +101,7 @@ export function MessagesPage() {
   const uid = firebaseUser?.uid ?? '';
   const isProvider = activeRole === 'provider';
   const [draft, setDraft] = useState('');
+  const [otherPartyLastSeenAt, setOtherPartyLastSeenAt] = useState<string | null>(null);
   const [sendingText, setSendingText] = useState(false);
   const lastSentTypingRef = useRef<{ convId: string; typing: boolean } | null>(null);
   const [chatSearch, setChatSearch] = useState('');
@@ -262,6 +263,35 @@ export function MessagesPage() {
     scopedConversations.find((c) => c.id === activeConversationId) ??
     scopedConversations[0] ??
     null;
+  const otherPartyUid = currentConv
+    ? isProvider ? currentConv.clientId : currentConv.providerOwnerUid
+    : null;
+
+  useEffect(() => {
+    const supabaseClient = supabase;
+    if (!currentConv || !otherPartyUid || !supabaseClient) {
+      setOtherPartyLastSeenAt(null);
+      return;
+    }
+
+    let active = true;
+    const refreshLastSeen = async () => {
+      const { data, error } = await supabaseClient.rpc('get_chat_last_seen', {
+        target_user_id: otherPartyUid,
+      });
+      if (active) setOtherPartyLastSeenAt(!error && typeof data === 'string' ? data : null);
+    };
+    void refreshLastSeen();
+    const interval = window.setInterval(() => void refreshLastSeen(), 60_000);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, [currentConv?.id, otherPartyUid]);
+
+  const isOtherPartyRecentlyActive = otherPartyLastSeenAt
+    ? Date.now() - new Date(otherPartyLastSeenAt).getTime() < 2 * 60_000
+    : false;
   const otherPartyName = currentConv
     ? isProvider
       ? currentConv.clientName
@@ -1001,9 +1031,15 @@ export function MessagesPage() {
                         <span className="truncate inline-flex items-center gap-1.5">
                           {currentConv.isBlocked
                             ? 'Blocked'
-                            : isProvider
-                            ? 'Cherry member'
-                            : <><span className={`w-1.5 h-1.5 rounded-full ${chatProvider?.isOnline ? 'bg-emerald-500' : 'bg-[#A69BA0]'}`} />{chatProvider?.isOnline ? 'Online now' : 'Offline'} · {currentConv.providerNeighborhood}</>}
+                            : <>
+                                <span className={`w-1.5 h-1.5 rounded-full ${isOtherPartyRecentlyActive ? 'bg-emerald-500' : 'bg-[#A69BA0]'}`} />
+                                {isOtherPartyRecentlyActive
+                                  ? 'Online now'
+                                  : otherPartyLastSeenAt
+                                  ? `Last seen ${formatRelativeTime(otherPartyLastSeenAt)}`
+                                  : 'Last seen unavailable'}
+                                {!isProvider && ` · ${currentConv.providerNeighborhood}`}
+                              </>}
                         </span>
                       </p>
                     </button>

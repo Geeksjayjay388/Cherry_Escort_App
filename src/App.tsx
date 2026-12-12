@@ -45,6 +45,8 @@ function CherryRouter() {
     firebaseUser,
     needsOnboarding,
     activeRole,
+    userAccount,
+    activeProvider,
     clientRoute,
     providerRoute,
     logout,
@@ -133,6 +135,20 @@ function CherryRouter() {
         <FloatingCherryInstall />
         <ToastContainer />
       </>
+    );
+  }
+
+  const accountIsSuspended =
+    userAccount?.accountStatus === 'suspended' ||
+    (userAccount?.role === 'provider' && activeProvider?.accountStatus === 'suspended');
+
+  if (accountIsSuspended) {
+    return (
+      <main className="min-h-screen flex items-center justify-center bg-[#FFF8FA] px-6 text-center">
+        <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-[#38222D]">
+          ACCOUNT SUSPENDED
+        </h1>
+      </main>
     );
   }
 
