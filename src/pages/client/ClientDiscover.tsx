@@ -49,7 +49,7 @@ export function ClientDiscover() {
   const listedProviders = useMemo(
     () =>
       providers.filter(
-        (provider) => provider.accountStatus === 'active' && provider.services.length > 0
+        (provider) => provider.accountStatus === 'active'
       ),
     [providers]
   );

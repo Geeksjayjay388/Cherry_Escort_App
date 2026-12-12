@@ -45,7 +45,7 @@ export function ClientHome() {
     const selected = selectedLocation.toLowerCase();
     return providers
       .filter((provider) => {
-        if (provider.accountStatus !== 'active' || provider.services.length === 0 || blockedIds.includes(provider.id)) {
+        if (provider.accountStatus !== 'active' || blockedIds.includes(provider.id)) {
           return false;
         }
         if (selectedLocation === 'All Kenya') return true;

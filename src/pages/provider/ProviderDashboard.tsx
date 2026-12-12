@@ -399,132 +399,132 @@ export function ProviderDashboard() {
         </div>
 
         <div className="grid grid-cols-2 gap-3 sm:gap-5">
-          <article className="relative min-h-[165px] overflow-hidden rounded-[22px] border border-[#F1DCE7] bg-gradient-to-br from-white via-[#FFFAFC] to-[#FFF0F6] p-3 shadow-[0_10px_30px_rgba(99,35,66,0.08)] sm:min-h-[262px] sm:rounded-[28px] sm:p-6">
-            <div className="flex items-center justify-between gap-1 sm:gap-3">
-              <div className="flex min-w-0 items-center gap-2 sm:gap-4">
-                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[15px] bg-[#FCE2ED] text-[#C13F69] shadow-inner shadow-white/70 sm:h-16 sm:w-16 sm:rounded-[22px]">
-                  <Calendar className="h-5 w-5 sm:h-7 sm:w-7" />
+          <article className="relative min-h-[165px] overflow-hidden rounded-[22px] border border-[#F1DCE7] bg-gradient-to-br from-white via-[#FFFAFC] to-[#FFF0F6] p-3 shadow-[0_10px_30px_rgba(99,35,66,0.08)] sm:min-h-[262px] sm:rounded-[28px] sm:p-6 lg:min-h-[220px] lg:rounded-[24px] lg:p-5">
+            <div className="flex items-center justify-between gap-1 sm:gap-3 lg:gap-2">
+              <div className="flex min-w-0 items-center gap-2 sm:gap-4 lg:gap-3">
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[15px] bg-[#FCE2ED] text-[#C13F69] shadow-inner shadow-white/70 sm:h-16 sm:w-16 sm:rounded-[22px] lg:h-14 lg:w-14 lg:rounded-[18px]">
+                  <Calendar className="h-5 w-5 sm:h-7 sm:w-7 lg:h-6 lg:w-6" />
                 </span>
                 <div className="min-w-0">
-                  <h3 className="font-display text-xs font-semibold leading-tight text-[#25131F] sm:text-xl">Active today</h3>
-                  <p className="mt-1 text-[10px] leading-tight text-[#756576] sm:text-sm">In-progress bookings</p>
+                  <h3 className="font-display text-xs font-semibold leading-tight text-[#25131F] sm:text-xl lg:text-lg">Active today</h3>
+                  <p className="mt-1 text-[10px] leading-tight text-[#756576] sm:text-sm lg:text-xs">In-progress bookings</p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => navigateProvider('bookings')}
                 aria-label={`View ${inProgressBookings.length} active bookings`}
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#FCE2ED] text-[#C13F69] transition hover:bg-[#F8D1E1] sm:h-11 sm:w-11"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#FCE2ED] text-[#C13F69] transition hover:bg-[#F8D1E1] sm:h-11 sm:w-11 lg:h-9 lg:w-9"
               >
-                <ChevronRight className="h-5 w-5 sm:h-6 sm:w-6" />
+                <ChevronRight className="h-5 w-5 sm:h-6 sm:w-6 lg:h-5 lg:w-5" />
               </button>
             </div>
-            <p className="mt-4 font-sans text-[clamp(1.1rem,5vw,1.5rem)] font-extrabold tracking-[-0.06em] text-[#17141A] tabular-nums sm:mt-5 sm:text-5xl">
+            <p className="mt-4 font-sans text-[clamp(1.1rem,5vw,1.5rem)] font-extrabold tracking-[-0.06em] text-[#17141A] tabular-nums sm:mt-5 sm:text-5xl lg:mt-4 lg:text-4xl">
               {formatCurrency(earnings.todayKes, currency)}
             </p>
-            <svg aria-hidden="true" viewBox="0 0 360 70" preserveAspectRatio="none" className="absolute inset-x-3 bottom-3 h-12 w-[calc(100%-1.5rem)] text-[#F28BB6] sm:inset-x-6 sm:bottom-4 sm:h-[68px] sm:w-[calc(100%-3rem)]">
+            <svg aria-hidden="true" viewBox="0 0 360 70" preserveAspectRatio="none" className="absolute inset-x-3 bottom-3 h-12 w-[calc(100%-1.5rem)] text-[#F28BB6] sm:inset-x-6 sm:bottom-4 sm:h-[68px] sm:w-[calc(100%-3rem)] lg:inset-x-5 lg:bottom-3 lg:h-14 lg:w-[calc(100%-2.5rem)]">
               <path d="M2 58 C34 38, 45 62, 76 48 S121 22, 146 37 S188 53, 216 31 S255 44, 281 26 S322 16, 350 5" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" opacity=".72" />
               <circle cx="350" cy="5" r="6" fill="#D92F78" stroke="white" strokeWidth="3" />
             </svg>
           </article>
 
-          <article className="relative min-h-[165px] overflow-hidden rounded-[22px] border border-[#D9EEE6] bg-gradient-to-br from-white via-[#FBFFFD] to-[#ECF9F3] p-3 shadow-[0_10px_30px_rgba(28,96,71,0.07)] sm:min-h-[262px] sm:rounded-[28px] sm:p-6">
-            <div className="flex items-center justify-between gap-1 sm:gap-3">
-              <div className="flex min-w-0 items-center gap-2 sm:gap-4">
-                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[15px] bg-[#D8F5E8] text-[#17664C] shadow-inner shadow-white/80 sm:h-16 sm:w-16 sm:rounded-[22px]">
-                  <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#17664C] text-white shadow-sm sm:h-10 sm:w-10">
-                    <Check className="h-4 w-4 sm:h-6 sm:w-6" />
+          <article className="relative min-h-[165px] overflow-hidden rounded-[22px] border border-[#D9EEE6] bg-gradient-to-br from-white via-[#FBFFFD] to-[#ECF9F3] p-3 shadow-[0_10px_30px_rgba(28,96,71,0.07)] sm:min-h-[262px] sm:rounded-[28px] sm:p-6 lg:min-h-[220px] lg:rounded-[24px] lg:p-5">
+            <div className="flex items-center justify-between gap-1 sm:gap-3 lg:gap-2">
+              <div className="flex min-w-0 items-center gap-2 sm:gap-4 lg:gap-3">
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[15px] bg-[#D8F5E8] text-[#17664C] shadow-inner shadow-white/80 sm:h-16 sm:w-16 sm:rounded-[22px] lg:h-14 lg:w-14 lg:rounded-[18px]">
+                  <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#17664C] text-white shadow-sm sm:h-10 sm:w-10 lg:h-9 lg:w-9">
+                    <Check className="h-4 w-4 sm:h-6 sm:w-6 lg:h-5 lg:w-5" />
                   </span>
                 </span>
                 <div className="min-w-0">
-                  <h3 className="font-display text-xs font-semibold leading-tight text-[#25131F] sm:text-xl">Completed net</h3>
-                  <p className="mt-1 text-[10px] leading-tight text-[#756576] sm:text-sm">Settled payouts</p>
+                  <h3 className="font-display text-xs font-semibold leading-tight text-[#25131F] sm:text-xl lg:text-lg">Completed net</h3>
+                  <p className="mt-1 text-[10px] leading-tight text-[#756576] sm:text-sm lg:text-xs">Settled payouts</p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => navigateProvider('earnings')}
                 aria-label="View earnings"
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#D8F5E8] text-[#17664C] transition hover:bg-[#C3EEDB] sm:h-11 sm:w-11"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#D8F5E8] text-[#17664C] transition hover:bg-[#C3EEDB] sm:h-11 sm:w-11 lg:h-9 lg:w-9"
               >
-                <ChevronRight className="h-5 w-5 sm:h-6 sm:w-6" />
+                <ChevronRight className="h-5 w-5 sm:h-6 sm:w-6 lg:h-5 lg:w-5" />
               </button>
             </div>
-            <p className="mt-4 font-sans text-[clamp(1.1rem,5vw,1.5rem)] font-extrabold tracking-[-0.06em] text-[#17141A] tabular-nums sm:mt-5 sm:text-5xl">
+            <p className="mt-4 font-sans text-[clamp(1.1rem,5vw,1.5rem)] font-extrabold tracking-[-0.06em] text-[#17141A] tabular-nums sm:mt-5 sm:text-5xl lg:mt-4 lg:text-4xl">
               {formatCurrency(earnings.weeklyKes, currency)}
             </p>
-            <div aria-hidden="true" className="absolute bottom-4 right-3 flex h-14 items-end gap-1.5 sm:bottom-5 sm:right-6 sm:h-[76px] sm:gap-2">
+            <div aria-hidden="true" className="absolute bottom-4 right-3 flex h-14 items-end gap-1.5 sm:bottom-5 sm:right-6 sm:h-[76px] sm:gap-2 lg:bottom-4 lg:right-5 lg:h-16 lg:gap-1.5">
               {[16, 28, 42, 57, 72, 88, 100].map((height, index) => (
                 <span
                   key={height}
-                  className={`w-2 rounded-t-md sm:w-4 ${index > 4 ? 'bg-[#BDEBD7]' : 'bg-[#D4F2E5]'}`}
+                  className={`w-2 rounded-t-md sm:w-4 lg:w-3 ${index > 4 ? 'bg-[#BDEBD7]' : 'bg-[#D4F2E5]'}`}
                   style={{ height: `${height}%` }}
                 />
               ))}
             </div>
           </article>
 
-          <article className="relative min-h-[165px] overflow-hidden rounded-[22px] border border-[#F1DCE7] bg-gradient-to-br from-white via-[#FFFAFC] to-[#FFF0F6] p-3 shadow-[0_10px_30px_rgba(99,35,66,0.08)] sm:min-h-[262px] sm:rounded-[28px] sm:p-6">
-            <div className="flex items-center justify-between gap-1 sm:gap-3">
-              <div className="flex min-w-0 items-center gap-2 sm:gap-4">
-                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[15px] bg-[#FCE2ED] text-[#C13F69] shadow-inner shadow-white/70 sm:h-16 sm:w-16 sm:rounded-[22px]">
-                  <CalendarCheck className="h-5 w-5 sm:h-7 sm:w-7" />
+          <article className="relative min-h-[165px] overflow-hidden rounded-[22px] border border-[#F1DCE7] bg-gradient-to-br from-white via-[#FFFAFC] to-[#FFF0F6] p-3 shadow-[0_10px_30px_rgba(99,35,66,0.08)] sm:min-h-[262px] sm:rounded-[28px] sm:p-6 lg:min-h-[220px] lg:rounded-[24px] lg:p-5">
+            <div className="flex items-center justify-between gap-1 sm:gap-3 lg:gap-2">
+              <div className="flex min-w-0 items-center gap-2 sm:gap-4 lg:gap-3">
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[15px] bg-[#FCE2ED] text-[#C13F69] shadow-inner shadow-white/70 sm:h-16 sm:w-16 sm:rounded-[22px] lg:h-14 lg:w-14 lg:rounded-[18px]">
+                  <CalendarCheck className="h-5 w-5 sm:h-7 sm:w-7 lg:h-6 lg:w-6" />
                 </span>
                 <div className="min-w-0">
-                  <h3 className="font-display text-xs font-semibold leading-tight text-[#25131F] sm:text-xl">Scheduled value</h3>
-                  <p className="mt-1 text-[10px] leading-tight text-[#756576] sm:text-sm">Upcoming bookings</p>
+                  <h3 className="font-display text-xs font-semibold leading-tight text-[#25131F] sm:text-xl lg:text-lg">Scheduled value</h3>
+                  <p className="mt-1 text-[10px] leading-tight text-[#756576] sm:text-sm lg:text-xs">Upcoming bookings</p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => navigateProvider('bookings')}
                 aria-label="View scheduled bookings"
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#FCE2ED] text-[#C13F69] transition hover:bg-[#F8D1E1] sm:h-11 sm:w-11"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#FCE2ED] text-[#C13F69] transition hover:bg-[#F8D1E1] sm:h-11 sm:w-11 lg:h-9 lg:w-9"
               >
-                <ChevronRight className="h-5 w-5 sm:h-6 sm:w-6" />
+                <ChevronRight className="h-5 w-5 sm:h-6 sm:w-6 lg:h-5 lg:w-5" />
               </button>
             </div>
-            <p className="mt-4 font-sans text-[clamp(1.1rem,5vw,1.5rem)] font-extrabold tracking-[-0.06em] text-[#17141A] tabular-nums sm:mt-5 sm:text-5xl">
+            <p className="mt-4 font-sans text-[clamp(1.1rem,5vw,1.5rem)] font-extrabold tracking-[-0.06em] text-[#17141A] tabular-nums sm:mt-5 sm:text-5xl lg:mt-4 lg:text-4xl">
               {formatCurrency(earnings.pendingKes, currency)}
             </p>
-            <p className="absolute bottom-4 left-3 inline-flex items-center gap-1.5 text-[10px] font-medium text-[#756576] sm:bottom-6 sm:left-6 sm:gap-2 sm:text-sm">
+            <p className="absolute bottom-4 left-3 inline-flex items-center gap-1.5 text-[10px] font-medium text-[#756576] sm:bottom-6 sm:left-6 sm:gap-2 sm:text-sm lg:bottom-5 lg:left-5 lg:text-xs">
               <Clock className="h-3.5 w-3.5 text-[#D92F78] sm:h-4 sm:w-4" />
               {upcomingBookings.length} scheduled
             </p>
-            <CalendarCheck aria-hidden="true" className="absolute -bottom-4 right-1 h-20 w-20 rotate-12 text-[#F7C5DA]/50 sm:-bottom-5 sm:right-3 sm:h-32 sm:w-32" />
+            <CalendarCheck aria-hidden="true" className="absolute -bottom-4 right-1 h-20 w-20 rotate-12 text-[#F7C5DA]/50 sm:-bottom-5 sm:right-3 sm:h-32 sm:w-32 lg:h-24 lg:w-24" />
           </article>
 
-          <article className="relative min-h-[165px] overflow-hidden rounded-[22px] border border-[#EADCF3] bg-gradient-to-br from-white via-[#FEFBFF] to-[#F7F0FC] p-3 shadow-[0_10px_30px_rgba(86,48,115,0.07)] sm:min-h-[262px] sm:rounded-[28px] sm:p-6">
-            <div className="flex items-center justify-between gap-1 sm:gap-3">
-              <div className="flex min-w-0 items-center gap-2 sm:gap-4">
-                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[15px] bg-[#F0DDFB] text-[#754392] shadow-inner shadow-white/80 sm:h-16 sm:w-16 sm:rounded-[22px]">
-                  <Star className="h-5 w-5 fill-current sm:h-7 sm:w-7" />
+          <article className="relative min-h-[165px] overflow-hidden rounded-[22px] border border-[#EADCF3] bg-gradient-to-br from-white via-[#FEFBFF] to-[#F7F0FC] p-3 shadow-[0_10px_30px_rgba(86,48,115,0.07)] sm:min-h-[262px] sm:rounded-[28px] sm:p-6 lg:min-h-[220px] lg:rounded-[24px] lg:p-5">
+            <div className="flex items-center justify-between gap-1 sm:gap-3 lg:gap-2">
+              <div className="flex min-w-0 items-center gap-2 sm:gap-4 lg:gap-3">
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[15px] bg-[#F0DDFB] text-[#754392] shadow-inner shadow-white/80 sm:h-16 sm:w-16 sm:rounded-[22px] lg:h-14 lg:w-14 lg:rounded-[18px]">
+                  <Star className="h-5 w-5 fill-current sm:h-7 sm:w-7 lg:h-6 lg:w-6" />
                 </span>
                 <div className="min-w-0">
-                  <h3 className="font-display text-xs font-semibold leading-tight text-[#25131F] sm:text-xl">Views &amp; rating</h3>
-                  <p className="mt-1 text-[10px] leading-tight text-[#756576] sm:text-sm">Your profile performance</p>
+                  <h3 className="font-display text-xs font-semibold leading-tight text-[#25131F] sm:text-xl lg:text-lg">Views &amp; rating</h3>
+                  <p className="mt-1 text-[10px] leading-tight text-[#756576] sm:text-sm lg:text-xs">Your profile performance</p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => navigateProvider('profile')}
                 aria-label="View profile performance"
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#F0DDFB] text-[#754392] transition hover:bg-[#E7CDF7] sm:h-11 sm:w-11"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#F0DDFB] text-[#754392] transition hover:bg-[#E7CDF7] sm:h-11 sm:w-11 lg:h-9 lg:w-9"
               >
-                <ChevronRight className="h-5 w-5 sm:h-6 sm:w-6" />
+                <ChevronRight className="h-5 w-5 sm:h-6 sm:w-6 lg:h-5 lg:w-5" />
               </button>
             </div>
-            <div className="mt-4 flex items-center gap-2.5 sm:mt-5 sm:gap-4">
-              <p className="font-sans text-2xl font-extrabold tracking-[-0.06em] text-[#17141A] tabular-nums sm:text-5xl">
+            <div className="mt-4 flex items-center gap-2.5 sm:mt-5 sm:gap-4 lg:mt-4 lg:gap-3">
+              <p className="font-sans text-2xl font-extrabold tracking-[-0.06em] text-[#17141A] tabular-nums sm:text-5xl lg:text-4xl">
                 {activeProvider.profileViews.toLocaleString()}
               </p>
               <span className="h-8 w-px bg-[#DDC7E8] sm:h-10" />
-              <span className="inline-flex items-center gap-1 text-sm font-semibold text-[#17141A] tabular-nums sm:gap-1.5 sm:text-lg">
+              <span className="inline-flex items-center gap-1 text-sm font-semibold text-[#17141A] tabular-nums sm:gap-1.5 sm:text-lg lg:text-base">
                 <Star className="h-4 w-4 fill-[#E84D8A] text-[#E84D8A] sm:h-5 sm:w-5" />
                 {activeProvider.rating.toFixed(1)}
               </span>
             </div>
-            <p className="absolute bottom-4 left-3 inline-flex items-center gap-1.5 text-[10px] font-medium text-[#756576] sm:bottom-6 sm:left-6 sm:gap-2 sm:text-sm">
+            <p className="absolute bottom-4 left-3 inline-flex items-center gap-1.5 text-[10px] font-medium text-[#756576] sm:bottom-6 sm:left-6 sm:gap-2 sm:text-sm lg:bottom-5 lg:left-5 lg:text-xs">
               <ShieldCheck className="h-3.5 w-3.5 text-[#754392] sm:h-4 sm:w-4" />
               {activeProvider.reviewCount} verified reviews
             </p>
