@@ -1291,7 +1291,7 @@ export function AdminDashboard() {
                       <span className="rounded-full bg-[#F7E9ED] px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-[#8F294E]">{appeal.role}</span>
                       <span className="rounded-full bg-[#FFF5E8] px-2.5 py-1 text-[10px] font-semibold capitalize text-[#8D5A20]">{appeal.status}</span>
                     </div>
-                    <p className="mt-1 text-xs text-[#7D6976]">{appeal.email} · {formatRelativeTime(appeal.createdAt)}</p>
+                    <p className="mt-1 text-xs text-[#7D6976]">{appeal.email}{appeal.contactInfo ? ` · Alternate contact: ${appeal.contactInfo}` : ''} · {formatRelativeTime(appeal.createdAt)}</p>
                   </div>
                   <select
                     value={draft.status}
