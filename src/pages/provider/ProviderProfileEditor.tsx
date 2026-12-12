@@ -48,10 +48,13 @@ export function ProviderProfileEditor() {
 
   const [displayName, setDisplayName] = useState(activeProvider?.displayName ?? '');
   const [age, setAge] = useState(String(activeProvider?.age ?? 18));
+  const [rateKes, setRateKes] = useState(activeProvider?.startingPriceKes ? String(activeProvider.startingPriceKes) : '');
   const [shortBio, setShortBio] = useState(activeProvider?.shortBio ?? '');
   const [neighborhood, setNeighborhood] = useState(activeProvider?.neighborhood ?? 'Westlands');
   const [newLanguage, setNewLanguage] = useState('');
   const [newBoundary, setNewBoundary] = useState('');
+  const [photoToRemove, setPhotoToRemove] = useState<{ id: string; caption: string } | null>(null);
+  const [removingPhoto, setRemovingPhoto] = useState(false);
 
   const [uploading, setUploading] = useState(false);
   const [uploadingPrimaryAvatar, setUploadingPrimaryAvatar] = useState(false);
@@ -62,6 +65,7 @@ export function ProviderProfileEditor() {
     if (!activeProvider) return;
     setDisplayName(activeProvider.displayName);
     setAge(String(activeProvider.age));
+    setRateKes(activeProvider.startingPriceKes ? String(activeProvider.startingPriceKes) : '');
     setShortBio(activeProvider.shortBio);
     setNeighborhood(activeProvider.neighborhood);
   }, [activeProvider]);
@@ -179,12 +183,24 @@ export function ProviderProfileEditor() {
     await updateProviderProfile({
       displayName: displayName.trim() || activeProvider.displayName,
       age: numericAge,
+      startingPriceKes: Math.max(0, Math.round(Number(rateKes) || 0)),
       shortBio: shortBio.trim(),
       neighborhood,
       city: getKenyaCityLabel(neighborhood),
       lat: coords.lat,
       lng: coords.lng,
     });
+  };
+
+  const confirmPhotoRemoval = async () => {
+    if (!photoToRemove) return;
+    setRemovingPhoto(true);
+    try {
+      await removeProviderPhoto(photoToRemove.id);
+      setPhotoToRemove(null);
+    } finally {
+      setRemovingPhoto(false);
+    }
   };
 
   const handleSaveHeaderBio = async () => {
@@ -293,7 +309,7 @@ export function ProviderProfileEditor() {
                 {activeProvider.displayName}
               </h1>
               {activeProvider.verificationStatus === 'verified' && (
-                <BadgeCheck className="h-5 w-5 text-[#FFC2D7]" />
+                <BadgeCheck className="h-5 w-5 text-[#1D9BF0]" aria-label="Verified companion" />
               )}
             </div>
 
@@ -484,7 +500,7 @@ export function ProviderProfileEditor() {
                       )}
                       <button
                         type="button"
-                        onClick={() => void removeProviderPhoto(ph.id)}
+                        onClick={() => setPhotoToRemove({ id: ph.id, caption: ph.caption || 'this photo' })}
                         className="h-8 px-2 rounded-lg text-[10px] sm:text-xs text-[#6B5362] hover:text-[#D91F55] hover:bg-rose-50 inline-flex items-center gap-1"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -535,6 +551,29 @@ export function ProviderProfileEditor() {
                   className="w-full h-11 px-3.5 rounded-xl border border-[#EFE0E7] text-sm tabular-nums focus:border-[#F42E85] focus:outline-none"
                 />
               </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[#25131F] mb-1.5">
+                Starting hourly rate (KES)
+              </label>
+              <div className="relative">
+                <span className="absolute inset-y-0 left-3.5 flex items-center text-sm font-semibold text-[#8A7280]">
+                  KSh
+                </span>
+                <input
+                  type="number"
+                  required
+                  min={1}
+                  max={1000000}
+                  step={100}
+                  value={rateKes}
+                  onChange={(event) => setRateKes(event.target.value)}
+                  placeholder="e.g. 5,000"
+                  className="h-11 w-full rounded-xl border border-[#EFE0E7] pl-14 pr-3.5 text-sm tabular-nums focus:border-[#F42E85] focus:outline-none"
+                />
+              </div>
+              <p className="mt-1 text-[11px] text-[#8A7280]">This hourly rate appears on your client-facing profile.</p>
             </div>
 
             <div>
@@ -714,6 +753,50 @@ export function ProviderProfileEditor() {
               Add boundary
             </button>
           </form>
+        </div>
+      )}
+
+      {photoToRemove && (
+        <div
+          className="fixed inset-0 z-[90] flex items-center justify-center bg-[#1D0B15]/45 p-4 backdrop-blur-sm"
+          onClick={() => !removingPhoto && setPhotoToRemove(null)}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="remove-photo-title"
+            className="w-full max-w-sm rounded-[28px] border border-white/80 bg-white p-6 text-center shadow-[0_24px_80px_rgba(37,19,31,0.28)]"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-rose-50 text-[#C13F69]">
+              <Trash2 className="h-5 w-5" />
+            </div>
+            <h2 id="remove-photo-title" className="font-display text-xl font-semibold text-[#25131F]">
+              Remove this photo?
+            </h2>
+            <p className="mt-2 text-sm leading-relaxed text-[#6B5362]">
+              Are you sure you want to remove “{photoToRemove.caption}” from your profile?
+              {activeProvider.photos.length > 1 && ' Another photo will become your profile picture if this is the current primary photo.'}
+            </p>
+            <div className="mt-6 flex justify-center gap-2.5">
+              <button
+                type="button"
+                disabled={removingPhoto}
+                onClick={() => setPhotoToRemove(null)}
+                className="h-11 rounded-xl border border-[#EFE0E7] px-4 text-sm font-semibold text-[#6B5362] transition hover:bg-[#FAF6F8] disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={removingPhoto}
+                onClick={() => void confirmPhotoRemoval()}
+                className="h-11 rounded-xl bg-[#C13F69] px-4 text-sm font-semibold text-white transition hover:bg-[#9F3154] disabled:opacity-50"
+              >
+                {removingPhoto ? 'Removing…' : 'Remove photo'}
+              </button>
+            </div>
+          </section>
         </div>
       )}
     </div>

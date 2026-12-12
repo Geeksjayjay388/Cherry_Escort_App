@@ -252,6 +252,7 @@ export interface Conversation {
   providerOwnerUid: string;
   providerName: string;
   providerPhoto?: string;
+  clientPhoto?: string;
   providerNeighborhood: string;
   lastMessageText: string;
   lastMessageSenderId?: string;

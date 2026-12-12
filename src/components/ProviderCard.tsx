@@ -95,7 +95,7 @@ export function ProviderCard({
               >
                 <h3 className="font-display text-xl sm:text-[22px] font-semibold text-[#351923] group-hover:text-[#9F3154] transition-colors inline-flex items-center gap-1.5 tracking-[-0.025em]">
                   {provider.verificationStatus === 'verified' && (
-                    <BadgeCheck className="w-5 h-5 text-[#C13F69] shrink-0" aria-label="Verified identity" />
+                    <BadgeCheck className="w-5 h-5 text-[#1D9BF0] shrink-0" aria-label="Verified identity" />
                   )}
                   <span className="truncate">
                     {provider.displayName}, {provider.age}
@@ -242,7 +242,7 @@ export function ProviderCard({
             <div className="min-w-0">
               <h3 className="font-display text-[17px] sm:text-[21px] font-semibold leading-tight tracking-[-0.025em] flex items-center gap-1.5">
                 {provider.verificationStatus === 'verified' && (
-                  <BadgeCheck className="w-4 h-4 sm:w-4.5 sm:h-4.5 text-[#FFB3CA] shrink-0" aria-label="Verified" />
+                  <BadgeCheck className="w-4 h-4 sm:w-4.5 sm:h-4.5 text-[#1D9BF0] shrink-0" aria-label="Verified" />
                 )}
                 <span className="truncate">
                   {provider.displayName}, {provider.age}

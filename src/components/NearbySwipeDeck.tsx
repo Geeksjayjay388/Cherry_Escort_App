@@ -155,7 +155,7 @@ function SwipeableCard({
                   {provider.displayName}, {provider.age}
                 </span>
                 {provider.verificationStatus === 'verified' && (
-                  <BadgeCheck className="w-5 h-5 text-[#FFB3CA] shrink-0" />
+                  <BadgeCheck className="w-5 h-5 text-[#1D9BF0] shrink-0" aria-label="Verified companion" />
                 )}
               </h3>
               <p className="text-[13px] text-[#FFB3CA] font-semibold mt-0.5 line-clamp-1">
@@ -279,7 +279,7 @@ export function NearbySwipeDeck({
                   Saved to favorites
                 </p>
                 <p className="text-sm font-medium truncate">
-                  Say hello to {recentMatch.displayName} in {recentMatch.neighborhood}
+                  Say hello to {recentMatch.displayName}{recentMatch.verificationStatus === 'verified' && <BadgeCheck className="ml-1 inline h-3.5 w-3.5 text-[#1D9BF0] align-[-2px]" aria-label="Verified companion" />} in {recentMatch.neighborhood}
                 </p>
               </div>
             </div>

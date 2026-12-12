@@ -133,7 +133,7 @@ export function BookingWizardModal() {
               >
                 Request booking · {provider.displayName}
                 {provider.verificationStatus === 'verified' && (
-                  <BadgeCheck className="w-4 h-4 text-[#F42E85] shrink-0" />
+                  <BadgeCheck className="w-4 h-4 text-[#1D9BF0] shrink-0" aria-label="Verified companion" />
                 )}
               </h3>
               <p className="text-xs text-[#6B5362]">

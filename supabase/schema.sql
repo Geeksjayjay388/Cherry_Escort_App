@@ -153,6 +153,7 @@ create table if not exists public.conversations (
   client_id uuid not null references public.users(id) on delete cascade,
   client_name text not null,
   client_initials text not null,
+  client_photo text,
   provider_id text not null references public.providers(id) on delete cascade,
   provider_owner_uid uuid not null references public.users(id) on delete cascade,
   provider_name text not null,
@@ -169,6 +170,8 @@ create table if not exists public.conversations (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+alter table public.conversations add column if not exists client_photo text;
 
 create table if not exists public.messages (
   id text primary key,

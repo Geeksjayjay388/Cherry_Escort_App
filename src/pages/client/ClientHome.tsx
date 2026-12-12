@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  BadgeCheck,
   ArrowRight,
   CalendarCheck,
   LocateFixed,
@@ -182,7 +183,7 @@ export function ClientHome() {
             </div>
             <div className="min-w-0">
               <p className="text-sm sm:text-[15px] font-semibold text-[#351923] truncate">
-                Next engagement: {activeBookings[0].providerName} — {activeBookings[0].serviceTitle}
+                Next engagement: {activeBookings[0].providerName}{providers.some((provider) => provider.id === activeBookings[0].providerId && provider.verificationStatus === 'verified') && <BadgeCheck className="ml-1 inline h-3.5 w-3.5 text-[#1D9BF0] align-[-2px]" aria-label="Verified companion" />} — {activeBookings[0].serviceTitle}
               </p>
               <p className="text-xs text-[#6B5362] mt-0.5 tabular-nums truncate">
                 {formatDate(activeBookings[0].date)} · {formatTime12h(activeBookings[0].time)} ·{' '}

@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  BadgeCheck,
   Calendar,
   Clock,
   Flag,
@@ -27,6 +28,7 @@ export function ClientBookings() {
   const {
     firebaseUser,
     bookings,
+    providers,
     currency,
     navigateClient,
     viewProviderProfile,
@@ -183,6 +185,7 @@ export function ClientBookings() {
                       </p>
                       <h3 className="font-display text-xl font-semibold text-[#351923] mt-1 truncate">
                         {bk.providerName}
+                        {providers.some((provider) => provider.id === bk.providerId && provider.verificationStatus === 'verified') && <BadgeCheck className="ml-1 inline h-4 w-4 text-[#1D9BF0] align-[-2px]" aria-label="Verified companion" />}
                       </h3>
                       <p className="text-sm text-[#43303C] truncate">{bk.serviceTitle}</p>
                       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#6B5362] mt-1.5 tabular-nums">
@@ -356,7 +359,7 @@ export function ClientBookings() {
               <div className="space-y-2.5">
                 <div className="flex justify-between gap-4">
                   <span className="text-[#6B5362]">Companion</span>
-                  <span className="font-semibold text-[#25131F]">{detailBooking.providerName}</span>
+                  <span className="font-semibold text-[#25131F]">{detailBooking.providerName}{providers.some((provider) => provider.id === detailBooking.providerId && provider.verificationStatus === 'verified') && <BadgeCheck className="ml-1 inline h-4 w-4 text-[#1D9BF0] align-[-2px]" aria-label="Verified companion" />}</span>
                 </div>
                 <div className="flex justify-between gap-4">
                   <span className="text-[#6B5362]">Service</span>

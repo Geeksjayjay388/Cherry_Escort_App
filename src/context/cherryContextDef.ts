@@ -194,7 +194,6 @@ export interface CherryContextValue {
   adminSetProviderVerification: (providerId: string, status: VerificationStatus) => Promise<void>;
   adminToggleProviderFeatured: (providerId: string) => Promise<void>;
   adminSetAccountStatus: (type: 'client' | 'provider', id: string, status: AccountStatus) => Promise<void>;
-  adminToggleClientVerification: (clientId: string, isVerified: boolean) => Promise<void>;
   adminUpdateReport: (reportId: string, status: SafetyReport['status'], resolutionNote?: string) => Promise<void>;
   adminDeleteReport: (reportId: string) => Promise<void>;
 }

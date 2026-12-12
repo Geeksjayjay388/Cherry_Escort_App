@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
+  BadgeCheck,
   Flame,
   LayoutGrid,
   List,
@@ -455,6 +456,7 @@ export function ClientDiscover() {
                         <div>
                           <p className="font-display text-lg font-semibold text-[#25131F]">
                             {p.displayName}, {p.age}
+                            {p.verificationStatus === 'verified' && <BadgeCheck className="ml-1 inline h-4 w-4 text-[#1D9BF0] align-[-2px]" aria-label="Verified companion" />}
                           </p>
                           <p className="text-xs text-[#6B5362]">
                             {p.neighborhood} · ~{getProviderDistanceKm(p)} km · {p.rating.toFixed(2)}★
@@ -500,7 +502,7 @@ export function ClientDiscover() {
               ))}
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-5">
+            <div className="grid grid-cols-2 gap-3 sm:gap-5">
               {filteredProviders.map((provider) => (
                 <ProviderCard
                   key={provider.id}

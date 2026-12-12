@@ -17,7 +17,7 @@ export const isSupabaseConfigured = Boolean(
 );
 
 const supabaseFetch: typeof fetch = (input, init) => {
-  const requestUrl = typeof input === 'string' ? input : input.url;
+  const requestUrl = typeof input === 'string' ? input : input instanceof Request ? input.url : input.toString();
   const body = init?.body;
 
   if (

@@ -200,6 +200,7 @@ function mapConversationRow(row: Record<string, any>): Conversation {
     providerOwnerUid: String(row.provider_owner_uid || ''),
     providerName: String(row.provider_name || ''),
     providerPhoto: typeof row.provider_photo === 'string' && row.provider_photo ? row.provider_photo : undefined,
+    clientPhoto: typeof row.client_photo === 'string' && row.client_photo ? row.client_photo : undefined,
     providerNeighborhood: String(row.provider_neighborhood || 'Nairobi'),
     lastMessageText: String(row.last_message_text || ''),
     lastMessageSenderId: row.last_message_sender_id ?? undefined,
@@ -2397,6 +2398,17 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
       }
 
       if (existingConv) {
+        const clientPhoto = userAccount.avatarUrl?.trim();
+        if (clientPhoto && existingConv.clientPhoto !== clientPhoto) {
+          const { error: photoErr } = await sb
+            .from('conversations')
+            .update({ client_photo: clientPhoto.slice(0, 200000) })
+            .eq('id', existingConv.id);
+          if (!photoErr) {
+            existingConv.clientPhoto = clientPhoto.slice(0, 200000);
+            void refreshConversations();
+          }
+        }
         navigateClient('messages', { conversationId: existingConv.id });
         if (initialPrompt?.trim() && !existingConv.isBlocked) {
           const text = initialPrompt.trim().slice(0, 1200);
@@ -2450,6 +2462,7 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
         client_id: uid,
         client_name: (userAccount.displayName || 'Cherry Member').slice(0, 80),
         client_initials: (userAccount.initials || 'CH').slice(0, 4),
+        client_photo: userAccount.avatarUrl?.slice(0, 200000) || null,
         provider_id: provider.id,
         provider_owner_uid: provider.ownerUid,
         provider_name: (provider.displayName || 'Companion').slice(0, 80),
@@ -3178,25 +3191,38 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
     async (providerId: string, status: VerificationStatus) => {
       const uid = firebaseUser?.uid;
       const prov = providers.find((p) => p.id === providerId);
-      if (!prov) return;
+      if (!prov || !isSystemAdmin || !adminViewActive) {
+        pushToast({ title: 'Admin access required', description: 'Only an admin can review companion verification.', variant: 'error' });
+        return;
+      }
 
-      setProviders((prev) =>
-        prev.map((p) => (p.id === providerId ? { ...p, verificationStatus: status } : p))
-      );
+      const nowIso = new Date().toISOString();
+      const { data, error } = await sb
+        .from('providers')
+        .update({ verification_status: status, updated_at: nowIso })
+        .eq('id', providerId)
+        .select('id, verification_status')
+        .maybeSingle();
+
+      if (error || !data) {
+        console.error('Could not update companion verification:', error);
+        pushToast({
+          title: 'Verification update failed',
+          description: error?.message || 'The database did not confirm the update. Check admin permissions and try again.',
+          variant: 'error',
+        });
+        return;
+      }
+
+      setProviders((prev) => prev.map((p) => (p.id === providerId ? { ...p, verificationStatus: status } : p)));
       pushToast({
-        title: status === 'verified' ? `${prov.displayName} verified` : `Verification updated to ${status}`,
-        description: status === 'verified' ? 'Identity badge is now active on companion profile' : undefined,
+        title: status === 'verified' ? `${prov.displayName} approved` : `Verification ${status}`,
+        description: status === 'verified' ? 'The blue verified badge is now active across the app.' : `The companion can be reviewed again from the verification queue.`,
         variant: 'success',
       });
 
-      const nowIso = new Date().toISOString();
-      await sb
-        .from('providers')
-        .update({ verification_status: status, updated_at: nowIso })
-        .eq('id', providerId);
-
       if (uid && prov.ownerUid && prov.ownerUid !== uid) {
-        await sb.from('notifications').insert({
+        const { error: notificationError } = await sb.from('notifications').insert({
           id: generateId('ntf'),
           sender_id: uid,
           recipient_id: prov.ownerUid,
@@ -3211,9 +3237,10 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
           created_at: nowIso,
           updated_at: nowIso,
         });
+        if (notificationError) console.warn('Verification saved, but companion notification failed:', notificationError);
       }
     },
-    [sb, firebaseUser?.uid, providers, pushToast]
+    [sb, firebaseUser?.uid, providers, isSystemAdmin, adminViewActive, pushToast]
   );
 
   const adminToggleProviderFeatured = useCallback(
@@ -3260,24 +3287,6 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
           variant: status === 'suspended' ? 'warning' : 'success',
         });
       }
-    },
-    [sb, pushToast]
-  );
-
-  const adminToggleClientVerification = useCallback(
-    async (clientId: string, isVerified: boolean) => {
-      setAllUsers((prev) =>
-        prev.map((u) => (u.id === clientId ? { ...u, isVerified } : u))
-      );
-      pushToast({
-        title: isVerified ? 'Client verified successfully' : 'Client unverified',
-        description: isVerified ? '18+ ID badge is now active on member profile' : undefined,
-        variant: 'success',
-      });
-      await sb
-        .from('users')
-        .update({ is_verified: isVerified, updated_at: new Date().toISOString() })
-        .eq('id', clientId);
     },
     [sb, pushToast]
   );
@@ -3414,7 +3423,6 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
     adminSetProviderVerification,
     adminToggleProviderFeatured,
     adminSetAccountStatus,
-    adminToggleClientVerification,
     adminUpdateReport,
     adminDeleteReport,
   };

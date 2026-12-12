@@ -202,7 +202,7 @@ export function ProviderDashboard() {
                   <BadgeCheck
                     className={`w-4 h-4 shrink-0 ${
                       activeProvider.verificationStatus === 'verified'
-                        ? 'text-[#FF9AB9]'
+                        ? 'text-[#1D9BF0]'
                         : 'text-white/55'
                     }`}
                   />

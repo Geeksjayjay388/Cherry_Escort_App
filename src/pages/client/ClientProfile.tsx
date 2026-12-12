@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
+  BadgeCheck,
   Bookmark,
   Camera,
   ChevronRight,
@@ -492,7 +493,7 @@ export function ClientProfile() {
                     {bookingHistory.slice(0, 6).map((bk) => (
                       <div key={bk.id} className="py-3.5 flex items-center justify-between gap-3 text-xs">
                         <div className="min-w-0">
-                          <p className="font-semibold text-sm text-[#351923] truncate">{bk.providerName}</p>
+                          <p className="font-semibold text-sm text-[#351923] truncate">{bk.providerName}{providers.some((provider) => provider.id === bk.providerId && provider.verificationStatus === 'verified') && <BadgeCheck className="ml-1 inline h-3.5 w-3.5 text-[#1D9BF0] align-[-2px]" aria-label="Verified companion" />}</p>
                           <p className="text-[#7D6976] truncate mt-0.5">
                             {formatDate(bk.date)} · {bk.referenceCode}
                           </p>

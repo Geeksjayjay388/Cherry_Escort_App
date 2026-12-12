@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  BadgeCheck,
   Ban,
   CalendarPlus,
   Check,
@@ -261,6 +262,15 @@ export function MessagesPage() {
     scopedConversations.find((c) => c.id === activeConversationId) ??
     scopedConversations[0] ??
     null;
+  const otherPartyName = currentConv
+    ? isProvider
+      ? currentConv.clientName
+      : currentConv.providerName
+    : '';
+  const otherPartyPhoto = isProvider ? currentConv?.clientPhoto : currentConv?.providerPhoto;
+  const otherPartyInitials = isProvider
+    ? currentConv?.clientInitials
+    : currentConv?.providerName?.slice(0, 1);
   const chatProvider = currentConv
     ? providers.find((provider) => provider.id === currentConv.providerId)
     : undefined;
@@ -836,6 +846,7 @@ export function MessagesPage() {
                 const selected = currentConv?.id === conv.id;
                 const unread = isProvider ? conv.unreadByProvider : conv.unreadByClient;
                 const counterpartyName = isProvider ? conv.clientName : conv.providerName;
+                const counterpartyVerified = !isProvider && providers.some((provider) => provider.id === conv.providerId && provider.verificationStatus === 'verified');
                 const lastSentByMe = conv.lastMessageSenderId === uid;
 
                 return (
@@ -848,18 +859,12 @@ export function MessagesPage() {
                     }`}
                   >
                     <div className="relative shrink-0">
-                      {isProvider ? (
-                        <div className="w-[50px] h-[50px] rounded-full bg-[#ECE7E9] text-[#51464B] text-sm font-semibold flex items-center justify-center">
-                          {conv.clientInitials}
-                        </div>
-                      ) : (
-                        <SafeImage
-                          src={conv.providerPhoto}
-                          alt={conv.providerName}
-                          fallbackName={conv.providerName}
-                          className="w-[50px] h-[50px] rounded-full"
-                        />
-                      )}
+                      <SafeImage
+                        src={isProvider ? conv.clientPhoto : conv.providerPhoto}
+                        alt={counterpartyName}
+                        fallbackName={counterpartyName}
+                        className="h-[50px] w-[50px] rounded-full"
+                      />
                       {!isProvider && providers.some((provider) => provider.id === conv.providerId && provider.isOnline) && !conv.isBlocked && (
                         <span className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-emerald-500 ring-2 ring-white" />
                       )}
@@ -874,7 +879,7 @@ export function MessagesPage() {
                               : 'font-semibold text-[#25131F]'
                           }`}
                         >
-                          {counterpartyName}
+                          {counterpartyName}{counterpartyVerified && <BadgeCheck className="ml-1 inline h-3.5 w-3.5 text-[#1D9BF0] align-[-2px]" aria-label="Verified companion" />}
                         </p>
                         <span
                           className={`text-[11px] tabular-nums shrink-0 ${
@@ -960,9 +965,12 @@ export function MessagesPage() {
                     </button>
 
                     {isProvider ? (
-                      <div className="w-10 h-10 rounded-full bg-[#25131F] text-white text-xs font-semibold flex items-center justify-center shrink-0">
-                        {currentConv.clientInitials}
-                      </div>
+                      <SafeImage
+                        src={currentConv.clientPhoto}
+                        alt={currentConv.clientName}
+                        fallbackName={currentConv.clientName}
+                        className="h-10 w-10 shrink-0 rounded-full ring-1 ring-[#EFE0E7]"
+                      />
                     ) : (
                       <button
                         type="button"
@@ -970,9 +978,9 @@ export function MessagesPage() {
                         className="w-10 h-10 rounded-full overflow-hidden shrink-0 ring-1 ring-[#EFE0E7]"
                       >
                         <SafeImage
-                          src={currentConv.providerPhoto}
-                          alt={currentConv.providerName}
-                          fallbackName={currentConv.providerName}
+                          src={otherPartyPhoto}
+                          alt={otherPartyName}
+                          fallbackName={otherPartyName}
                           className="w-full h-full"
                         />
                       </button>
@@ -987,6 +995,7 @@ export function MessagesPage() {
                     >
                       <p className="text-base sm:text-[17px] font-bold text-[#24181E] leading-tight truncate">
                         {isProvider ? currentConv.clientName : currentConv.providerName}
+                        {!isProvider && chatProvider?.verificationStatus === 'verified' && <BadgeCheck className="ml-1 inline h-4 w-4 text-[#1D9BF0] align-[-2px]" aria-label="Verified companion" />}
                       </p>
                       <p className="text-[11px] text-[#6B5362] font-medium truncate">
                         <span className="truncate inline-flex items-center gap-1.5">
@@ -1493,9 +1502,11 @@ export function MessagesPage() {
                   {otherPartyTyping && (
                     <div className="flex justify-start">
                       <div
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl rounded-bl-xs bg-white border border-[#EEE6E9] shadow-[0_2px_10px_rgba(35,23,29,0.05)]"
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl rounded-bl-[5px] bg-white border border-[#EEE6E9] shadow-[0_2px_10px_rgba(35,23,29,0.05)]"
                         aria-label="Typing indicator"
+                        aria-live="polite"
                       >
+                        <span className="sr-only">{otherPartyName} is typing</span>
                         <span className="w-1.5 h-1.5 rounded-full bg-[#C13F69] animate-bounce [animation-delay:0ms]" />
                         <span className="w-1.5 h-1.5 rounded-full bg-[#C13F69]/80 animate-bounce [animation-delay:150ms]" />
                         <span className="w-1.5 h-1.5 rounded-full bg-[#C13F69]/60 animate-bounce [animation-delay:300ms]" />
@@ -1654,16 +1665,16 @@ export function MessagesPage() {
               <span className="absolute inset-0 rounded-full bg-[#C13F69]/35 animate-ping" />
               <span className="absolute -inset-2 rounded-full border border-[#FFB3CA]/30 animate-pulse" />
               <div className="relative flex h-24 w-24 items-center justify-center rounded-full bg-gradient-to-br from-[#C13F69] to-[#8F294E] text-white shadow-xl ring-2 ring-white/25 overflow-hidden">
-                {!isProvider && currentConv.providerPhoto ? (
+                {otherPartyPhoto ? (
                   <SafeImage
-                    src={currentConv.providerPhoto}
-                    alt={incomingCall.callerName}
-                    fallbackName={incomingCall.callerName}
+                    src={otherPartyPhoto}
+                    alt={otherPartyName}
+                    fallbackName={otherPartyName}
                     className="w-full h-full object-cover"
                   />
                 ) : (
                   <span className="font-display text-3xl font-semibold">
-                    {incomingCall.callerName.slice(0, 1).toUpperCase()}
+                    {(otherPartyInitials || incomingCall.callerName.slice(0, 1)).toUpperCase()}
                   </span>
                 )}
               </div>
@@ -1765,9 +1776,7 @@ export function MessagesPage() {
                 {!hasRemoteVideo && (
                   <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#180C13]/85 backdrop-blur-sm p-3 text-center">
                     <div className="w-16 h-16 rounded-full bg-[#C13F69]/30 border border-white/20 flex items-center justify-center font-display text-2xl font-semibold mb-2">
-                      {(isProvider
-                        ? currentConv?.clientInitials
-                        : currentConv?.providerName?.slice(0, 1)) || 'C'}
+                      {(otherPartyInitials || otherPartyName.slice(0, 1) || 'C').toUpperCase()}
                     </div>
                     <p className="text-xs text-white/75">
                       {callStatus === 'connected' ? 'Waiting for video…' : 'Ringing…'}
@@ -1869,15 +1878,15 @@ export function MessagesPage() {
           <div className="relative z-40 px-4 sm:px-6 pt-[calc(1rem+env(safe-area-inset-top))] flex items-center justify-between gap-3 pointer-events-none">
             <div className="inline-flex items-center gap-3 rounded-full bg-black/38 backdrop-blur-2xl border border-white/15 pl-2 pr-4 py-1.5 shadow-lg pointer-events-auto">
               <div className="w-9 h-9 rounded-full bg-gradient-to-br from-[#C13F69] to-[#8F294E] flex items-center justify-center text-xs font-semibold overflow-hidden shrink-0">
-                {!isProvider && currentConv?.providerPhoto ? (
+                {otherPartyPhoto ? (
                   <SafeImage
-                    src={currentConv.providerPhoto}
-                    alt={currentConv.providerName}
-                    fallbackName={currentConv.providerName}
+                    src={otherPartyPhoto}
+                    alt={otherPartyName}
+                    fallbackName={otherPartyName}
                     className="w-full h-full object-cover"
                   />
                 ) : (
-                  (isProvider ? currentConv?.clientInitials : currentConv?.providerName?.slice(0, 1)) || 'C'
+                  (otherPartyInitials || otherPartyName.slice(0, 1) || 'C').toUpperCase()
                 )}
               </div>
               <div className="min-w-0">
@@ -1936,15 +1945,15 @@ export function MessagesPage() {
                   </>
                 )}
                 <div className="relative flex h-32 w-32 items-center justify-center rounded-full bg-gradient-to-br from-[#C13F69] to-[#7A203F] text-4xl font-display font-semibold shadow-[0_24px_60px_rgba(193,63,105,0.45)] ring-4 ring-white/15 overflow-hidden">
-                  {!isProvider && currentConv?.providerPhoto ? (
+                  {otherPartyPhoto ? (
                     <SafeImage
-                      src={currentConv.providerPhoto}
-                      alt={currentConv.providerName}
-                      fallbackName={currentConv.providerName}
+                      src={otherPartyPhoto}
+                      alt={otherPartyName}
+                      fallbackName={otherPartyName}
                       className="w-full h-full object-cover"
                     />
                   ) : (
-                    (isProvider ? currentConv?.clientInitials : currentConv?.providerName?.slice(0, 1)) || 'C'
+                    (otherPartyInitials || otherPartyName.slice(0, 1) || 'C').toUpperCase()
                   )}
                 </div>
               </div>
