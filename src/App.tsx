@@ -1,4 +1,5 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react';
+import { CheckCircle2, Sparkles } from 'lucide-react';
 import { CherryProvider, useCherry } from './context/CherryContext';
 import { AppShell } from './layouts/AppShell';
 import { ToastContainer } from './components/ToastContainer';
@@ -52,7 +53,42 @@ function CherryRouter() {
     providerRoute,
     logout,
   } = useCherry();
+  const accountIsSuspended =
+    userAccount?.accountStatus === 'suspended' ||
+    (userAccount?.role === 'provider' && activeProvider?.accountStatus === 'suspended');
   const [ageStatus, setAgeStatus] = useState<AgeGateStatus>(readInitialAgeStatus);
+  const [showRecoveryNotice, setShowRecoveryNotice] = useState(false);
+
+  useEffect(() => {
+    const uid = firebaseUser?.uid;
+    if (!uid || !authReady) return;
+    // A companion is considered loaded only after their own provider row arrives.
+    if (userAccount?.role === 'provider' && !activeProvider) return;
+    const key = `cherry-account-recovery:${uid}`;
+    try {
+      if (accountIsSuspended) {
+        localStorage.setItem(key, 'suspended');
+        setShowRecoveryNotice(false);
+        return;
+      }
+      const state = localStorage.getItem(key);
+      if (state === 'suspended') localStorage.setItem(key, 'recovered');
+      setShowRecoveryNotice(state === 'suspended' || state === 'recovered');
+    } catch {
+      setShowRecoveryNotice(false);
+    }
+  }, [firebaseUser?.uid, authReady, accountIsSuspended, userAccount?.role, activeProvider]);
+
+  const dismissRecoveryNotice = () => {
+    if (firebaseUser?.uid) {
+      try {
+        localStorage.removeItem(`cherry-account-recovery:${firebaseUser.uid}`);
+      } catch {
+        // Keep the in-memory confirmation working when storage is unavailable.
+      }
+    }
+    setShowRecoveryNotice(false);
+  };
 
   const handleConfirmAdult = () => {
     try {
@@ -139,10 +175,6 @@ function CherryRouter() {
     );
   }
 
-  const accountIsSuspended =
-    userAccount?.accountStatus === 'suspended' ||
-    (userAccount?.role === 'provider' && activeProvider?.accountStatus === 'suspended');
-
   if (accountIsSuspended) {
     return <SuspendedAccountPage />;
   }
@@ -202,6 +234,25 @@ function CherryRouter() {
       <GlobalIncomingCallSheet />
       <FloatingCherryInstall />
       <ToastContainer />
+      {showRecoveryNotice && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-[#25131F]/50 px-5 py-8 backdrop-blur-md" role="presentation">
+          <section role="dialog" aria-modal="true" aria-labelledby="account-recovered-title" className="relative w-full max-w-md overflow-hidden rounded-[30px] border border-white/80 bg-gradient-to-b from-white to-[#FFF5F8] p-7 text-center shadow-[0_28px_90px_rgba(37,19,31,.32)] sm:p-9">
+            <div className="pointer-events-none absolute -right-10 -top-12 h-36 w-36 rounded-full bg-[#F7E9ED]/70" />
+            <div className="relative mx-auto flex h-16 w-16 items-center justify-center rounded-[22px] bg-gradient-to-br from-emerald-100 to-[#D9F5E5] text-emerald-700 shadow-inner">
+              <CheckCircle2 className="h-9 w-9" />
+              <Sparkles className="absolute -right-2 -top-2 h-5 w-5 text-[#C13F69]" />
+            </div>
+            <p className="relative mt-5 text-[10px] font-semibold uppercase tracking-[0.2em] text-[#C13F69]">Welcome back to Cherry</p>
+            <h2 id="account-recovered-title" className="relative mt-1 font-display text-2xl font-semibold tracking-tight text-[#351923] sm:text-3xl">
+              Account successfully recovered
+            </h2>
+            <p className="relative mt-2 text-sm leading-relaxed text-[#7D6976]">Your account is active again. You can continue using Cherry.</p>
+            <button type="button" onClick={dismissRecoveryNotice} className="relative mt-6 inline-flex h-11 w-full items-center justify-center rounded-[15px] bg-gradient-to-r from-[#C13F69] to-[#9F3154] px-5 text-sm font-semibold text-white shadow-[0_8px_18px_rgba(159,49,84,.22)] transition hover:brightness-105">
+              Continue to Cherry
+            </button>
+          </section>
+        </div>
+      )}
     </>
   );
 }

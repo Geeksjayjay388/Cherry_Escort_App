@@ -599,8 +599,15 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
         }
       )
       .subscribe();
+    const statusRefresh = window.setInterval(() => void refreshUser(), 30_000);
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === 'visible') void refreshUser();
+    };
+    document.addEventListener('visibilitychange', refreshWhenVisible);
 
     return () => {
+      window.clearInterval(statusRefresh);
+      document.removeEventListener('visibilitychange', refreshWhenVisible);
       void sb.removeChannel(channel);
     };
   }, [sb, authReady, firebaseUser?.uid, needsOnboarding]);
@@ -3393,27 +3400,32 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
         .from(table)
         .update({ account_status: status, updated_at: new Date().toISOString() })
         .eq('id', id);
-      if (!error) {
-        if (type === 'provider') {
-          setProviders((prev) =>
-            prev.map((p) => (p.id === id ? { ...p, accountStatus: status } : p))
-          );
-          setUserAccount((prev) =>
-            prev?.uid === id ? { ...prev, accountStatus: status } : prev
-          );
-        } else {
-          setUserAccount((prev) =>
-            prev?.uid === id ? { ...prev, accountStatus: status } : prev
-          );
-          setAllUsers((prev) =>
-            prev.map((u) => (u.id === id ? { ...u, accountStatus: status } : u))
-          );
-        }
-        pushToast({
-          title: `Account ${status}`,
-          variant: status === 'suspended' ? 'warning' : 'success',
-        });
+      if (error) {
+        pushToast({ title: 'Account status update failed', description: error.message, variant: 'error' });
+        return;
       }
+      if (type === 'provider') {
+        const { error: userSyncError } = await sb.from('users')
+          .update({ account_status: status, updated_at: new Date().toISOString() })
+          .eq('id', id);
+        if (userSyncError) {
+          pushToast({ title: 'Account status partially updated', description: `Companion status changed, but the base account status could not sync: ${userSyncError.message}`, variant: 'warning' });
+        }
+        setProviders((prev) =>
+          prev.map((p) => (p.id === id ? { ...p, accountStatus: status } : p))
+        );
+        setUserAccount((prev) => prev?.uid === id ? { ...prev, accountStatus: status } : prev);
+        setAllUsers((prev) => prev.map((u) => (u.uid === id ? { ...u, accountStatus: status } : u)));
+      } else {
+        setUserAccount((prev) => prev?.uid === id ? { ...prev, accountStatus: status } : prev);
+        setAllUsers((prev) =>
+          prev.map((u) => (u.id === id ? { ...u, accountStatus: status } : u))
+        );
+      }
+      pushToast({
+        title: `Account ${status}`,
+        variant: status === 'suspended' ? 'warning' : 'success',
+      });
     },
     [sb, pushToast]
   );
