@@ -18,6 +18,7 @@ import {
   ChevronUp,
   Coins,
   Info,
+  Mail,
   MessageSquare,
   ShieldAlert,
   Star,
@@ -46,7 +47,7 @@ import {
   KES_PER_USD,
 } from '../../utils/format';
 import { SafeImage } from '../../components/SafeImage';
-import { AdminAccount } from '../../types';
+import { AdminAccount, SuspensionAppealStatus } from '../../types';
 
 const PIE_COLORS = ['#F42E85', '#25131F', '#FF8DB7', '#D91F55', '#9C6B84'];
 
@@ -71,6 +72,7 @@ export function AdminDashboard() {
     bookings,
     paymentRequests,
     reports,
+    suspensionAppeals,
     currency,
     adminRoute,
     navigateAdmin,
@@ -81,6 +83,7 @@ export function AdminDashboard() {
     adminAddUserAsAdmin,
     adminUpdateReport,
     adminDeleteReport,
+    adminUpdateSuspensionAppeal,
     cancelBooking,
     releaseEscrowPayment,
   } = useCherry();
@@ -92,6 +95,7 @@ export function AdminDashboard() {
   const [adminsLoading, setAdminsLoading] = useState(false);
   const [adminSaving, setAdminSaving] = useState(false);
   const [resolutionDrafts, setResolutionDrafts] = useState<Record<string, string>>({});
+  const [appealDrafts, setAppealDrafts] = useState<Record<string, { status: SuspensionAppealStatus; response: string }>>({});
   const [inspectedChats, setInspectedChats] = useState<Record<string, InspectedChatState>>({});
 
   useEffect(() => {
@@ -421,6 +425,7 @@ export function AdminDashboard() {
             {adminRoute === 'bookings' && 'Booking operations'}
             {adminRoute === 'revenue' && 'Revenue & escrow ledger'}
             {adminRoute === 'reports' && 'Reports & disputes'}
+            {adminRoute === 'appeals' && 'Suspension appeals'}
             {adminRoute === 'admins' && 'Administrator access'}
           </h1>
         </div>
@@ -1257,6 +1262,71 @@ export function AdminDashboard() {
             })
           )}
         </div>
+      )}
+
+      {adminRoute === 'appeals' && (
+        <section className="space-y-4">
+          <div className="rounded-2xl border border-[#F0DEE5] bg-gradient-to-r from-[#FFF5F8] via-white to-[#FFF9FA] p-4 sm:p-5 flex items-start gap-3">
+            <div className="h-10 w-10 rounded-[14px] bg-[#F7E9ED] text-[#C13F69] flex items-center justify-center shrink-0">
+              <Mail className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="font-display text-lg font-semibold text-[#351923]">Account suspension appeals</h2>
+              <p className="mt-0.5 text-sm text-[#7D6976]">Review messages from suspended members and record your decision or response.</p>
+            </div>
+          </div>
+          {suspensionAppeals.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-[#E6D4DC] bg-white/80 p-10 text-center">
+              <Mail className="mx-auto h-8 w-8 text-[#C13F69]/60" />
+              <p className="mt-3 text-sm font-medium text-[#6B5362]">No appeals have been submitted.</p>
+            </div>
+          ) : suspensionAppeals.map((appeal) => {
+            const draft = appealDrafts[appeal.id] ?? { status: appeal.status, response: appeal.adminResponse };
+            return (
+              <article key={appeal.id} className="rounded-2xl border border-[#EFE0E7] bg-white p-4 sm:p-5 shadow-[0_8px_24px_-18px_rgba(53,25,35,0.25)] space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="font-semibold text-[#351923]">{appeal.displayName}</h3>
+                      <span className="rounded-full bg-[#F7E9ED] px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-[#8F294E]">{appeal.role}</span>
+                      <span className="rounded-full bg-[#FFF5E8] px-2.5 py-1 text-[10px] font-semibold capitalize text-[#8D5A20]">{appeal.status}</span>
+                    </div>
+                    <p className="mt-1 text-xs text-[#7D6976]">{appeal.email} · {formatRelativeTime(appeal.createdAt)}</p>
+                  </div>
+                  <select
+                    value={draft.status}
+                    onChange={(event) => setAppealDrafts((prev) => ({ ...prev, [appeal.id]: { ...draft, status: event.target.value as SuspensionAppealStatus } }))}
+                    aria-label={`Appeal status for ${appeal.displayName}`}
+                    className="h-9 rounded-xl border border-[#E9D9E0] bg-white px-3 text-xs font-medium text-[#49343E]"
+                  >
+                    <option value="submitted">Submitted</option>
+                    <option value="reviewing">Reviewing</option>
+                    <option value="resolved">Resolved</option>
+                    <option value="dismissed">Dismissed</option>
+                  </select>
+                </div>
+                <div className="rounded-xl bg-[#FFF8FA] px-4 py-3 text-sm leading-relaxed text-[#49343E] whitespace-pre-wrap">{appeal.message}</div>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <textarea
+                    value={draft.response}
+                    onChange={(event) => setAppealDrafts((prev) => ({ ...prev, [appeal.id]: { ...draft, response: event.target.value } }))}
+                    placeholder="Optional response to the member…"
+                    maxLength={2000}
+                    rows={2}
+                    className="min-h-[72px] flex-1 rounded-xl border border-[#E9D9E0] bg-white px-3 py-2.5 text-sm text-[#49343E] placeholder:text-[#A3949A]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void adminUpdateSuspensionAppeal(appeal.id, draft.status, draft.response)}
+                    className="h-10 self-end rounded-xl bg-[#C13F69] px-4 text-xs font-semibold text-white hover:bg-[#9F3154]"
+                  >
+                    Save review
+                  </button>
+                </div>
+              </article>
+            );
+          })}
+        </section>
       )}
 
       {adminRoute === 'admins' && (

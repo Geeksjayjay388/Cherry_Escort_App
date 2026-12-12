@@ -40,7 +40,24 @@ export type AdminRoute =
   | 'bookings'
   | 'revenue'
   | 'reports'
+  | 'appeals'
   | 'admins';
+
+export type SuspensionAppealStatus = 'submitted' | 'reviewing' | 'resolved' | 'dismissed';
+
+export interface SuspensionAppeal {
+  id: string;
+  userId: string;
+  displayName: string;
+  email: string;
+  contactInfo: string;
+  role: 'client' | 'provider';
+  message: string;
+  status: SuspensionAppealStatus;
+  adminResponse: string;
+  createdAt: string;
+  updatedAt: string;
+}
 
 export interface AdminAccount {
   userId: string;

@@ -3,6 +3,7 @@ import { CherryProvider, useCherry } from './context/CherryContext';
 import { AppShell } from './layouts/AppShell';
 import { ToastContainer } from './components/ToastContainer';
 import { CherryLogo } from './components/CherryLogo';
+import { SuspendedAccountPage } from './pages/shared/SuspendedAccountPage';
 import { AgeGateModal, AgeGateStatus } from './components/AgeGateModal';
 
 const AuthExperience = lazy(() => import('./pages/auth/AuthExperience').then((m) => ({ default: m.AuthExperience })));
@@ -143,13 +144,7 @@ function CherryRouter() {
     (userAccount?.role === 'provider' && activeProvider?.accountStatus === 'suspended');
 
   if (accountIsSuspended) {
-    return (
-      <main className="min-h-screen flex items-center justify-center bg-[#FFF8FA] px-6 text-center">
-        <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-[#38222D]">
-          ACCOUNT SUSPENDED
-        </h1>
-      </main>
-    );
+    return <SuspendedAccountPage />;
   }
 
   const renderScreen = () => {

@@ -8,6 +8,7 @@ import {
   Inbox,
   LayoutDashboard,
   LogOut,
+  Mail,
   MapPin,
   MessageCircle,
   Shield,
@@ -98,6 +99,7 @@ export function AppShell({ children }: AppShellProps) {
     pendingProviderRequestsCount,
     pendingAdminVerificationsCount,
     openAdminReportsCount,
+    suspensionAppeals,
     setEmergencyModalOpen,
     logout,
   } = useCherry();
@@ -127,6 +129,7 @@ export function AppShell({ children }: AppShellProps) {
     { id: 'bookings', label: 'Bookings', icon: CalendarCheck },
     { id: 'revenue', label: 'Revenue & Escrow', icon: Coins },
     { id: 'reports', label: 'Reports', icon: ShieldAlert, badge: openAdminReportsCount },
+    { id: 'appeals', label: 'Suspension appeals', icon: Mail, badge: suspensionAppeals.filter((appeal) => appeal.status === 'submitted' || appeal.status === 'reviewing').length },
     { id: 'admins', label: 'Administrators', icon: UserPlus },
   ];
 
@@ -162,6 +165,7 @@ export function AppShell({ children }: AppShellProps) {
       bookings: 'All bookings',
       revenue: 'Revenue & escrow ledger',
       reports: 'Reports & disputes',
+      appeals: 'Suspension appeals',
       admins: 'Administrator access',
     };
     return map[adminRoute];
@@ -209,7 +213,7 @@ export function AppShell({ children }: AppShellProps) {
       ? ['home', 'explore', 'bookings', 'messages', 'profile']
       : role === 'provider'
       ? ['dashboard', 'requests', 'bookings', 'earnings', 'profile']
-      : ['overview', 'providers', 'users', 'bookings', 'revenue', 'reports', 'admins'];
+      : ['overview', 'providers', 'users', 'bookings', 'revenue', 'reports', 'appeals', 'admins'];
     const currentRoute = role === 'client' && clientRoute === 'provider-detail' ? 'explore'
       : role === 'client' ? clientRoute
       : role === 'provider' ? providerRoute
@@ -275,6 +279,9 @@ export function AppShell({ children }: AppShellProps) {
         ? 'Online · Nairobi'
         : 'Offline'
       : 'Executive console';
+  const cityLabel =
+    (role === 'provider' ? activeProvider?.city : userAccount?.city) || 'Nairobi, Kenya';
+  const cityName = cityLabel.replace(/,\s*Kenya$/i, '');
   const avatarSrc = role === 'provider'
     ? activeProvider ? getPrimaryPhoto(activeProvider) : userAccount?.avatarUrl
     : userAccount?.avatarUrl;
@@ -296,7 +303,7 @@ export function AppShell({ children }: AppShellProps) {
             }}
             className="focus:outline-none transition-transform duration-150 hover:scale-[1.02] active:scale-[0.98]"
           >
-            <CherryLogo size="md" variant="light" />
+            <CherryLogo size="md" variant="light" showTagline />
           </button>
           <span className="text-xs font-semibold tracking-wide text-[#E6A4B8]">
             Kenya
@@ -489,9 +496,9 @@ export function AppShell({ children }: AppShellProps) {
               className="lg:hidden shrink-0"
               aria-label="Go to home"
             >
-              <CherryLogo size="sm" variant="dark" />
+              <CherryLogo size="sm" variant="dark" showTagline />
             </button>
-            <div className="min-w-0">
+            <div className="hidden min-w-0 sm:block">
               <p className="truncate text-[13px] font-semibold leading-tight tracking-[-0.02em] text-[#351923] sm:text-sm">{pageTitle}</p>
               <p className="mt-0.5 flex min-w-0 items-center gap-1 truncate text-[10px] font-medium leading-tight text-[#8D8187] sm:text-[11px]">
                 {role === 'client' ? <MapPin className="h-3 w-3 shrink-0 text-[#C13F69]" /> : role === 'provider' ? <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${activeProvider?.isOnline ? 'bg-emerald-500' : 'bg-[#A69BA0]'}`} /> : <ShieldCheck className="h-3 w-3 shrink-0 text-[#C13F69]" />}
@@ -500,8 +507,25 @@ export function AppShell({ children }: AppShellProps) {
             </div>
           </div>
 
+          <div className="hidden xl:flex flex-1 items-center justify-center px-4">
+            <div className="inline-flex items-center gap-2 rounded-full border border-[#F0DEE5] bg-[#FFF8FA]/85 px-3.5 py-2 shadow-[0_4px_14px_rgba(53,25,35,0.045)]">
+              <CherryLogo size="sm" variant="dark" iconOnly />
+              <span className="text-[11px] font-semibold tracking-wide text-[#8F294E]">Good company. Better moments.</span>
+            </div>
+          </div>
+
           {/* Right actions */}
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+            <div
+              title={cityLabel}
+              aria-label={`Location: ${cityLabel}`}
+              className="inline-flex h-8 max-w-[82px] sm:h-9 sm:max-w-none items-center gap-1 sm:gap-1.5 rounded-full border border-[#F0DEE5] bg-gradient-to-b from-white to-[#FFF5F8] px-2 sm:px-3 text-[10px] sm:text-[11px] font-semibold text-[#71364C] shadow-[0_3px_10px_rgba(53,25,35,0.045)]"
+            >
+              <MapPin className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0 text-[#C13F69]" />
+              <span className="truncate">{cityName}</span>
+              <span className="hidden sm:inline shrink-0 text-[#A98B98]">· Kenya</span>
+            </div>
+
             {isSystemAdmin && (
               <button
                 type="button"

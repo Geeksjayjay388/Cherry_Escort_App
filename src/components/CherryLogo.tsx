@@ -103,8 +103,8 @@ export function CherryLogo({
             cherry
           </span>
           {showTagline && (
-            <span className={`text-[9px] sm:text-[10px] font-medium tracking-[0.12em] uppercase leading-none ${variant === 'light' ? 'text-white/70' : 'text-[#8D8187]'}`}>
-              Good company, thoughtfully found
+            <span className={`text-[7px] sm:text-[9px] font-semibold tracking-[0.02em] sm:tracking-[0.06em] uppercase leading-none ${variant === 'light' ? 'text-white/70' : 'text-[#8D8187]'}`}>
+              Good company. Better moments.
             </span>
           )}
         </span>

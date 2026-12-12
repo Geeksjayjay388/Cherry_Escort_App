@@ -21,6 +21,8 @@ import {
   ProviderService,
   SafetyReport,
   SwipeRecord,
+  SuspensionAppeal,
+  SuspensionAppealStatus,
   ToastItem,
   UserRole,
   VerificationStatus,
@@ -72,6 +74,7 @@ export interface CherryContextValue {
   notifications: AppNotification[];
   swipes: SwipeRecord[];
   reports: SafetyReport[];
+  suspensionAppeals: SuspensionAppeal[];
   providerReviews: ProviderReview[];
   // Location & Nearby
   selectedLocation: string;
@@ -199,6 +202,12 @@ export interface CherryContextValue {
   adminAddUserAsAdmin: (email: string) => Promise<boolean>;
   adminUpdateReport: (reportId: string, status: SafetyReport['status'], resolutionNote?: string) => Promise<void>;
   adminDeleteReport: (reportId: string) => Promise<void>;
+  submitSuspensionAppeal: (message: string, contactInfo?: string) => Promise<boolean>;
+  adminUpdateSuspensionAppeal: (
+    appealId: string,
+    status: SuspensionAppealStatus,
+    adminResponse: string
+  ) => Promise<void>;
 }
 
 export const CherryContext = createContext<CherryContextValue | null>(null);

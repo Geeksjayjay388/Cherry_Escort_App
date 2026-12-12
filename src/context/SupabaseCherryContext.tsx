@@ -22,6 +22,8 @@ import {
   ProviderService,
   SafetyReport,
   SwipeRecord,
+  SuspensionAppeal,
+  SuspensionAppealStatus,
   ToastItem,
   UserRole,
   VerificationStatus,
@@ -290,6 +292,22 @@ function mapReportRow(row: Record<string, any>): SafetyReport {
   };
 }
 
+function mapSuspensionAppealRow(row: Record<string, any>): SuspensionAppeal {
+  return {
+    id: String(row.id || ''),
+    userId: String(row.user_id || ''),
+    displayName: String(row.display_name || 'Cherry member'),
+    email: String(row.email || ''),
+    contactInfo: String(row.contact_info || ''),
+    role: row.role === 'provider' ? 'provider' : 'client',
+    message: String(row.message || ''),
+    status: (row.status || 'submitted') as SuspensionAppealStatus,
+    adminResponse: String(row.admin_response || ''),
+    createdAt: String(row.created_at || new Date().toISOString()),
+    updatedAt: String(row.updated_at || new Date().toISOString()),
+  };
+}
+
 export function SupabaseCherryProvider({ children }: { children: React.ReactNode }) {
   const sb = supabase!;
   const [authReady, setAuthReady] = useState(false);
@@ -313,6 +331,7 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [swipes, setSwipes] = useState<SwipeRecord[]>([]);
   const [reports, setReports] = useState<SafetyReport[]>([]);
+  const [suspensionAppeals, setSuspensionAppeals] = useState<SuspensionAppeal[]>([]);
   const [providerReviews, setProviderReviews] = useState<ProviderReview[]>([]);
 
   const [clientRoute, setClientRoute] = useState<ClientRoute>('home');
@@ -940,6 +959,33 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
       void sb.removeChannel(channel);
     };
   }, [sb, authReady, firebaseUser?.uid, needsOnboarding, adminViewActive, refreshReports]);
+
+  const refreshSuspensionAppeals = useCallback(async () => {
+    if (!firebaseUser?.uid) {
+      setSuspensionAppeals([]);
+      return;
+    }
+    const query = sb.from('suspension_appeals').select('*').order('created_at', { ascending: false }).limit(200);
+    const { data, error } = isSystemAdmin && adminViewActive
+      ? await query
+      : await query.eq('user_id', firebaseUser.uid).limit(20);
+    if (!error && data) setSuspensionAppeals(data.map(mapSuspensionAppealRow));
+  }, [sb, firebaseUser?.uid, isSystemAdmin, adminViewActive]);
+
+  useEffect(() => {
+    if (!authReady || !firebaseUser?.uid) {
+      setSuspensionAppeals([]);
+      return;
+    }
+    void refreshSuspensionAppeals();
+    const channel = sb
+      .channel(`sb-suspension-appeals-${firebaseUser.uid}-${adminViewActive ? 'admin' : 'user'}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'suspension_appeals' }, () => {
+        void refreshSuspensionAppeals();
+      })
+      .subscribe();
+    return () => { void sb.removeChannel(channel); };
+  }, [sb, authReady, firebaseUser?.uid, adminViewActive, refreshSuspensionAppeals]);
 
   // Admin-only Users list
   const refreshAllUsers = useCallback(async () => {
@@ -3457,6 +3503,49 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
     [sb, pushToast, refreshReports]
   );
 
+  const submitSuspensionAppeal = useCallback(async (message: string, contactInfo = '') => {
+    const uid = firebaseUser?.uid;
+    const trimmedMessage = message.trim().slice(0, 3000);
+    if (!uid || !userAccount || trimmedMessage.length < 20) return false;
+    const { error } = await sb.from('suspension_appeals').insert({
+      user_id: uid,
+      display_name: userAccount.displayName,
+      email: userAccount.email || firebaseUser.email || '',
+      contact_info: contactInfo.trim().slice(0, 200),
+      role: userAccount.role,
+      message: trimmedMessage,
+    });
+    if (error) {
+      pushToast({
+        title: 'Appeal could not be sent',
+        description: error.message,
+        variant: 'error',
+      });
+      return false;
+    }
+    await refreshSuspensionAppeals();
+    return true;
+  }, [sb, firebaseUser?.uid, firebaseUser?.email, userAccount, pushToast, refreshSuspensionAppeals]);
+
+  const adminUpdateSuspensionAppeal = useCallback(async (
+    appealId: string,
+    status: SuspensionAppealStatus,
+    adminResponse: string
+  ) => {
+    if (!isSystemAdmin || !adminViewActive) return;
+    const { error } = await sb.from('suspension_appeals').update({
+      status,
+      admin_response: adminResponse.trim().slice(0, 2000),
+      updated_at: new Date().toISOString(),
+    }).eq('id', appealId);
+    if (error) {
+      pushToast({ title: 'Appeal update failed', description: error.message, variant: 'error' });
+      return;
+    }
+    await refreshSuspensionAppeals();
+    pushToast({ title: 'Appeal review saved', variant: 'success' });
+  }, [sb, isSystemAdmin, adminViewActive, refreshSuspensionAppeals, pushToast]);
+
   const adminDeleteReport = useCallback(
     async (reportId: string) => {
       setReports((prev) => prev.filter((r) => r.id !== reportId));
@@ -3488,6 +3577,7 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
     notifications,
     swipes,
     reports,
+    suspensionAppeals,
     providerReviews,
     selectedLocation,
     setSelectedLocation,
@@ -3577,6 +3667,8 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
     adminAddUserAsAdmin,
     adminUpdateReport,
     adminDeleteReport,
+    submitSuspensionAppeal,
+    adminUpdateSuspensionAppeal,
   };
 
   return <CherryContext.Provider value={value}>{children}</CherryContext.Provider>;
