@@ -39,7 +39,14 @@ export type AdminRoute =
   | 'users'
   | 'bookings'
   | 'revenue'
-  | 'reports';
+  | 'reports'
+  | 'admins';
+
+export interface AdminAccount {
+  userId: string;
+  email: string;
+  role: string;
+}
 
 export interface ProviderPhoto {
   id: string;

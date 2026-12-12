@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Bar,
   BarChart,
@@ -22,6 +22,7 @@ import {
   ShieldAlert,
   Star,
   Trash2,
+  UserPlus,
   X,
 } from 'lucide-react';
 import {
@@ -45,6 +46,7 @@ import {
   KES_PER_USD,
 } from '../../utils/format';
 import { SafeImage } from '../../components/SafeImage';
+import { AdminAccount } from '../../types';
 
 const PIE_COLORS = ['#F42E85', '#25131F', '#FF8DB7', '#D91F55', '#9C6B84'];
 
@@ -75,6 +77,8 @@ export function AdminDashboard() {
     adminSetProviderVerification,
     adminToggleProviderFeatured,
     adminSetAccountStatus,
+    adminListAccounts,
+    adminAddUserAsAdmin,
     adminUpdateReport,
     adminDeleteReport,
     cancelBooking,
@@ -83,8 +87,38 @@ export function AdminDashboard() {
 
   const [bookingStatusFilter, setBookingStatusFilter] = useState<string>('all');
   const [verificationBusyId, setVerificationBusyId] = useState<string | null>(null);
+  const [adminAccounts, setAdminAccounts] = useState<AdminAccount[]>([]);
+  const [adminEmail, setAdminEmail] = useState('');
+  const [adminsLoading, setAdminsLoading] = useState(false);
+  const [adminSaving, setAdminSaving] = useState(false);
   const [resolutionDrafts, setResolutionDrafts] = useState<Record<string, string>>({});
   const [inspectedChats, setInspectedChats] = useState<Record<string, InspectedChatState>>({});
+
+  useEffect(() => {
+    if (adminRoute !== 'admins') return;
+    let mounted = true;
+    setAdminsLoading(true);
+    void adminListAccounts().then((rows) => {
+      if (mounted) setAdminAccounts(rows);
+    }).finally(() => {
+      if (mounted) setAdminsLoading(false);
+    });
+    return () => { mounted = false; };
+  }, [adminRoute, adminListAccounts]);
+
+  const handleAddAdmin = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setAdminSaving(true);
+    try {
+      const added = await adminAddUserAsAdmin(adminEmail);
+      if (added) {
+        setAdminEmail('');
+        setAdminAccounts(await adminListAccounts());
+      }
+    } finally {
+      setAdminSaving(false);
+    }
+  };
 
   const toggleInspectChat = async (reportId: string, conversationId: string) => {
     const existing = inspectedChats[reportId];
@@ -387,6 +421,7 @@ export function AdminDashboard() {
             {adminRoute === 'bookings' && 'Booking operations'}
             {adminRoute === 'revenue' && 'Revenue & escrow ledger'}
             {adminRoute === 'reports' && 'Reports & disputes'}
+            {adminRoute === 'admins' && 'Administrator access'}
           </h1>
         </div>
       </div>
@@ -1221,6 +1256,65 @@ export function AdminDashboard() {
               );
             })
           )}
+        </div>
+      )}
+
+      {adminRoute === 'admins' && (
+        <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(320px,0.8fr)]">
+          <section className="rounded-2xl border border-[#EFE0E7] bg-white p-5 sm:p-6 space-y-4">
+            <div>
+              <h2 className="font-display text-xl font-semibold text-[#25131F]">Current administrators</h2>
+              <p className="mt-1 text-sm text-[#6B5362]">These accounts can access the moderation and platform settings area.</p>
+            </div>
+            {adminsLoading ? (
+              <p className="py-5 text-sm text-[#6B5362]">Loading administrator accounts…</p>
+            ) : adminAccounts.length === 0 ? (
+              <p className="py-5 text-sm text-[#6B5362]">No administrator accounts were returned.</p>
+            ) : (
+              <ul className="divide-y divide-[#EFE0E7]">
+                {adminAccounts.map((account) => (
+                  <li key={account.userId} className="flex items-center justify-between gap-3 py-3">
+                    <span className="min-w-0 truncate text-sm font-medium text-[#25131F]">{account.email}</span>
+                    <span className="shrink-0 rounded-full bg-[#EEF7FF] px-2.5 py-1 text-[11px] font-semibold capitalize text-[#1769AA]">{account.role}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          <section className="rounded-2xl border border-[#EFE0E7] bg-white p-5 sm:p-6">
+            <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-2xl bg-[#EEF7FF] text-[#1685D1]">
+              <UserPlus className="h-5 w-5" />
+            </div>
+            <h2 className="font-display text-xl font-semibold text-[#25131F]">Add an administrator</h2>
+            <p className="mt-1 text-sm leading-relaxed text-[#6B5362]">
+              Enter the email address on their Cherry account. They must sign in and finish account setup first. Admin access is available on their next sign-in.
+            </p>
+            <form onSubmit={(event) => void handleAddAdmin(event)} className="mt-5 space-y-3">
+              <label htmlFor="new-admin-email" className="block text-xs font-semibold text-[#43303C]">Cherry account email</label>
+              <input
+                id="new-admin-email"
+                type="email"
+                required
+                value={adminEmail}
+                onChange={(event) => setAdminEmail(event.target.value)}
+                placeholder="name@example.com"
+                autoComplete="email"
+                className="h-11 w-full rounded-xl border border-[#EFE0E7] px-3.5 text-sm outline-none transition focus:border-[#1D9BF0] focus:ring-2 focus:ring-[#1D9BF0]/15"
+              />
+              <button
+                type="submit"
+                disabled={adminSaving}
+                className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#25131F] px-4 text-sm font-semibold text-white transition hover:bg-[#49283B] disabled:cursor-wait disabled:opacity-60"
+              >
+                <UserPlus className="h-4 w-4" />
+                {adminSaving ? 'Adding…' : 'Grant admin access'}
+              </button>
+            </form>
+            <p className="mt-3 text-[11px] leading-relaxed text-[#8A7280]">
+              Only existing administrators can grant this access. Clients and companions continue using their regular accounts unless explicitly added here.
+            </p>
+          </section>
         </div>
       )}
     </div>

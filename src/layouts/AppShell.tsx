@@ -14,6 +14,7 @@ import {
   ShieldCheck,
   User,
   UserCheck,
+  UserPlus,
   Users,
 } from 'lucide-react';
 import { useCherry } from '../hooks/useCherry';
@@ -77,6 +78,7 @@ export function AppShell({ children }: AppShellProps) {
     { id: 'bookings', label: 'Bookings', icon: CalendarCheck },
     { id: 'revenue', label: 'Revenue & Escrow', icon: Coins },
     { id: 'reports', label: 'Reports', icon: ShieldAlert, badge: openAdminReportsCount },
+    { id: 'admins', label: 'Administrators', icon: UserPlus },
   ];
 
   const pageTitle = (() => {
@@ -111,6 +113,7 @@ export function AppShell({ children }: AppShellProps) {
       bookings: 'All bookings',
       revenue: 'Revenue & escrow ledger',
       reports: 'Reports & disputes',
+      admins: 'Administrator access',
     };
     return map[adminRoute];
   })();

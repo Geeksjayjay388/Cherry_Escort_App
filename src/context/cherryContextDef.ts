@@ -1,6 +1,7 @@
 import { createContext } from 'react';
 import {
   AccountStatus,
+  AdminAccount,
   AdminRoute,
   AppNotification,
   AvailabilityDay,
@@ -194,6 +195,8 @@ export interface CherryContextValue {
   adminSetProviderVerification: (providerId: string, status: VerificationStatus) => Promise<void>;
   adminToggleProviderFeatured: (providerId: string) => Promise<void>;
   adminSetAccountStatus: (type: 'client' | 'provider', id: string, status: AccountStatus) => Promise<void>;
+  adminListAccounts: () => Promise<AdminAccount[]>;
+  adminAddUserAsAdmin: (email: string) => Promise<boolean>;
   adminUpdateReport: (reportId: string, status: SafetyReport['status'], resolutionNote?: string) => Promise<void>;
   adminDeleteReport: (reportId: string) => Promise<void>;
 }

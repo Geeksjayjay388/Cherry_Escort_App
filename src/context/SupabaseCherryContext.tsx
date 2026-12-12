@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { User as SupabaseUser } from '@supabase/supabase-js';
 import {
   AccountStatus,
+  AdminAccount,
   AdminRoute,
   AppNotification,
   AvailabilityDay,
@@ -3197,20 +3198,32 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
       }
 
       const nowIso = new Date().toISOString();
-      const { data, error } = await sb
+      const { error: updateError } = await sb
         .from('providers')
         .update({ verification_status: status, updated_at: nowIso })
-        .eq('id', providerId)
-        .select('id, verification_status')
-        .maybeSingle();
+        .eq('id', providerId);
 
-      if (error || !data) {
-        console.error('Could not update companion verification:', error);
+      if (updateError) {
+        console.error('Could not update companion verification:', updateError);
         pushToast({
           title: 'Verification update failed',
-          description: error?.message || 'The database did not confirm the update. Check admin permissions and try again.',
+          description: updateError.message || 'Supabase rejected the update. Check the admin role and row level security policies.',
           variant: 'error',
         });
+        return;
+      }
+
+      // Supabase can return an empty update response when RLS filters the row without an error.
+      // Read the row back before showing approval as successful.
+      const { data: savedRow, error: readError } = await sb
+        .from('providers')
+        .select('verification_status')
+        .eq('id', providerId)
+        .maybeSingle();
+      if (readError || savedRow?.verification_status !== status) {
+        const reason = readError?.message || 'No matching row was updated. Confirm this admin account is listed in public.admins and the providers_update_owner_or_admin policy is installed.';
+        console.error('Companion verification was not confirmed:', reason);
+        pushToast({ title: 'Approval was not saved', description: reason, variant: 'error' });
         return;
       }
 
@@ -3290,6 +3303,75 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
     },
     [sb, pushToast]
   );
+
+  const adminListAccounts = useCallback(async (): Promise<AdminAccount[]> => {
+    if (!isSystemAdmin || !adminViewActive) return [];
+    const { data, error } = await sb.from('admins').select('user_id, email, role').order('email');
+    if (error) {
+      pushToast({ title: 'Could not load administrators', description: error.message, variant: 'error' });
+      return [];
+    }
+    return (data || []).map((row) => ({
+      userId: String(row.user_id),
+      email: String(row.email),
+      role: String(row.role || 'admin'),
+    }));
+  }, [sb, isSystemAdmin, adminViewActive, pushToast]);
+
+  const adminAddUserAsAdmin = useCallback(async (email: string): Promise<boolean> => {
+    if (!isSystemAdmin || !adminViewActive) {
+      pushToast({ title: 'Admin access required', description: 'Only an existing admin can grant admin access.', variant: 'error' });
+      return false;
+    }
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!normalizedEmail) return false;
+
+    const { data: userRow, error: userError } = await sb
+      .from('users')
+      .select('id, email, display_name')
+      .ilike('email', normalizedEmail)
+      .maybeSingle();
+    if (userError || !userRow) {
+      pushToast({
+        title: 'Account not found',
+        description: userError?.message || 'They need to sign in and finish creating their Cherry account before you can grant admin access.',
+        variant: 'error',
+      });
+      return false;
+    }
+
+    const { error: grantError } = await sb.from('admins').upsert({
+      user_id: userRow.id,
+      email: normalizedEmail,
+      role: 'admin',
+      updated_at: new Date().toISOString(),
+    }, { onConflict: 'user_id' });
+    if (grantError) {
+      pushToast({ title: 'Could not add administrator', description: grantError.message, variant: 'error' });
+      return false;
+    }
+
+    const { data: adminRow, error: confirmError } = await sb
+      .from('admins')
+      .select('user_id')
+      .eq('user_id', userRow.id)
+      .maybeSingle();
+    if (confirmError || !adminRow) {
+      pushToast({
+        title: 'Admin access was not confirmed',
+        description: confirmError?.message || 'Supabase did not return the new admin record. Check the admins_manage policy.',
+        variant: 'error',
+      });
+      return false;
+    }
+
+    pushToast({
+      title: 'Administrator added',
+      description: `${normalizedEmail} can access the admin console the next time they sign in.`,
+      variant: 'success',
+    });
+    return true;
+  }, [sb, isSystemAdmin, adminViewActive, pushToast]);
 
   const adminUpdateReport = useCallback(
     async (reportId: string, status: SafetyReport['status'], resolutionNote?: string) => {
@@ -3423,6 +3505,8 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
     adminSetProviderVerification,
     adminToggleProviderFeatured,
     adminSetAccountStatus,
+    adminListAccounts,
+    adminAddUserAsAdmin,
     adminUpdateReport,
     adminDeleteReport,
   };
