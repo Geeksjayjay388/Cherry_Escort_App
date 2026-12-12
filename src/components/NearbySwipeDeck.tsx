@@ -223,7 +223,6 @@ export function NearbySwipeDeck({
 }: NearbySwipeDeckProps) {
   const { currency, getProviderDistanceKm, recordSwipe, swipes } = useCherry();
   const [dismissedIds, setDismissedIds] = useState<string[]>([]);
-  const [recentMatch, setRecentMatch] = useState<ProviderProfile | null>(null);
   const [exitDirection, setExitDirection] = useState<-1 | 1>(1);
 
   const deck = useMemo(() => {
@@ -250,7 +249,7 @@ export function NearbySwipeDeck({
     setDismissedIds((prev) => [...prev, swiped.id]);
     void recordSwipe(swiped.id, direction);
     if (direction === 'right') {
-      setRecentMatch(swiped);
+      onMessage(swiped.id);
     }
   };
 
@@ -258,54 +257,6 @@ export function NearbySwipeDeck({
 
   return (
     <div className="space-y-4">
-      <AnimatePresence>
-        {recentMatch && (
-          <motion.div
-            initial={{ opacity: 0, y: -12, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -10, scale: 0.98 }}
-            transition={IOS_SPRING}
-            className="max-w-md mx-auto rounded-[22px] bg-[#25131F]/95 backdrop-blur-xl text-white p-3.5 sm:px-4 flex flex-wrap items-center justify-between gap-3 shadow-[0_14px_34px_rgba(37,19,31,0.28)] border border-white/10"
-          >
-            <div className="flex items-center gap-3 min-w-0">
-              <SafeImage
-                src={getPrimaryPhoto(recentMatch)}
-                alt={recentMatch.displayName}
-                fallbackName={recentMatch.displayName}
-                className="w-10 h-10 rounded-full shrink-0 border border-[#FFB3CA]/60"
-              />
-              <div className="min-w-0">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#FFB3CA]">
-                  Saved to favorites
-                </p>
-                <p className="text-sm font-medium truncate">
-                  Say hello to {recentMatch.displayName}{recentMatch.verificationStatus === 'verified' && <BadgeCheck className="ml-1 inline h-3.5 w-3.5 text-[#1D9BF0] align-[-2px]" aria-label="Verified companion" />} in {recentMatch.neighborhood}
-                </p>
-              </div>
-            </div>
-            <div className="flex items-center gap-1.5 shrink-0">
-              <motion.button
-                whileTap={{ scale: 0.95 }}
-                type="button"
-                onClick={() => onMessage(recentMatch.id)}
-                className="h-9 px-3.5 rounded-full bg-[#C13F69] hover:bg-[#9F3154] text-white text-xs font-semibold inline-flex items-center gap-1.5"
-              >
-                <MessageCircle className="w-3.5 h-3.5" />
-                Text now
-              </motion.button>
-              <button
-                type="button"
-                onClick={() => setRecentMatch(null)}
-                className="p-1.5 text-white/65 hover:text-white rounded-full"
-                aria-label="Close match banner"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
       {!topProvider ? (
         <motion.div
           initial={{ opacity: 0, scale: 0.97 }}
@@ -399,15 +350,15 @@ export function NearbySwipeDeck({
               type="button"
               onClick={() => handleSwipe('right')}
               className="w-14 h-14 rounded-full bg-gradient-to-br from-[#D14B78] to-[#9F3154] text-white shadow-[0_12px_28px_rgba(159,49,84,0.38)] flex items-center justify-center"
-              aria-label="Save and connect"
-              title="Swipe right (Save & Connect)"
+              aria-label={`Connect with ${topProvider.displayName} and open chat`}
+              title="Connect and open chat"
             >
               <Heart className="w-6 h-6 fill-white" />
             </motion.button>
           </div>
 
           <p className="text-center text-xs text-[#7D6976] tabular-nums">
-            Drag card left to pass or right to save &amp; chat · {deck.length} nearby
+            Drag left to pass and see the next companion, or right to connect and open chat · {deck.length} nearby
           </p>
         </div>
       )}

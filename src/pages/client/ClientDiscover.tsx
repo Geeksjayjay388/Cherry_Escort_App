@@ -502,7 +502,7 @@ export function ClientDiscover() {
               ))}
             </div>
           ) : (
-            <div className="grid grid-cols-2 gap-3 sm:gap-5">
+            <div data-cherry-explore-grid="" className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5 lg:gap-4">
               {filteredProviders.map((provider) => (
                 <ProviderCard
                   key={provider.id}

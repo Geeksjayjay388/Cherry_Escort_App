@@ -273,6 +273,24 @@
 }
 
 @media (min-width: 1024px) {
+  [data-cherry-explore-grid] > article {
+    border-radius: 20px;
+    box-shadow: 0 8px 22px -14px rgb(53 25 35 / 24%);
+  }
+
+  [data-cherry-explore-grid] > article > div:first-child {
+    aspect-ratio: 4 / 3.7;
+  }
+
+  [data-cherry-explore-grid] > article > div:last-child {
+    padding: 0.75rem;
+    gap: 0.5rem;
+  }
+
+  [data-cherry-explore-grid] > article > div:last-child > div:last-child button {
+    height: 2.125rem;
+  }
+
   .client-home-main {
     padding-top: 1.5rem;
     overflow-x: visible;
