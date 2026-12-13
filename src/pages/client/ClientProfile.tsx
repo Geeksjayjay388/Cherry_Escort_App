@@ -200,7 +200,7 @@ export function ClientProfile() {
           </svg>
         </div>
 
-        <div className="px-5 sm:px-7 pb-6 -mt-11 sm:-mt-12 relative z-10 flex flex-col sm:flex-row sm:items-end justify-between gap-5">
+        <div className="px-5 sm:px-7 pb-8 -mt-11 sm:-mt-12 relative z-10 flex flex-col sm:flex-row sm:items-end justify-between gap-5">
           <div className="flex flex-col sm:flex-row sm:items-end gap-4">
             {/* Avatar with direct upload button */}
             <div className="relative w-24 h-24 shrink-0">
@@ -245,7 +245,7 @@ export function ClientProfile() {
               />
             </div>
 
-            <div className="pt-1 sm:pb-1 space-y-1.5">
+            <div className="pt-1 sm:pb-1 sm:translate-y-8 space-y-1.5">
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="font-display text-2xl sm:text-3xl font-semibold text-[#351923] tracking-[-0.03em]">
                   {userAccount.displayName}

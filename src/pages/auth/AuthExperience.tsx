@@ -8,7 +8,6 @@ import {
   UserCheck,
 } from 'lucide-react';
 import { useCherry } from '../../hooks/useCherry';
-import { CherryLogo } from '../../components/CherryLogo';
 import {
   ASSET_IMAGES,
   KENYA_CITIES,
@@ -107,6 +106,18 @@ export function AuthExperience() {
 
   // Step 2: Authenticated via Google, create Cherry Client or Companion profile
   if (firebaseUser && needsOnboarding) {
+    if (savingOnboarding) {
+      return (
+        <div className="min-h-screen bg-[#FFF9FA] flex flex-col items-center justify-center gap-4 px-4">
+          <div className="relative flex h-32 w-32 items-center justify-center">
+            <div className="absolute inset-0 rounded-full border-[3px] border-[#FCE7EF]/55 border-t-[#F42E85] animate-spin" />
+            <img src="/cherry.png" alt="Cherry" className="h-20 w-20 object-contain" />
+          </div>
+          <p className="text-sm font-medium text-[#6B5362]">Creating your Cherry profile…</p>
+        </div>
+      );
+    }
+
     return (
       <div className="min-h-screen bg-[#FFF8FB] grid grid-cols-1 lg:grid-cols-12">
         <div className="hidden lg:flex lg:col-span-5 relative bg-[#25131F] text-white flex-col justify-between p-10 overflow-hidden">
@@ -120,7 +131,7 @@ export function AuthExperience() {
             <div className="absolute inset-0 bg-gradient-to-t from-[#25131F]/92 via-[#25131F]/65 to-[#25131F]/45" />
           </div>
           <div className="relative z-10">
-            <CherryLogo size="md" variant="light" />
+            <img src="/Cherry-Brand.png" alt="Cherry — Good company. Better moments." className="h-auto w-56 max-w-full object-contain" />
           </div>
           <div className="relative z-10 space-y-4">
             <p className="font-display text-3xl leading-snug font-semibold text-balance">
@@ -139,7 +150,7 @@ export function AuthExperience() {
         <div className="lg:col-span-7 flex flex-col justify-center px-5 py-8 sm:px-12 lg:px-16">
           <div className="w-full max-w-md mx-auto space-y-6">
             <div className="flex items-center justify-between">
-              <CherryLogo size="sm" variant="dark" />
+              <img src="/Cherry-Brand.png" alt="Cherry — Good company. Better moments." className="h-auto w-40 object-contain" />
               <button
                 type="button"
                 onClick={() => void logout()}
@@ -314,8 +325,8 @@ export function AuthExperience() {
       </div>
 
       {/* Top bar */}
-      <header className="relative z-10 w-full max-w-7xl mx-auto px-5 sm:px-6 lg:px-10 py-5 flex items-center justify-between gap-4">
-        <CherryLogo size="md" variant="light" showTagline />
+      <header className="relative z-10 w-full max-w-7xl mx-auto pl-3 pr-5 sm:pl-5 sm:pr-7 lg:pl-8 lg:pr-10 py-5 flex items-center justify-between gap-4">
+        <img src="/Cherry-Brand.png" alt="Cherry — Good company. Better moments." className="h-auto w-64 sm:w-72 lg:w-80 object-contain object-left" />
         <div className="flex items-center gap-3">
           <span className="hidden sm:inline-flex items-center gap-1.5 text-xs text-[#FF8DB7] font-medium">
             <MapPin className="w-3.5 h-3.5" />
@@ -333,7 +344,7 @@ export function AuthExperience() {
       </header>
 
       {/* Main Content */}
-      <main className="relative z-10 flex-1 w-full max-w-7xl mx-auto px-5 sm:px-6 lg:px-10 py-6 lg:py-12 flex items-center">
+      <main className="relative z-10 flex-1 w-full max-w-7xl mx-auto pl-4 pr-6 sm:pl-6 sm:pr-8 lg:pl-10 lg:pr-12 py-6 lg:py-12 flex items-center">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center w-full">
           <div className="lg:col-span-10 space-y-6">
             <p className="text-xs sm:text-sm text-[#FF8DB7] font-medium tracking-wide">
@@ -438,7 +449,7 @@ export function AuthExperience() {
         </div>
       </main>
 
-      <footer className="relative z-10 w-full max-w-7xl mx-auto px-5 sm:px-6 lg:px-10 py-4 border-t border-white/12 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-xs text-white/65">
+      <footer className="relative z-10 w-full max-w-7xl mx-auto pl-4 pr-6 sm:pl-6 sm:pr-8 lg:pl-10 lg:pr-12 py-4 border-t border-white/12 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-xs text-white/65">
         <span>cherry · Strictly 18+ adults · Kenya-wide curated companionship</span>
         <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <a href="/terms" className="underline underline-offset-2 hover:text-white">Terms &amp; Conditions</a>

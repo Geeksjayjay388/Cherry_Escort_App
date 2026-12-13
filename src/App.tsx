@@ -3,7 +3,6 @@ import { CheckCircle2, Sparkles } from 'lucide-react';
 import { CherryProvider, useCherry } from './context/CherryContext';
 import { AppShell } from './layouts/AppShell';
 import { ToastContainer } from './components/ToastContainer';
-import { CherryLogo } from './components/CherryLogo';
 import { SuspendedAccountPage } from './pages/shared/SuspendedAccountPage';
 import { LegalInfoPage } from './pages/shared/LegalInfoPage';
 import { AgeGateModal, AgeGateStatus } from './components/AgeGateModal';
@@ -140,8 +139,10 @@ function CherryRouter() {
   if (!authReady) {
     return (
       <div className="min-h-screen bg-[#FFF9FA] flex flex-col items-center justify-center gap-4 px-4">
-        <CherryLogo size="lg" variant="dark" />
-        <div className="w-7 h-7 rounded-full border-2 border-[#FCE7EF] border-t-[#F42E85] animate-spin" />
+        <div className="relative flex h-32 w-32 items-center justify-center">
+          <div className="absolute inset-0 rounded-full border-[3px] border-[#FCE7EF]/45 border-t-[#F42E85] animate-spin" />
+          <img src="/cherry.png" alt="Cherry" className="h-20 w-20 object-contain" />
+        </div>
         <p className="text-xs text-[#6B5362]">Loading Kenya-wide marketplace...</p>
       </div>
     );
@@ -270,7 +271,10 @@ export default function App() {
     <Suspense
       fallback={
         <div className="min-h-screen bg-[#FFF9FA] flex items-center justify-center">
-          <div className="w-7 h-7 rounded-full border-2 border-[#FCE7EF] border-t-[#F42E85] animate-spin" />
+          <div className="relative flex h-24 w-24 items-center justify-center">
+            <div className="absolute inset-0 rounded-full border-[3px] border-[#FCE7EF]/45 border-t-[#F42E85] animate-spin" />
+            <img src="/cherry.png" alt="Cherry" className="h-14 w-14 object-contain" />
+          </div>
         </div>
       }
     >

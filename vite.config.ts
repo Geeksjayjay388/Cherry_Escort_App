@@ -41,10 +41,7 @@ export default defineConfig(({mode}) => {
         registerType: 'autoUpdate',
         includeAssets: [
           'icon.svg',
-          'apple-touch-icon.png',
-          'pwa-192x192.png',
-          'pwa-512x512.png',
-          'pwa-maskable-512x512.png',
+          'PWA-icon.png',
         ],
         manifest: {
           id: '/',
@@ -59,22 +56,10 @@ export default defineConfig(({mode}) => {
           scope: '/',
           icons: [
             {
-              src: '/pwa-192x192.png',
-              sizes: '192x192',
+              src: '/PWA-icon.png',
+              sizes: '1254x1254',
               type: 'image/png',
               purpose: 'any',
-            },
-            {
-              src: '/pwa-512x512.png',
-              sizes: '512x512',
-              type: 'image/png',
-              purpose: 'any',
-            },
-            {
-              src: '/pwa-maskable-512x512.png',
-              sizes: '512x512',
-              type: 'image/png',
-              purpose: 'maskable',
             },
           ],
         },

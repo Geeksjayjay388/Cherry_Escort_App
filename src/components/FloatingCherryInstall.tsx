@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
-import { CherryLogo } from './CherryLogo';
 
 const INSTALL_DISMISSED_KEY = 'cherry_get_app_dismissed_v1';
 
@@ -63,7 +62,7 @@ export function FloatingCherryInstall() {
         title="Get the Cherry app"
       >
         <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-white/15 border border-white/20 flex items-center justify-center shrink-0">
-          <CherryLogo size="sm" variant="light" iconOnly />
+          <img src="/cherry.png" alt="" className="h-6 w-6 object-contain" />
         </span>
         <span className="text-xs sm:text-sm font-semibold whitespace-nowrap">Get App</span>
       </a>

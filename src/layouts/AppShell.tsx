@@ -18,7 +18,6 @@ import {
   Users,
 } from 'lucide-react';
 import { useCherry } from '../hooks/useCherry';
-import { CherryLogo } from '../components/CherryLogo';
 import { SafeImage } from '../components/SafeImage';
 import { getPrimaryPhoto } from '../utils/format';
 import { AdminRoute, ClientRoute, ProviderRoute } from '../types';
@@ -299,7 +298,7 @@ export function AppShell({ children }: AppShellProps) {
             }}
             className="focus:outline-none transition-transform duration-150 hover:scale-[1.02] active:scale-[0.98]"
           >
-            <CherryLogo size="md" variant="light" showTagline />
+            <img src="/Cherry-Brand.png" alt="Cherry — Good company. Better moments." className="h-auto w-[190px] max-w-[calc(100%-52px)] object-contain" />
           </button>
           <span className="text-xs font-semibold tracking-wide text-[#E6A4B8]">
             Kenya
@@ -476,7 +475,7 @@ export function AppShell({ children }: AppShellProps) {
               className="lg:hidden shrink-0"
               aria-label="Go to home"
             >
-              <CherryLogo size="sm" variant="dark" showTagline />
+              <img src="/Cherry-Brand.png" alt="Cherry — Good company. Better moments." className="h-auto w-[150px] max-w-[min(40vw,180px)] object-contain" />
             </button>
             <div className="hidden min-w-0 sm:block">
               <p className="truncate text-[13px] font-semibold leading-tight tracking-[-0.02em] text-[#351923] sm:text-sm">{pageTitle}</p>
@@ -488,10 +487,7 @@ export function AppShell({ children }: AppShellProps) {
           </div>
 
           <div className="hidden xl:flex flex-1 items-center justify-center px-4">
-            <div className="inline-flex items-center gap-2 rounded-full border border-[#F0DEE5] bg-[#FFF8FA]/85 px-3.5 py-2 shadow-[0_4px_14px_rgba(53,25,35,0.045)]">
-              <CherryLogo size="sm" variant="dark" iconOnly />
-              <span className="text-[11px] font-semibold tracking-wide text-[#8F294E]">Good company. Better moments.</span>
-            </div>
+            <img src="/Cherry-Brand.png" alt="Cherry — Good company. Better moments." className="h-auto w-48 object-contain" />
           </div>
 
           {/* Right actions */}
