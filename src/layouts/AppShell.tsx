@@ -7,11 +7,9 @@ import {
   Home,
   Inbox,
   LayoutDashboard,
-  LogOut,
   Mail,
   MapPin,
   MessageCircle,
-  Shield,
   ShieldAlert,
   ShieldCheck,
   User,
@@ -100,8 +98,6 @@ export function AppShell({ children }: AppShellProps) {
     pendingAdminVerificationsCount,
     openAdminReportsCount,
     suspensionAppeals,
-    setEmergencyModalOpen,
-    logout,
   } = useCherry();
 
   const role = activeRole;
@@ -412,17 +408,6 @@ export function AppShell({ children }: AppShellProps) {
             </span>
           </button>
 
-          {!isAdmin && (
-            <button
-              type="button"
-              onClick={() => setEmergencyModalOpen(true)}
-              className="w-full flex items-center gap-2.5 px-4 h-11 rounded-[13px] text-[13.5px] font-medium text-[#FFB3CA] bg-white/8 hover:bg-white/14 border border-white/15 hover:border-[#F42E85] transition-all duration-150 hover:-translate-y-0.5"
-            >
-              <Shield className="w-4.5 h-4.5 shrink-0 text-[#F42E85]" />
-              <span>Safety assistance</span>
-            </button>
-          )}
-
           {isSystemAdmin && (
             <button
               type="button"
@@ -468,15 +453,6 @@ export function AppShell({ children }: AppShellProps) {
                 </p>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => void logout()}
-              className="p-2 rounded-xl text-white/70 hover:text-white hover:bg-white/10 transition-all duration-150 hover:scale-105"
-              title="Sign out"
-              aria-label="Sign out"
-            >
-              <LogOut className="w-4.5 h-4.5" />
-            </button>
           </div>
           <div className="flex items-center gap-4 px-2 pt-1 text-[10px] font-medium text-white/50">
             <a href="/terms" className="hover:text-white/85 transition-colors">Terms &amp; Conditions</a>
@@ -573,17 +549,6 @@ export function AppShell({ children }: AppShellProps) {
             {!isAdmin && (
               <button
                 type="button"
-                onClick={() => setEmergencyModalOpen(true)}
-                className="lg:hidden min-w-[38px] min-h-[38px] flex items-center justify-center rounded-[13px] text-[#C13F69] hover:bg-[#F7E9ED] transition-colors"
-                aria-label="Safety assistance"
-              >
-                <Shield className="w-5 h-5" />
-              </button>
-            )}
-
-            {!isAdmin && (
-              <button
-                type="button"
                 onClick={() =>
                   role === 'client'
                     ? navigateClient('notifications')
@@ -618,12 +583,12 @@ export function AppShell({ children }: AppShellProps) {
 
             <button
               type="button"
-              onClick={() => void logout()}
-              className="lg:hidden min-w-[36px] min-h-[36px] flex items-center justify-center rounded-[13px] text-[#8D8187] hover:bg-[#F7E9ED] hover:text-[#9F3154] transition-colors"
-              aria-label="Sign out"
-              title="Sign out"
+              onClick={() => role === 'client' ? navigateClient('profile') : role === 'provider' ? navigateProvider('profile') : undefined}
+              className="lg:hidden flex min-w-0 max-w-[132px] items-center gap-2 rounded-full py-1 pl-1 pr-2 text-left transition-colors hover:bg-[#F8F2F5]"
+              aria-label="Open My Profile"
             >
-              <LogOut className="w-[18px] h-[18px]" />
+              <SafeImage src={avatarSrc} alt={displayName} fallbackName={displayName} className="h-8 w-8 shrink-0 rounded-full ring-1 ring-[#EEE6E9]" />
+              <span className="min-w-0 truncate text-[11px] font-semibold text-[#553744]">{displayName}</span>
             </button>
           </div>
         </header>
@@ -670,7 +635,7 @@ export function AppShell({ children }: AppShellProps) {
         }`}
         aria-label="Mobile navigation"
       >
-        <div className={`flex h-[60px] w-full max-w-[720px] items-center gap-1 rounded-[24px] border border-white/90 bg-white/90 px-2 shadow-[0_10px_30px_rgba(53,25,35,0.15),0_2px_8px_rgba(53,25,35,0.05)] backdrop-blur-2xl ${role === 'admin' ? 'overflow-x-auto no-scrollbar' : ''}`}>
+        <div className={`flex h-[66px] w-full max-w-[720px] items-center gap-0.5 rounded-[25px] border border-white/80 bg-[#FFFCFD]/90 px-1.5 shadow-[0_12px_34px_rgba(53,25,35,0.13),0_2px_8px_rgba(53,25,35,0.04)] backdrop-blur-2xl supports-[backdrop-filter]:bg-white/78 ${role === 'admin' ? 'overflow-x-auto no-scrollbar' : ''}`}>
           {role === 'client' &&
             clientNav.map((item) => {
               const Icon = item.icon;
@@ -682,19 +647,19 @@ export function AppShell({ children }: AppShellProps) {
                   key={item.id}
                   type="button"
                   onClick={() => navigateClient(item.id)}
-                  className={`relative flex min-w-0 flex-1 flex-col items-center justify-center h-[54px] rounded-[18px] transition-all duration-200 ${
-                    active ? 'bg-[#FCE7EF] text-[#C13F69]' : 'text-[#727080] hover:bg-[#F8F5F7] hover:text-[#351923]'
+                  className={`relative flex min-w-0 flex-1 flex-col items-center justify-center h-[58px] rounded-[20px] transition-all duration-200 active:scale-[0.96] ${
+                    active ? 'text-[#B33260]' : 'text-[#80757C] hover:bg-[#F8F5F7] hover:text-[#351923]'
                   }`}
                 >
                   <span className="relative">
-                    <Icon className="w-5 h-5" strokeWidth={active ? 2.35 : 1.85} />
+                    <Icon className="w-[21px] h-[21px]" strokeWidth={active ? 2.2 : 1.8} />
                     {item.badge !== undefined && item.badge > 0 && (
                       <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-red-600 text-white text-[9px] font-bold flex items-center justify-center tabular-nums">
                         {item.badge}
                       </span>
                     )}
                   </span>
-                  <span className={`mt-0.5 max-w-full truncate px-0.5 text-[9px] leading-3 tracking-tight ${active ? 'font-semibold' : 'font-medium'}`}>
+                  <span className={`mt-1 max-w-full truncate px-0.5 text-[9px] leading-3 tracking-tight ${active ? 'font-semibold' : 'font-medium'}`}>
                     {item.label}
                   </span>
                 </button>
@@ -710,19 +675,19 @@ export function AppShell({ children }: AppShellProps) {
                   key={item.id}
                   type="button"
                   onClick={() => navigateProvider(item.id)}
-                  className={`relative flex min-w-0 flex-1 flex-col items-center justify-center h-[54px] rounded-[18px] transition-all duration-200 ${
-                    active ? 'bg-[#FCE7EF] text-[#C13F69]' : 'text-[#727080] hover:bg-[#F8F5F7] hover:text-[#351923]'
+                  className={`relative flex min-w-0 flex-1 flex-col items-center justify-center h-[58px] rounded-[20px] transition-all duration-200 active:scale-[0.96] ${
+                    active ? 'text-[#B33260]' : 'text-[#80757C] hover:bg-[#F8F5F7] hover:text-[#351923]'
                   }`}
                 >
                   <span className="relative">
-                    <Icon className="w-5 h-5" strokeWidth={active ? 2.35 : 1.85} />
+                    <Icon className="w-[21px] h-[21px]" strokeWidth={active ? 2.2 : 1.8} />
                     {item.badge !== undefined && item.badge > 0 && (
                       <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-red-600 text-white text-[9px] font-bold flex items-center justify-center tabular-nums">
                         {item.badge}
                       </span>
                     )}
                   </span>
-                  <span className={`mt-0.5 max-w-full truncate px-0.5 text-[9px] leading-3 tracking-tight ${active ? 'font-semibold' : 'font-medium'}`}>
+                  <span className={`mt-1 max-w-full truncate px-0.5 text-[9px] leading-3 tracking-tight ${active ? 'font-semibold' : 'font-medium'}`}>
                     {item.label}
                   </span>
                 </button>
@@ -738,19 +703,19 @@ export function AppShell({ children }: AppShellProps) {
                   key={item.id}
                   type="button"
                   onClick={() => navigateAdmin(item.id)}
-                  className={`relative flex min-w-[50px] flex-1 flex-col items-center justify-center h-[54px] rounded-[18px] transition-all duration-200 ${
-                    active ? 'bg-[#FCE7EF] text-[#C13F69]' : 'text-[#727080] hover:bg-[#F8F5F7] hover:text-[#351923]'
+                  className={`relative flex min-w-[50px] flex-1 flex-col items-center justify-center h-[58px] rounded-[20px] transition-all duration-200 active:scale-[0.96] ${
+                    active ? 'text-[#B33260]' : 'text-[#80757C] hover:bg-[#F8F5F7] hover:text-[#351923]'
                   }`}
                 >
                   <span className="relative">
-                    <Icon className="w-5 h-5" strokeWidth={active ? 2.35 : 1.85} />
+                    <Icon className="w-[21px] h-[21px]" strokeWidth={active ? 2.2 : 1.8} />
                     {item.badge !== undefined && item.badge > 0 && (
                       <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-red-600 text-white text-[9px] font-bold flex items-center justify-center tabular-nums">
                         {item.badge}
                       </span>
                     )}
                   </span>
-                  <span className={`mt-0.5 max-w-full truncate px-0.5 text-[9px] leading-3 tracking-tight ${active ? 'font-semibold' : 'font-medium'}`}>
+                  <span className={`mt-1 max-w-full truncate px-0.5 text-[9px] leading-3 tracking-tight ${active ? 'font-semibold' : 'font-medium'}`}>
                     {item.label}
                   </span>
                 </button>

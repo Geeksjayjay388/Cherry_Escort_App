@@ -6,6 +6,7 @@ import {
   ImagePlus,
   Images,
   MapPin,
+  LogOut,
   Pencil,
   ShieldCheck,
   Star,
@@ -40,6 +41,7 @@ export function ProviderProfileEditor() {
     removeProviderPhoto,
     setPrimaryProviderPhoto,
     pushToast,
+    logout,
   } = useCherry();
 
   const [tab, setTab] = useState<EditorTab>('photos');
@@ -407,6 +409,21 @@ export function ProviderProfileEditor() {
           </button>
         ))}
       </div>
+
+      <section className="flex flex-col gap-3 rounded-[22px] border border-[#EFE0E7] bg-white/90 p-4 shadow-[0_5px_18px_rgba(53,25,35,0.045)] sm:flex-row sm:items-center sm:justify-between sm:px-5">
+        <div>
+          <h2 className="text-sm font-semibold text-[#351923]">Account</h2>
+          <p className="mt-0.5 text-xs text-[#7D6976]">Manage your Cherry session.</p>
+        </div>
+        <button
+          type="button"
+          onClick={() => void logout()}
+          className="inline-flex h-10 items-center justify-center gap-2 rounded-full border border-[#E8DCE1] px-4 text-xs font-semibold text-[#7A2949] transition-colors hover:border-[#C13F69] hover:bg-[#FFF4F8]"
+        >
+          <LogOut className="h-4 w-4" />
+          Sign out
+        </button>
+      </section>
 
       {/* Photos Upload & Gallery */}
       {tab === 'photos' && (
