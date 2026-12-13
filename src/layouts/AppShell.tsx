@@ -469,10 +469,10 @@ export function AppShell({ children }: AppShellProps) {
                 else if (role === 'provider') navigateProvider('dashboard');
                 else navigateAdmin('overview');
               }}
-              className="lg:hidden shrink-0 rounded-lg bg-[#351923] px-1.5 py-1"
+              className="lg:hidden shrink-0"
               aria-label="Go to home"
             >
-              <img src="/Cherry-Brand.png" alt="Cherry — Good company. Better moments." className="h-auto w-[min(42vw,176px)] object-contain" />
+              <img src="/Cherry-Brand-Dark.png" alt="Cherry — Good company. Better moments." className="h-auto w-[min(42vw,176px)] object-contain" />
             </button>
             <div className="hidden min-w-0 sm:block">
               <p className="truncate text-[13px] font-semibold leading-tight tracking-[-0.02em] text-[#351923] sm:text-sm">{pageTitle}</p>
@@ -488,7 +488,7 @@ export function AppShell({ children }: AppShellProps) {
             <div
               title={cityLabel}
               aria-label={`Location: ${cityLabel}`}
-              className="inline-flex h-8 max-w-[82px] sm:h-9 sm:max-w-none items-center gap-1 sm:gap-1.5 rounded-full border border-[#F0DEE5] bg-gradient-to-b from-white to-[#FFF5F8] px-2 sm:px-3 text-[10px] sm:text-[11px] font-semibold text-[#71364C] shadow-[0_3px_10px_rgba(53,25,35,0.045)]"
+              className="hidden sm:inline-flex h-8 max-w-[82px] sm:h-9 sm:max-w-none items-center gap-1 sm:gap-1.5 rounded-full border border-[#F0DEE5] bg-gradient-to-b from-white to-[#FFF5F8] px-2 sm:px-3 text-[10px] sm:text-[11px] font-semibold text-[#71364C] shadow-[0_3px_10px_rgba(53,25,35,0.045)]"
             >
               <MapPin className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0 text-[#C13F69]" />
               <span className="truncate">{cityName}</span>
