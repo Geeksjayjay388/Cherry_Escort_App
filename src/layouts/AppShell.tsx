@@ -469,10 +469,10 @@ export function AppShell({ children }: AppShellProps) {
                 else if (role === 'provider') navigateProvider('dashboard');
                 else navigateAdmin('overview');
               }}
-              className="lg:hidden shrink-0"
+              className="lg:hidden shrink-0 rounded-lg bg-[#351923] px-1.5 py-1"
               aria-label="Go to home"
             >
-              <img src="/Cherry-Brand.png" alt="Cherry — Good company. Better moments." className="h-auto w-[150px] max-w-[min(40vw,180px)] object-contain" />
+              <img src="/Cherry-Brand.png" alt="Cherry — Good company. Better moments." className="h-auto w-[min(42vw,176px)] object-contain" />
             </button>
             <div className="hidden min-w-0 sm:block">
               <p className="truncate text-[13px] font-semibold leading-tight tracking-[-0.02em] text-[#351923] sm:text-sm">{pageTitle}</p>
