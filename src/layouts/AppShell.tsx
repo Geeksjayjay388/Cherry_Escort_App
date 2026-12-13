@@ -288,7 +288,7 @@ export function AppShell({ children }: AppShellProps) {
         data-cherry-sidebar="dark"
         className="hidden lg:flex lg:flex-col lg:w-[272px] lg:fixed lg:inset-y-0 lg:left-0 z-30 border-r shadow-[8px_0_30px_rgba(20,8,16,0.35)] text-white border-white/10"
       >
-        <div className="px-4 h-[78px] flex items-center justify-between border-b border-white/10">
+        <div className="px-4 h-[78px] flex items-center border-b border-white/10">
           <button
             type="button"
             onClick={() => {
@@ -298,11 +298,8 @@ export function AppShell({ children }: AppShellProps) {
             }}
             className="focus:outline-none transition-transform duration-150 hover:scale-[1.02] active:scale-[0.98]"
           >
-            <img src="/Cherry-Brand.png" alt="Cherry — Good company. Better moments." className="h-auto w-[190px] max-w-[calc(100%-52px)] object-contain" />
+            <img src="/Cherry-Brand.png" alt="Cherry — Good company. Better moments." className="h-auto w-[224px] max-w-full object-contain" />
           </button>
-          <span className="text-xs font-semibold tracking-wide text-[#E6A4B8]">
-            Kenya
-          </span>
         </div>
 
         {/* Primary sidebar navigation */}
@@ -484,10 +481,6 @@ export function AppShell({ children }: AppShellProps) {
                 <span className="truncate">{subtitle}</span>
               </p>
             </div>
-          </div>
-
-          <div className="hidden xl:flex flex-1 items-center justify-center px-4">
-            <img src="/Cherry-Brand.png" alt="Cherry — Good company. Better moments." className="h-auto w-48 object-contain" />
           </div>
 
           {/* Right actions */}
