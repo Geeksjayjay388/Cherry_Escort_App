@@ -179,11 +179,25 @@ export function ClientProfile() {
       : `${userAccount.neighborhood}, ${userAccount.city}`;
 
   return (
-    <div className="space-y-6 max-w-6xl">
+    <div className="space-y-6 w-full max-w-[1440px]">
       {/* iOS Profile Hero Card */}
       <section className="relative overflow-hidden rounded-[28px] bg-white border border-[#EDE3E7] shadow-[0_14px_38px_-14px_rgba(53,25,35,0.12)]">
         <div className="h-24 sm:h-28 bg-gradient-to-r from-[#351923] via-[#6D223D] to-[#9F3154] relative overflow-hidden">
           <div className="absolute inset-0 bg-[radial-gradient(circle_at_82%_20%,rgba(255,180,206,0.28),transparent_48%)]" />
+          <svg aria-hidden="true" className="absolute inset-0 h-full w-full opacity-[0.17]" viewBox="0 0 1200 180" preserveAspectRatio="xMidYMid slice" fill="none">
+            <g stroke="white" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M70 38c-12-15-33-6-27 10 4 10 23 21 27 24 4-3 23-14 27-24 6-16-15-25-27-10Z" />
+              <path d="M170 100c17-21 40-5 29 12-7 11-20 17-29 20-9-3-22-9-29-20-11-17 12-33 29-12Zm0 0v32" />
+              <path d="M335 28c0 18-15 33-33 33s-33-15-33-33c18 0 33-12 33-27 0 15 15 27 33 27Z" />
+              <path d="M438 118c9-20 38-20 47 0m-24-6v29m-13-7h26" />
+              <path d="M580 43c-10-10-28-3-24 10 3 8 18 17 24 20 6-3 21-12 24-20 4-13-14-20-24-10Z" />
+              <path d="M707 115c13-25 38-25 51 0m-42-7c-10-13-5-25 8-28 1 12 8 19 18 21m-13 14 4 16h18l4-16" />
+              <path d="M858 35c15-15 38 1 25 17l-26 27-26-27c-13-16 10-32 25-17 1 1 1 1 2 0Z" />
+              <path d="M1000 112c0-18 12-31 29-31s29 13 29 31v20h-58v-20Zm15-34c0-11 6-18 14-18s14 7 14 18m-26 33h24" />
+              <path d="M1121 31c12 0 22 10 22 22s-10 22-22 22-22-10-22-22 10-22 22-22Zm-7 22 5 5 10-12" />
+            </g>
+            <g fill="white" opacity="0.8"><circle cx="220" cy="38" r="2"/><circle cx="386" cy="95" r="2"/><circle cx="640" cy="91" r="2"/><circle cx="926" cy="111" r="2"/><circle cx="1080" cy="35" r="2"/></g>
+          </svg>
         </div>
 
         <div className="px-5 sm:px-7 pb-6 -mt-11 sm:-mt-12 relative z-10 flex flex-col sm:flex-row sm:items-end justify-between gap-5">
@@ -356,7 +370,7 @@ export function ClientProfile() {
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
               <form
                 onSubmit={handleSaveAccount}
-                className="lg:col-span-7 bg-white border border-[#EDE3E7] rounded-[24px] p-5 sm:p-6 space-y-5 shadow-[0_8px_26px_-14px_rgba(53,25,35,0.08)]"
+                className="lg:col-span-8 bg-white border border-[#EDE3E7] rounded-[24px] p-5 sm:p-7 space-y-5 shadow-[0_8px_26px_-14px_rgba(53,25,35,0.08)]"
               >
                 <div>
                   <h2 className="font-display text-xl font-semibold text-[#351923]">
@@ -480,7 +494,7 @@ export function ClientProfile() {
                 </div>
               </form>
 
-              <div className="lg:col-span-5 bg-white border border-[#EDE3E7] rounded-[24px] p-5 sm:p-6 space-y-4 shadow-[0_8px_26px_-14px_rgba(53,25,35,0.08)]">
+              <div className="lg:col-span-4 bg-white border border-[#EDE3E7] rounded-[24px] p-5 sm:p-6 space-y-4 shadow-[0_8px_26px_-14px_rgba(53,25,35,0.08)]">
                 <h2 className="font-display text-xl font-semibold text-[#351923]">
                   Booking history ({bookingHistory.length})
                 </h2>
