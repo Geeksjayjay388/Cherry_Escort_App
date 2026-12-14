@@ -9,6 +9,7 @@
     "ios": "expo run:ios",
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
+    "check-deps": "expo install --check",
     "build:apk": "npx eas-cli build --profile preview --platform android",
     "build:android": "npx eas-cli build --platform android",
     "build:ios": "npx eas-cli build --platform ios",
@@ -24,7 +25,6 @@
     "expo-audio": "~58.0.12",
     "expo-camera": "~58.0.15",
     "expo-crypto": "~58.0.9",
-    "expo-dev-client": "~58.0.23",
     "expo-haptics": "~58.0.8",
     "expo-image-picker": "~58.0.10",
     "expo-linear-gradient": "~58.0.4",
@@ -43,8 +43,7 @@
     "react-native-safe-area-context": "~5.11.1",
     "react-native-svg": "15.16.0",
     "react-native-web": "~0.21.4",
-    "react-native-webrtc": "^155.0.2",
-    "react-native-webview": "14.0.1"
+    "react-native-webrtc": "^155.0.2"
   },
   "devDependencies": {
     "@types/react": "~19.3.0",

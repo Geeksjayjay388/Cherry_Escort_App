@@ -24,5 +24,5 @@
     "allowImportingTsExtensions": true,
     "noEmit": true
   },
-  "exclude": ["dist", "functions", "mobile", "apps/mobile"]
+  "exclude": ["dist", "functions", "apps/mobile"]
 }
