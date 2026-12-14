@@ -1,0 +1,45 @@
+{
+  "expo": {
+    "name": "Cherry",
+    "slug": "cherry-kenya",
+    "scheme": "cherry",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "icon": "./assets/app-icon.png",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.cherrykenya.app"
+    },
+    "android": {
+      "package": "com.cherrykenya.app",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/app-icon.png",
+        "backgroundColor": "#fff8fb"
+      }
+    },
+    "plugins": [
+      "expo-sqlite",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/cherry.png",
+          "imageWidth": 140,
+          "resizeMode": "contain",
+          "backgroundColor": "#fff8fb"
+        }
+      ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "cf5da71c-6a86-4e0e-bc74-fc52bb7651d3"
+      }
+    },
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/cf5da71c-6a86-4e0e-bc74-fc52bb7651d3"
+    }
+  }
+}
