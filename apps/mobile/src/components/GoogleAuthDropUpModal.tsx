@@ -13,37 +13,28 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { WebView, type WebViewNavigation } from 'react-native-webview';
-import { Lock, Mail, RefreshCw, ShieldCheck, X } from 'lucide-react-native';
+import { Lock, Mail, ShieldCheck, X } from 'lucide-react-native';
 import { useCherry } from '../context/MobileCherryContext';
 import { C, GoogleGIcon } from './CherryUI';
 
-const AuthWebView = WebView as unknown as React.ComponentType<any>;
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
-
-const CLEAN_MOBILE_USER_AGENT =
-  Platform.OS === 'android'
-    ? 'Mozilla/5.0 (Linux; Android 14; Pixel 8 Pro) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36'
-    : 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1';
 
 export function GoogleAuthDropUpModal() {
   const insets = useSafeAreaInsets();
   const {
     googleOAuthSheetUrl,
-    googleOAuthRedirectUri,
     closeGoogleOAuthSheet,
-    completeOAuthCallbackUrl,
+    signInWithGoogle,
     signInWithEmail,
     signUpWithEmail,
   } = useCherry();
 
   const slideAnim = useRef(new Animated.Value(SCREEN_HEIGHT)).current;
   const backdropAnim = useRef(new Animated.Value(0)).current;
-  const webViewRef = useRef<{ reload?: () => void } | null>(null);
 
   const [mode, setMode] = useState<'google' | 'email'>('google');
-  const [webLoading, setWebLoading] = useState(true);
   const [exchanging, setExchanging] = useState(false);
+  const [googleError, setGoogleError] = useState('');
 
   const [emailTab, setEmailTab] = useState<'signin' | 'signup'>('signin');
   const [email, setEmail] = useState('');
@@ -57,8 +48,8 @@ export function GoogleAuthDropUpModal() {
   useEffect(() => {
     if (visible) {
       setMode('google');
-      setWebLoading(true);
       setExchanging(false);
+      setGoogleError('');
       setEmailError('');
       setEmailInfo('');
       Animated.parallel([
@@ -98,22 +89,17 @@ export function GoogleAuthDropUpModal() {
     });
   };
 
-  const maybeHandleUrl = (url: string): boolean => {
-    if (!url) return true;
-    const isCherryScheme = url.startsWith('cherry://') || url.startsWith(googleOAuthRedirectUri);
-    const hasCallbackTokens =
-      (url.includes('?code=') || url.includes('&code=') || url.includes('#access_token=') || url.includes('error_description=')) &&
-      !url.includes('accounts.google.com') &&
-      !url.includes('/auth/v1/authorize');
-
-    if (isCherryScheme || hasCallbackTokens) {
-      setExchanging(true);
-      void completeOAuthCallbackUrl(url).finally(() => {
-        setExchanging(false);
-      });
-      return false;
+  const handleGoogleContinue = async () => {
+    setGoogleError('');
+    setExchanging(true);
+    try {
+      const result = await signInWithGoogle();
+      if (!result.ok && !result.cancelled && result.error) setGoogleError(result.error);
+    } catch (cause) {
+      setGoogleError(cause instanceof Error ? cause.message : 'Google sign-in failed. Please try again.');
+    } finally {
+      setExchanging(false);
     }
-    return true;
   };
 
   const handleEmailSubmit = async () => {
@@ -159,8 +145,11 @@ export function GoogleAuthDropUpModal() {
           style={[
             styles.sheet,
             {
-              height: Math.min(SCREEN_HEIGHT * 0.88, 760),
-              paddingBottom: Math.max(insets.bottom, 12),
+              height:
+                mode === 'google'
+                  ? Math.min(Math.max(SCREEN_HEIGHT * 0.64, 480), 540)
+                  : Math.min(SCREEN_HEIGHT * 0.68, 620),
+              paddingBottom: Math.max(insets.bottom, 16) + 8,
               transform: [{ translateY: slideAnim }],
             },
           ]}
@@ -182,38 +171,29 @@ export function GoogleAuthDropUpModal() {
                 </Text>
                 <View style={styles.secureRow}>
                   <Lock size={10} color={C.emerald} />
-                  <Text style={styles.secureText}>In-app encrypted Cherry sign-in</Text>
+                  <Text style={styles.secureText}>{mode === 'google' ? 'Google account picker · stays in Cherry' : 'Secure Cherry sign-in'}</Text>
                 </View>
               </View>
             </View>
 
             <View style={styles.headerActions}>
-              {mode === 'google' && (
-                <Pressable
-                  onPress={() => {
-                    setWebLoading(true);
-                    webViewRef.current?.reload?.();
-                  }}
-                  style={styles.iconBtn}
-                  accessibilityLabel="Reload sign in"
-                >
-                  <RefreshCw size={15} color={C.muted} />
-                </Pressable>
-              )}
               <Pressable onPress={handleClose} style={styles.iconBtn} accessibilityLabel="Close sign in">
                 <X size={17} color={C.ink} />
               </Pressable>
             </View>
           </View>
 
-          {/* Segmented Switcher: Google WebView vs Email */}
+          {/* Choose Google or Cherry email sign-in */}
           <View style={styles.segmentWrap}>
             <Pressable
               onPress={() => setMode('google')}
               style={[styles.segmentBtn, mode === 'google' && styles.segmentBtnActive]}
             >
               <GoogleGIcon size={14} />
-              <Text style={[styles.segmentText, mode === 'google' && styles.segmentTextActive]}>
+              <Text
+                numberOfLines={1}
+                style={[styles.segmentText, mode === 'google' && styles.segmentTextActive]}
+              >
                 Google Account
               </Text>
             </Pressable>
@@ -222,7 +202,10 @@ export function GoogleAuthDropUpModal() {
               style={[styles.segmentBtn, mode === 'email' && styles.segmentBtnActive]}
             >
               <Mail size={14} color={mode === 'email' ? C.white : C.muted} />
-              <Text style={[styles.segmentText, mode === 'email' && styles.segmentTextActive]}>
+              <Text
+                numberOfLines={1}
+                style={[styles.segmentText, mode === 'email' && styles.segmentTextActive]}
+              >
                 Email &amp; Password
               </Text>
             </Pressable>
@@ -230,34 +213,21 @@ export function GoogleAuthDropUpModal() {
 
           {/* Content Body */}
           {mode === 'google' ? (
-            <View style={styles.webviewContainer}>
-              <AuthWebView
-                ref={webViewRef}
-                source={{ uri: googleOAuthSheetUrl }}
-                userAgent={CLEAN_MOBILE_USER_AGENT}
-                sharedCookiesEnabled
-                thirdPartyCookiesEnabled
-                javaScriptEnabled
-                domStorageEnabled
-                incognito={false}
-                setSupportMultipleWindows={false}
-                onLoadStart={() => setWebLoading(true)}
-                onLoadEnd={() => setWebLoading(false)}
-                onShouldStartLoadWithRequest={(req: { url: string }) => maybeHandleUrl(req.url)}
-                onNavigationStateChange={(nav: WebViewNavigation) => {
-                  maybeHandleUrl(nav.url);
-                }}
-                style={styles.webview}
-              />
-
-              {(webLoading || exchanging) && (
-                <View style={styles.webLoaderOverlay}>
-                  <ActivityIndicator size="large" color={C.roseBright} />
-                  <Text style={styles.webLoaderText}>
-                    {exchanging ? 'Completing your Cherry sign-in…' : 'Connecting securely to Google…'}
-                  </Text>
-                </View>
-              )}
+            <View style={styles.googleBody}>
+              <View style={styles.accountIcon}><GoogleGIcon size={27} /></View>
+              <Text style={styles.accountTitle}>Choose a Google account</Text>
+              <Text style={styles.accountCopy}>
+                Choose an account saved on this phone. Existing Cherry accounts sign in, and new accounts can join right away.
+              </Text>
+              {googleError ? <Text style={styles.errorText}>{googleError}</Text> : null}
+              <Pressable
+                onPress={() => void handleGoogleContinue()}
+                disabled={exchanging}
+                style={[styles.googleContinueBtn, exchanging && { opacity: 0.65 }]}
+              >
+                {exchanging ? <ActivityIndicator color="#FFFFFF" /> : <><GoogleGIcon size={17} /><Text style={styles.googleContinueText}>Choose Google account</Text></>}
+              </Pressable>
+              <Text style={styles.browserNote}>Google’s secure account picker opens over Cherry. You’ll return here after sign-in.</Text>
             </View>
           ) : (
             <KeyboardAvoidingView
@@ -326,7 +296,7 @@ export function GoogleAuthDropUpModal() {
               <View style={styles.securityNote}>
                 <ShieldCheck size={15} color={C.emerald} />
                 <Text style={styles.securityNoteText}>
-                  Authentication completes inside Cherry without leaving the app.
+                  Email sign-in and Google account selection are handled securely in the app.
                 </Text>
               </View>
             </KeyboardAvoidingView>
@@ -385,6 +355,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
+    flex: 1,
+    minWidth: 0,
   },
   googleCircle: {
     width: 34,
@@ -436,48 +408,81 @@ const styles = StyleSheet.create({
   },
   segmentBtn: {
     flex: 1,
+    minWidth: 0,
     height: 36,
     borderRadius: 12,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 7,
+    gap: 5,
+    paddingHorizontal: 5,
   },
   segmentBtnActive: {
     backgroundColor: '#351923',
   },
   segmentText: {
-    fontSize: 12,
+    flexShrink: 1,
+    fontSize: 11.5,
     fontWeight: '600',
     color: '#6B5362',
   },
   segmentTextActive: {
     color: '#FFFFFF',
   },
-  webviewContainer: {
+  googleBody: {
     flex: 1,
-    backgroundColor: '#FFFFFF',
-    position: 'relative',
-  },
-  webview: {
-    flex: 1,
-    backgroundColor: '#FFFFFF',
-  },
-  webLoaderOverlay: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    backgroundColor: 'rgba(255,255,255,0.9)',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 12,
+    paddingHorizontal: 24,
+    paddingTop: 10,
+    paddingBottom: 24,
   },
-  webLoaderText: {
+  accountIcon: {
+    width: 58,
+    height: 58,
+    borderRadius: 29,
+    borderWidth: 1,
+    borderColor: '#EFE0E7',
+    backgroundColor: '#FAF5F7',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 14,
+  },
+  accountTitle: {
+    fontSize: 19,
+    fontWeight: '800',
+    color: '#25131F',
+    textAlign: 'center',
+  },
+  accountCopy: {
+    maxWidth: 360,
+    marginTop: 8,
+    marginBottom: 18,
+    color: '#6B5362',
     fontSize: 13,
-    fontWeight: '600',
-    color: '#351923',
+    lineHeight: 19,
+    textAlign: 'center',
+  },
+  googleContinueBtn: {
+    width: '100%',
+    minHeight: 50,
+    borderRadius: 14,
+    backgroundColor: '#351923',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+  },
+  googleContinueText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  browserNote: {
+    marginTop: 10,
+    color: '#8B7C83',
+    fontSize: 10,
+    textAlign: 'center',
   },
   emailBody: {
     flex: 1,

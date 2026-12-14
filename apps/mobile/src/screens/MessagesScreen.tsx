@@ -751,7 +751,7 @@ export function MessagesScreen() {
     <KeyboardAvoidingView
       style={styles.chatScreen}
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      keyboardVerticalOffset={Platform.OS === 'ios' ? 56 : 24}
+      keyboardVerticalOffset={insets.top + 58}
     >
       {/* iOS Glass Chat Header */}
       <View style={styles.chatHeader}>
@@ -1252,7 +1252,7 @@ export function MessagesScreen() {
                 >
                   {isMine ? (
                     <LinearGradient
-                      colors={['#A33358', '#6B1B38']}
+                      colors={['#D84F7B', '#B93661']}
                       start={{ x: 0, y: 0 }}
                       end={{ x: 1, y: 1 }}
                       style={[styles.bubble, styles.bubbleMine]}
@@ -2237,23 +2237,23 @@ const styles = StyleSheet.create({
   },
   bubble: {
     maxWidth: '82%',
-    paddingHorizontal: 14,
-    paddingVertical: 9,
-    borderRadius: 20,
+    paddingHorizontal: 15,
+    paddingVertical: 10,
+    borderRadius: 22,
     shadowColor: '#25131F',
-    shadowOpacity: 0.05,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.045,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 3 },
     elevation: 1,
   },
   bubbleMine: {
-    borderBottomRightRadius: 5,
+    borderBottomRightRadius: 7,
   },
   bubbleOther: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: '#FDFCFD',
     borderWidth: 1,
-    borderColor: '#EEE6E9',
-    borderBottomLeftRadius: 5,
+    borderColor: '#EDE7EA',
+    borderBottomLeftRadius: 7,
   },
   bookingRefLabel: {
     fontSize: 10,
@@ -2564,10 +2564,10 @@ const styles = StyleSheet.create({
     color: C.roseDark,
   },
   composerContainer: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: 'rgba(255,255,255,0.98)',
     borderTopWidth: 1,
     borderTopColor: '#EEE6E9',
-    paddingHorizontal: 10,
+    paddingHorizontal: 12,
     paddingTop: 10,
     gap: 8,
   },
@@ -2620,10 +2620,12 @@ const styles = StyleSheet.create({
   },
   messageInput: {
     flex: 1,
-    minHeight: 40,
+    minHeight: 42,
     maxHeight: 110,
-    borderRadius: 20,
-    backgroundColor: '#F4F2F3',
+    borderRadius: 22,
+    backgroundColor: '#F3F1F2',
+    borderWidth: 1,
+    borderColor: '#E9E3E6',
     paddingHorizontal: 14,
     paddingVertical: 9,
     fontSize: 14,

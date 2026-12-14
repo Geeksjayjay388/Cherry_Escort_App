@@ -298,7 +298,7 @@ export function AppShell({ children }: AppShellProps) {
             }}
             className="focus:outline-none transition-transform duration-150 hover:scale-[1.02] active:scale-[0.98]"
           >
-            <img src="/Cherry-Brand.png" alt="Cherry — Good company. Better moments." className="h-auto w-[224px] max-w-full object-contain" />
+            <img src="/Cherry-Brand-Aligned.png" alt="Cherry — Good company. Better moments." className="ml-2 h-auto w-[168px] max-w-full object-contain" />
           </button>
         </div>
 
@@ -472,7 +472,7 @@ export function AppShell({ children }: AppShellProps) {
               className="lg:hidden shrink-0"
               aria-label="Go to home"
             >
-              <img src="/Cherry-Brand-Dark.png" alt="Cherry — Good company. Better moments." className="h-auto w-[min(42vw,176px)] object-contain" />
+              <img src="/Cherry-Brand-Dark-Aligned.png" alt="Cherry — Good company. Better moments." className="h-auto w-[min(31.6vw,132px)] object-contain" />
             </button>
             <div className="hidden min-w-0 sm:block">
               <p className="truncate text-[13px] font-semibold leading-tight tracking-[-0.02em] text-[#351923] sm:text-sm">{pageTitle}</p>

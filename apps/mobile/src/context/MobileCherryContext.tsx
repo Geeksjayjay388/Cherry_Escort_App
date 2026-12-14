@@ -1,8 +1,15 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, type AppStateStatus, Platform } from 'react-native';
-import type { User as SupabaseUser } from '@supabase/supabase-js';
+import type { RealtimeChannel, User as SupabaseUser } from '@supabase/supabase-js';
 import * as Linking from 'expo-linking';
 import * as Location from 'expo-location';
+import * as Notifications from 'expo-notifications';
+import type {
+  MediaStream as NativeMediaStream,
+  MediaStreamTrack as NativeMediaStreamTrack,
+  RTCPeerConnection as NativeRTCPeerConnection,
+  RTCIceCandidate as NativeRTCIceCandidate,
+} from 'react-native-webrtc';
 import {
   AccountStatus,
   AdminAccount,
@@ -33,6 +40,8 @@ import {
   VerificationStatus,
 } from '../types';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import { getNativeWebRTC } from '../lib/nativeWebRTC';
+import { requestCallMediaPermissions, requestCameraPermission } from '../lib/nativePermissions';
 import { uploadChatMediaAttachment, type MobileMediaAsset } from '../lib/chatMedia';
 import {
   getKenyaCityLabel,
@@ -47,6 +56,30 @@ import {
   MAX_PROVIDER_PHOTOS,
 } from '../utils/format';
 import { recordMissedCallInChat } from '../utils/missedCallLog';
+
+Notifications.setNotificationHandler({
+  handleNotification: async () => {
+    const isForeground = AppState.currentState === 'active';
+    return {
+      // Chat messages are already visible in Cherry while it is open. Let the
+      // OS present their remote push as a banner/Notification Center item only
+      // after Cherry is backgrounded.
+      shouldShowBanner: !isForeground,
+      shouldShowList: !isForeground,
+      shouldPlaySound: !isForeground,
+      shouldSetBadge: !isForeground,
+    };
+  },
+});
+
+type NativeGoogleSignin = typeof import('@react-native-google-signin/google-signin').GoogleSignin;
+let googleSignin: NativeGoogleSignin | null = null;
+try {
+  // Expo Go has no Google native module; keep that from preventing app startup.
+  googleSignin = require('@react-native-google-signin/google-signin').GoogleSignin as NativeGoogleSignin;
+} catch {
+  googleSignin = null;
+}
 
 export interface CherryAuthUser {
   uid: string;
@@ -99,6 +132,10 @@ export interface CherryContextValue {
   providerReviews: ProviderReview[];
   incomingCall: CallInvite | null;
   activeCall: CallInvite | null;
+  localCallStream: NativeMediaStream | null;
+  remoteCallStream: NativeMediaStream | null;
+  toggleCallMute: () => void;
+  toggleCallCamera: () => void;
   selectedLocation: string;
   setSelectedLocation: (loc: string) => void;
   userCoords: { lat: number; lng: number } | null;
@@ -154,7 +191,7 @@ export interface CherryContextValue {
   openGoogleOAuthSheet: () => Promise<void>;
   closeGoogleOAuthSheet: () => void;
   completeOAuthCallbackUrl: (url: string) => Promise<{ ok: boolean; error?: string }>;
-  signInWithGoogle: () => Promise<void>;
+  signInWithGoogle: () => Promise<{ ok: boolean; error?: string; cancelled?: boolean }>;
   signInWithEmail: (email: string, password: string) => Promise<{ ok: boolean; error?: string }>;
   signUpWithEmail: (
     email: string,
@@ -578,6 +615,15 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
   const [providerReviews, setProviderReviews] = useState<ProviderReview[]>([]);
   const [incomingCall, setIncomingCall] = useState<CallInvite | null>(null);
   const [activeCall, setActiveCall] = useState<CallInvite | null>(null);
+  const [localCallStream, setLocalCallStream] = useState<NativeMediaStream | null>(null);
+  const [remoteCallStream, setRemoteCallStream] = useState<NativeMediaStream | null>(null);
+  const nativePeerRef = useRef<NativeRTCPeerConnection | null>(null);
+  const nativeLocalStreamRef = useRef<NativeMediaStream | null>(null);
+  const nativeCallChannelRef = useRef<RealtimeChannel | null>(null);
+  const nativeCandidateChannelRef = useRef<RealtimeChannel | null>(null);
+  const nativePendingIceRef = useRef<Array<Record<string, unknown>>>([]);
+  const nativeCallReadyRef = useRef(false);
+  const nativeCallIdRef = useRef<string | null>(null);
 
   const [clientRoute, setClientRoute] = useState<ClientRoute>('home');
   const [providerRoute, setProviderRoute] = useState<ProviderRoute>('dashboard');
@@ -600,7 +646,7 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
         ? typeof window !== 'undefined'
           ? window.location.origin
           : 'cherry://auth/callback'
-        : Linking.createURL('auth/callback', { scheme: 'cherry' }),
+        : 'cherry://auth/callback',
     []
   );
 
@@ -609,17 +655,255 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
 
   const initialNotifBootedRef = useRef(false);
   const seenNotifIdsRef = useRef<Record<string, boolean>>({});
+  const expoPushTokenRef = useRef<string | null>(null);
   const markingReadRef = useRef<Record<string, boolean>>({});
   const markingReadCooldownRef = useRef<Record<string, number>>({});
   const outgoingCallTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const handlingOAuthCallbackRef = useRef(false);
-
+  const oauthCallbackTasksRef = useRef(new Map<string, Promise<{ ok: boolean; error?: string }>>());
   const pushToast = useCallback((toast: Omit<ToastItem, 'id'>) => {
     const id = generateId('toast');
     setToasts((prev) => [...prev.slice(-3), { ...toast, id }]);
     setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
     }, 3800);
+  }, []);
+
+  const disposeNativeCall = useCallback(() => {
+    if (nativeCallChannelRef.current) void sb?.removeChannel(nativeCallChannelRef.current);
+    if (nativeCandidateChannelRef.current) void sb?.removeChannel(nativeCandidateChannelRef.current);
+    nativeCallChannelRef.current = null;
+    nativeCandidateChannelRef.current = null;
+    nativePeerRef.current?.close();
+    nativePeerRef.current = null;
+    nativeLocalStreamRef.current?.getTracks().forEach((track) => track.stop());
+    nativeLocalStreamRef.current = null;
+    nativePendingIceRef.current = [];
+    nativeCallReadyRef.current = false;
+    nativeCallIdRef.current = null;
+    setLocalCallStream(null);
+    setRemoteCallStream(null);
+  }, [sb]);
+
+  const createNativePeer = useCallback(
+    (callId: string, conversationId: string, side: 'caller' | 'callee') => {
+      if (!sb) throw new Error('Calling is unavailable until Cherry connects to Supabase.');
+      disposeNativeCall();
+      const rtc = getNativeWebRTC();
+      const peer = new rtc.RTCPeerConnection({
+        iceServers: [
+          { urls: 'stun:stun.l.google.com:19302' },
+          { urls: 'stun:stun1.l.google.com:19302' },
+        ],
+        iceCandidatePoolSize: 4,
+      });
+      nativePeerRef.current = peer;
+      nativeCallIdRef.current = callId;
+      peer.onicecandidate = (rawEvent) => {
+        const event = rawEvent as unknown as { candidate: NativeRTCIceCandidate | null };
+        const candidate = event.candidate?.toJSON();
+        if (!candidate?.candidate) return;
+        const row = {
+          id: generateId('cand'),
+          call_id: callId,
+          conversation_id: conversationId,
+          sender_id: firebaseUser?.uid,
+          side,
+          candidate: candidate.candidate,
+          sdp_mid: candidate.sdpMid ?? null,
+          sdp_m_line_index: candidate.sdpMLineIndex ?? null,
+        };
+        if (!nativeCallReadyRef.current) {
+          nativePendingIceRef.current.push(row);
+          return;
+        }
+        void sb.from('call_candidates').insert(row).then(({ error }) => {
+          if (error) console.warn('Could not send a call network candidate.', error.message);
+        });
+      };
+      peer.ontrack = (rawEvent) => {
+        const event = rawEvent as unknown as { streams: NativeMediaStream[]; track: NativeMediaStreamTrack };
+        const [stream] = event.streams;
+        if (stream) setRemoteCallStream(stream);
+        else {
+          setRemoteCallStream((previous) => {
+            const next = previous ?? new rtc.MediaStream();
+            if (!next.getTracks().some((track) => track.id === event.track.id)) next.addTrack(event.track);
+            return next;
+          });
+        }
+      };
+      peer.onconnectionstatechange = () => {
+        if (peer.connectionState === 'failed') {
+          pushToast({
+            title: 'Call could not connect',
+            description: 'This network may require a TURN relay. Try another network or contact support.',
+            variant: 'warning',
+          });
+        }
+      };
+      return peer;
+    },
+    [sb, firebaseUser?.uid, disposeNativeCall, pushToast]
+  );
+
+  const flushNativeIce = useCallback(async () => {
+    if (!sb) return;
+    // ICE gathering is asynchronous. Mark signaling ready even if the first
+    // candidate has not arrived yet, or later candidates will stay queued
+    // forever and neither peer can establish the call.
+    nativeCallReadyRef.current = true;
+    if (!nativePendingIceRef.current.length) return;
+    const pending = nativePendingIceRef.current.splice(0);
+    const { error } = await sb.from('call_candidates').insert(pending);
+    if (error) console.warn('Could not send queued call network candidates.', error.message);
+  }, [sb]);
+
+  const listenNativeCandidates = useCallback(
+    (callId: string, remoteSide: 'caller' | 'callee', peer: NativeRTCPeerConnection) => {
+      if (!sb) return;
+      if (nativeCandidateChannelRef.current) void sb.removeChannel(nativeCandidateChannelRef.current);
+      const seen = new Set<string>();
+      const addCandidate = (row: Record<string, any>) => {
+        if (row.side !== remoteSide || !row.candidate || seen.has(String(row.id))) return;
+        seen.add(String(row.id));
+        void peer
+          .addIceCandidate(
+            new (getNativeWebRTC().RTCIceCandidate)({
+              candidate: String(row.candidate),
+              sdpMid: row.sdp_mid ?? null,
+              sdpMLineIndex: row.sdp_m_line_index ?? null,
+            })
+          )
+          .catch((error: unknown) => console.warn('Could not apply a call network candidate.', error));
+      };
+      const channel = sb
+        .channel(`mobile-call-candidates-${callId}-${remoteSide}`)
+        .on(
+          'postgres_changes',
+          { event: 'INSERT', schema: 'public', table: 'call_candidates', filter: `call_id=eq.${callId}` },
+          (payload) => addCandidate(payload.new as Record<string, any>)
+        )
+        .subscribe();
+      nativeCandidateChannelRef.current = channel;
+      void sb
+        .from('call_candidates')
+        .select('id, side, candidate, sdp_mid, sdp_m_line_index')
+        .eq('call_id', callId)
+        .eq('side', remoteSide)
+        .then(({ data, error }) => {
+          if (error) console.warn('Could not load call network candidates.', error.message);
+          (data ?? []).forEach((row) => addCandidate(row as Record<string, any>));
+        });
+    },
+    [sb]
+  );
+
+  const watchNativeCall = useCallback(
+    (call: CallInvite, role: 'caller' | 'callee', peer: NativeRTCPeerConnection) => {
+      if (!sb) return;
+      if (nativeCallChannelRef.current) void sb.removeChannel(nativeCallChannelRef.current);
+      let handledOffer = '';
+      let handledAnswer = '';
+      let signalingUpdates = Promise.resolve();
+      const channel = sb
+        .channel(`mobile-call-${call.id}-${role}`)
+        .on(
+          'postgres_changes',
+          { event: 'UPDATE', schema: 'public', table: 'calls', filter: `id=eq.${call.id}` },
+          (payload) => {
+            signalingUpdates = signalingUpdates
+              .then(async () => {
+                const row = payload.new as Record<string, any>;
+                if (row.status === 'ended' || row.status === 'rejected') {
+                  disposeNativeCall();
+                  setActiveCall(null);
+                  return;
+                }
+                if (role === 'caller' && row.answer && !peer.remoteDescription) {
+                  await peer.setRemoteDescription(new (getNativeWebRTC().RTCSessionDescription)(row.answer));
+                  listenNativeCandidates(call.id, 'callee', peer);
+                }
+                const reOffer = row.re_offer as { sdp?: string; by?: string } | null;
+                if (reOffer?.sdp && reOffer.by !== firebaseUser?.uid && handledOffer !== reOffer.sdp) {
+                  handledOffer = reOffer.sdp;
+                  await peer.setRemoteDescription(
+                    new (getNativeWebRTC().RTCSessionDescription)({ type: 'offer', sdp: reOffer.sdp })
+                  );
+                  const answer = await peer.createAnswer();
+                  await peer.setLocalDescription(answer);
+                  const { error } = await sb
+                    .from('calls')
+                    .update({
+                      re_answer: { type: 'answer', sdp: answer.sdp || '', by: firebaseUser?.uid },
+                      updated_at: new Date().toISOString(),
+                    })
+                    .eq('id', call.id);
+                  if (error) throw error;
+                }
+                const reAnswer = row.re_answer as { sdp?: string; by?: string } | null;
+                if (reAnswer?.sdp && reAnswer.by !== firebaseUser?.uid && handledAnswer !== reAnswer.sdp) {
+                  handledAnswer = reAnswer.sdp;
+                  await peer.setRemoteDescription(
+                    new (getNativeWebRTC().RTCSessionDescription)({ type: 'answer', sdp: reAnswer.sdp })
+                  );
+                }
+              })
+              .catch((error: unknown) => {
+                pushToast({
+                  title: 'Call connection failed',
+                  description: error instanceof Error ? error.message : String(error),
+                  variant: 'error',
+                });
+              });
+          }
+        )
+        .subscribe();
+      nativeCallChannelRef.current = channel;
+      void sb
+        .from('calls')
+        .select('answer, status')
+        .eq('id', call.id)
+        .maybeSingle()
+        .then(({ data, error }) => {
+          signalingUpdates = signalingUpdates
+            .then(async () => {
+              if (error || !data) return;
+              if (data.status === 'ended' || data.status === 'rejected') {
+                disposeNativeCall();
+                setActiveCall(null);
+                return;
+              }
+              if (role === 'caller' && data.answer && !peer.remoteDescription) {
+                await peer.setRemoteDescription(new (getNativeWebRTC().RTCSessionDescription)(data.answer));
+                listenNativeCandidates(call.id, 'callee', peer);
+              }
+            })
+            .catch((answerError: unknown) => {
+              pushToast({
+                title: 'Call connection failed',
+                description: answerError instanceof Error ? answerError.message : String(answerError),
+                variant: 'error',
+              });
+            });
+        });
+    },
+    [sb, firebaseUser?.uid, disposeNativeCall, listenNativeCandidates, pushToast]
+  );
+
+  const toggleCallMute = useCallback(() => {
+    const tracks = nativeLocalStreamRef.current?.getAudioTracks() ?? [];
+    const nextEnabled = tracks.some((track) => !track.enabled);
+    tracks.forEach((track) => {
+      track.enabled = nextEnabled;
+    });
+  }, []);
+
+  const toggleCallCamera = useCallback(() => {
+    const tracks = nativeLocalStreamRef.current?.getVideoTracks() ?? [];
+    const nextEnabled = tracks.some((track) => !track.enabled);
+    tracks.forEach((track) => {
+      track.enabled = nextEnabled;
+    });
   }, []);
 
   const dismissToast = useCallback((id: string) => {
@@ -731,7 +1015,7 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
 
   const completeOAuthCallbackUrl = useCallback(
     async (url: string): Promise<{ ok: boolean; error?: string }> => {
-      if (!sb || !url || handlingOAuthCallbackRef.current) return { ok: false };
+      if (!sb || !url) return { ok: false };
       const params = extractAuthParamsFromUrl(url);
       if (params.error || params.error_description) {
         const msg = params.error_description || params.error || 'Authentication was cancelled.';
@@ -744,28 +1028,36 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
         return { ok: false };
       }
 
-      handlingOAuthCallbackRef.current = true;
-      try {
-        if (params.access_token) {
-          const { error } = await sb.auth.setSession({
-            access_token: params.access_token,
-            refresh_token: params.refresh_token || '',
-          });
-          if (error) throw error;
-        } else if (params.code) {
-          const { error } = await sb.auth.exchangeCodeForSession(params.code);
-          if (error) throw error;
+      // Android delivers the same deep link both to Expo Linking and to
+      // openAuthSessionAsync. Share one exchange promise so PKCE codes are
+      // never consumed twice (the second exchange reports a verifier mismatch).
+      const callbackKey = params.code || `${params.access_token}:${params.refresh_token || ''}`;
+      const existingTask = oauthCallbackTasksRef.current.get(callbackKey);
+      if (existingTask) return existingTask;
+
+      const task = (async (): Promise<{ ok: boolean; error?: string }> => {
+        try {
+          if (params.access_token) {
+            const { error } = await sb.auth.setSession({
+              access_token: params.access_token,
+              refresh_token: params.refresh_token || '',
+            });
+            if (error) throw error;
+          } else if (params.code) {
+            const { error } = await sb.auth.exchangeCodeForSession(params.code);
+            if (error) throw error;
+          }
+          setGoogleOAuthSheetUrl(null);
+          return { ok: true };
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : 'Could not complete Google Sign-In.';
+          setGoogleOAuthSheetUrl(null);
+          pushToast({ title: 'Google Sign-In error', description: msg, variant: 'error' });
+          return { ok: false, error: msg };
         }
-        setGoogleOAuthSheetUrl(null);
-        return { ok: true };
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Could not complete Google Sign-In.';
-        setGoogleOAuthSheetUrl(null);
-        pushToast({ title: 'Google Sign-In error', description: msg, variant: 'error' });
-        return { ok: false, error: msg };
-      } finally {
-        handlingOAuthCallbackRef.current = false;
-      }
+      })();
+      oauthCallbackTasksRef.current.set(callbackKey, task);
+      return task;
     },
     [sb, pushToast]
   );
@@ -1475,6 +1767,71 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
     setMobileChatOpen(false);
   }, []);
 
+  useEffect(() => {
+    if (Platform.OS === 'web' || !sb || !authReady || !firebaseUser?.uid || needsOnboarding) return;
+    let cancelled = false;
+
+    void (async () => {
+      try {
+        if (Platform.OS === 'android') {
+          await Notifications.setNotificationChannelAsync('messages', {
+            name: 'Messages',
+            importance: Notifications.AndroidImportance.MAX,
+            vibrationPattern: [0, 220, 120, 220],
+            lightColor: '#C13F69',
+            sound: 'default',
+          });
+        }
+
+        const current = await Notifications.getPermissionsAsync();
+        const permission = current.granted ? current : await Notifications.requestPermissionsAsync();
+        if (!permission.granted || cancelled) return;
+
+        const tokenResponse = await Notifications.getExpoPushTokenAsync({
+          projectId: 'cf5da71c-6a86-4e0e-bc74-fc52bb7651d3',
+        });
+        if (cancelled) return;
+        expoPushTokenRef.current = tokenResponse.data;
+        const { error } = await sb.from('push_tokens').upsert(
+          {
+            user_id: firebaseUser.uid,
+            expo_push_token: tokenResponse.data,
+            platform: Platform.OS,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: 'user_id,expo_push_token' }
+        );
+        if (error) console.warn('Could not register Cherry push notifications:', error.message);
+      } catch (error) {
+        console.warn('Could not set up Cherry push notifications:', error);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [sb, authReady, firebaseUser?.uid, needsOnboarding]);
+
+  useEffect(() => {
+    if (Platform.OS === 'web' || !authReady || !firebaseUser?.uid) return;
+    const handleResponse = (response: Notifications.NotificationResponse) => {
+      const conversationId = response.notification.request.content.data?.conversationId;
+      if (typeof conversationId !== 'string' || !conversationId) return;
+      if (activeRole === 'provider') {
+        navigateProvider('messages', { conversationId });
+      } else if (activeRole === 'admin') {
+        navigateAdmin('overview');
+      } else {
+        navigateClient('messages', { conversationId });
+      }
+    };
+    const subscription = Notifications.addNotificationResponseReceivedListener(handleResponse);
+    void Notifications.getLastNotificationResponseAsync().then((response) => {
+      if (response) handleResponse(response);
+    });
+    return () => subscription.remove();
+  }, [authReady, firebaseUser?.uid, activeRole, navigateProvider, navigateAdmin, navigateClient]);
+
   const goBack = useCallback(
     (fallbackClientRoute: ClientRoute = 'home') => {
       if (mobileChatOpen) {
@@ -1520,7 +1877,7 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
     setLegalModalTab(null);
   }, []);
 
-  // In-app Drop-Up Google OAuth (never opens an external browser app on Android/iOS)
+  // Keep native Google authentication inside Cherry with Google's account picker.
   const openGoogleOAuthSheet = useCallback(async () => {
     if (!sb) {
       pushToast({
@@ -1545,35 +1902,65 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
       return;
     }
 
-    setGoogleOAuthInitializing(true);
-    try {
-      const { data, error } = await sb.auth.signInWithOAuth({
-        provider: 'google',
-        options: {
-          redirectTo: googleOAuthRedirectUri,
-          skipBrowserRedirect: true,
-          queryParams: { prompt: 'select_account' },
-        },
-      });
-      if (error) throw error;
-      if (!data?.url) throw new Error('Could not initialize Google Sign-In.');
-      setGoogleOAuthSheetUrl(data.url);
-    } catch (err: unknown) {
-      pushToast({
-        title: 'Google sign-in interrupted',
-        description: err instanceof Error ? err.message : 'Please try again.',
-        variant: 'error',
-      });
-    } finally {
-      setGoogleOAuthInitializing(false);
-    }
+    setGoogleOAuthSheetUrl('native-google-account-picker');
   }, [sb, googleOAuthRedirectUri, pushToast]);
 
   const closeGoogleOAuthSheet = useCallback(() => {
     setGoogleOAuthSheetUrl(null);
   }, []);
 
-  const signInWithGoogle = openGoogleOAuthSheet;
+  const signInWithGoogle = useCallback(async (): Promise<{ ok: boolean; error?: string; cancelled?: boolean }> => {
+    if (!sb) return { ok: false, error: 'Supabase is not configured.' };
+    if (!googleSignin) {
+      return {
+        ok: false,
+        error: 'Expo Go does not include Google Sign-In. Install the Cherry development or preview APK to use Google. Email and password sign-in still work here.',
+      };
+    }
+    const webClientId = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID?.trim();
+    if (!webClientId) {
+      return {
+        ok: false,
+        error: 'Add EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID to apps/mobile/.env before using Google sign-in.',
+      };
+    }
+
+    setGoogleOAuthInitializing(true);
+    try {
+      googleSignin.configure({
+        webClientId,
+        iosClientId: process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID?.trim() || undefined,
+        offlineAccess: false,
+      });
+      if (Platform.OS === 'android') await googleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
+      // Clear Cherry's cached Google selection so Google presents its account picker each time.
+      try { await googleSignin.signOut(); } catch { /* No cached Google session yet. */ }
+
+      const response = await googleSignin.signIn();
+      if (response.type === 'cancelled') return { ok: false, cancelled: true };
+      const idToken = response.data.idToken;
+      if (!idToken) throw new Error('Google did not return an ID token. Check the Web OAuth client ID.');
+
+      const { error } = await sb.auth.signInWithIdToken({ provider: 'google', token: idToken });
+      if (error) throw error;
+      setGoogleOAuthSheetUrl(null);
+      return { ok: true };
+    } catch (err: unknown) {
+      const googleError = err as { code?: string; message?: string };
+      const errorMessage = googleError.message || '';
+      if (googleError.code === '10' || /DEVELOPER_ERROR|developer_error/i.test(errorMessage)) {
+        return {
+          ok: false,
+          error: Platform.OS === 'android'
+            ? 'Google rejected this Cherry build (DEVELOPER_ERROR). In Google Cloud, the Android OAuth client must use package com.cherrykenya.app and the SHA-1 fingerprint for this exact APK signing key. Also verify the Web client ID belongs to the same Google Cloud project.'
+            : 'Google rejected this Cherry build (DEVELOPER_ERROR). Check the iOS OAuth client, bundle ID, URL scheme, and Web client ID in the same Google Cloud project.',
+        };
+      }
+      return { ok: false, error: err instanceof Error ? err.message : 'Google sign-in failed. Please try again.' };
+    } finally {
+      setGoogleOAuthInitializing(false);
+    }
+  }, [sb]);
 
   const signInWithEmail = useCallback(
     async (email: string, password: string) => {
@@ -1763,9 +2150,14 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
 
   const logout = useCallback(async () => {
     if (!sb) return;
+    const token = expoPushTokenRef.current;
+    if (token && firebaseUser?.uid) {
+      await sb.from('push_tokens').delete().eq('user_id', firebaseUser.uid).eq('expo_push_token', token);
+      expoPushTokenRef.current = null;
+    }
     await sb.auth.signOut();
     pushToast({ title: 'Signed out', variant: 'info' });
-  }, [sb, pushToast]);
+  }, [sb, firebaseUser?.uid, pushToast]);
 
   // Client Actions
   const toggleSaveProvider = useCallback(
@@ -2968,22 +3360,65 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
       const calleeName = isProvSide ? conv.clientName : conv.providerName;
       const callId = generateId('call');
       const nowIso = new Date().toISOString();
-
-      const { error } = await sb.from('calls').insert({
-        id: callId,
-        conversation_id: conversationId,
-        caller_id: uid,
-        caller_name: userAccount.displayName,
-        callee_id: calleeId,
-        callee_name: calleeName,
-        mode,
-        offer: { type: 'mobile-invite', sdp: '' },
-        status: 'ringing',
-        created_at: nowIso,
-        updated_at: nowIso,
-      });
-      if (error) {
-        pushToast({ title: 'Call failed', description: error.message, variant: 'error' });
+      let peer: NativeRTCPeerConnection | null = null;
+      try {
+        const rtc = getNativeWebRTC();
+        const permissionsGranted = await requestCallMediaPermissions(mode);
+        if (!permissionsGranted) {
+          pushToast({
+            title: 'Call permissions needed',
+            description: mode === 'video'
+              ? 'Allow microphone and camera access in Settings to place a video call.'
+              : 'Allow microphone access in Settings to place a voice call.',
+            variant: 'warning',
+          });
+          return;
+        }
+        peer = createNativePeer(callId, conversationId, 'caller');
+        const stream = await rtc.mediaDevices.getUserMedia({
+          audio: true,
+          video: mode === 'video' ? { facingMode: 'user' } : false,
+        });
+        nativeLocalStreamRef.current = stream;
+        setLocalCallStream(stream);
+        stream.getTracks().forEach((track) => peer?.addTrack(track, stream));
+        const offer = await peer.createOffer();
+        await peer.setLocalDescription(offer);
+        const { error } = await sb.from('calls').insert({
+          id: callId,
+          conversation_id: conversationId,
+          caller_id: uid,
+          caller_name: userAccount.displayName,
+          callee_id: calleeId,
+          callee_name: calleeName,
+          mode,
+          offer: { type: 'offer', sdp: peer.localDescription?.sdp || offer.sdp || '' },
+          status: 'ringing',
+          created_at: nowIso,
+          updated_at: nowIso,
+        });
+        if (error) throw error;
+        await flushNativeIce();
+        const invite: CallInvite = {
+          id: callId,
+          conversationId,
+          callerId: uid,
+          callerName: userAccount.displayName,
+          calleeId,
+          calleeName,
+          mode,
+          status: 'ringing',
+          createdAt: nowIso,
+        };
+        setActiveCall(invite);
+        watchNativeCall(invite, 'caller', peer);
+      } catch (error) {
+        disposeNativeCall();
+        pushToast({
+          title: 'Call failed',
+          description: error instanceof Error ? error.message : 'Allow microphone/camera access and try again.',
+          variant: 'error',
+        });
         return;
       }
       setActiveCall({
@@ -3018,19 +3453,69 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
         })();
       }, 45_000);
     },
-    [sb, firebaseUser?.uid, conversations, userAccount, activeRole, pushToast, clearOutgoingTimeout, refreshActiveMessages, refreshConversations]
+    [sb, firebaseUser?.uid, conversations, userAccount, activeRole, pushToast, clearOutgoingTimeout, refreshActiveMessages, refreshConversations, createNativePeer, flushNativeIce, watchNativeCall, disposeNativeCall]
   );
 
   const acceptIncomingCall = useCallback(async () => {
-    if (!sb || !incomingCall) return;
+    if (!sb || !incomingCall || !firebaseUser?.uid) return;
     clearOutgoingTimeout();
-    await sb
-      .from('calls')
-      .update({ status: 'connected', updated_at: new Date().toISOString() })
-      .eq('id', incomingCall.id);
-    setActiveCall({ ...incomingCall, status: 'connected' });
-    setIncomingCall(null);
-  }, [sb, incomingCall, clearOutgoingTimeout]);
+    try {
+      const { data, error: fetchError } = await sb
+        .from('calls')
+        .select('offer, status')
+        .eq('id', incomingCall.id)
+        .maybeSingle();
+      if (fetchError) throw fetchError;
+      if (!data?.offer || data.status !== 'ringing' || !data.offer.sdp) {
+        throw new Error('This call has ended or does not contain a valid media offer.');
+      }
+      const permissionsGranted = await requestCallMediaPermissions(incomingCall.mode);
+      if (!permissionsGranted) {
+        pushToast({
+          title: 'Call permissions needed',
+          description: incomingCall.mode === 'video'
+            ? 'Allow microphone and camera access in Settings to answer this video call.'
+            : 'Allow microphone access in Settings to answer this voice call.',
+          variant: 'warning',
+        });
+        return;
+      }
+      const peer = createNativePeer(incomingCall.id, incomingCall.conversationId, 'callee');
+      const rtc = getNativeWebRTC();
+      const stream = await rtc.mediaDevices.getUserMedia({
+        audio: true,
+        video: incomingCall.mode === 'video' ? { facingMode: 'user' } : false,
+      });
+      nativeLocalStreamRef.current = stream;
+      setLocalCallStream(stream);
+      stream.getTracks().forEach((track) => peer.addTrack(track, stream));
+      await peer.setRemoteDescription(new rtc.RTCSessionDescription(data.offer));
+      listenNativeCandidates(incomingCall.id, 'caller', peer);
+      const answer = await peer.createAnswer();
+      await peer.setLocalDescription(answer);
+      const { error: answerError } = await sb
+        .from('calls')
+        .update({
+          answer: { type: 'answer', sdp: peer.localDescription?.sdp || answer.sdp || '' },
+          status: 'connected',
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', incomingCall.id);
+      if (answerError) throw answerError;
+      await flushNativeIce();
+      const connectedCall = { ...incomingCall, status: 'connected' as const };
+      setActiveCall(connectedCall);
+      setIncomingCall(null);
+      watchNativeCall(connectedCall, 'callee', peer);
+    } catch (error) {
+      disposeNativeCall();
+      pushToast({
+        title: 'Could not join call',
+        description: error instanceof Error ? error.message : 'Allow microphone/camera access and try again.',
+        variant: 'error',
+      });
+    }
+  }, [sb, incomingCall, firebaseUser?.uid, clearOutgoingTimeout, createNativePeer, listenNativeCandidates, flushNativeIce, watchNativeCall, disposeNativeCall, pushToast]);
 
   const declineIncomingCall = useCallback(async () => {
     if (!sb || !incomingCall || !firebaseUser?.uid) return;
@@ -3056,10 +3541,12 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
     if (!sb || !activeCall || !firebaseUser?.uid) return;
     clearOutgoingTimeout();
     const ended = activeCall;
-    await sb
+    const { error } = await sb
       .from('calls')
       .update({ status: 'ended', updated_at: new Date().toISOString() })
       .eq('id', ended.id);
+    if (error) pushToast({ title: 'Call issue', description: error.message, variant: 'warning' });
+    disposeNativeCall();
     setActiveCall(null);
     if (ended.callerId === firebaseUser.uid && ended.status === 'ringing') {
       await recordMissedCallInChat({
@@ -3072,16 +3559,53 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
       void refreshActiveMessages();
       void refreshConversations();
     }
-  }, [sb, activeCall, firebaseUser?.uid, clearOutgoingTimeout, refreshActiveMessages, refreshConversations]);
+  }, [sb, activeCall, firebaseUser?.uid, clearOutgoingTimeout, refreshActiveMessages, refreshConversations, disposeNativeCall, pushToast]);
 
   const upgradeActiveCallToVideo = useCallback(async () => {
-    if (!sb || !activeCall) return;
-    await sb
-      .from('calls')
-      .update({ mode: 'video', updated_at: new Date().toISOString() })
-      .eq('id', activeCall.id);
-    setActiveCall((prev) => (prev ? { ...prev, mode: 'video' } : null));
-  }, [sb, activeCall]);
+    if (!sb || !activeCall || !firebaseUser?.uid || !nativePeerRef.current || !nativeLocalStreamRef.current) return;
+    try {
+      if (!(await requestCameraPermission())) {
+        pushToast({
+          title: 'Camera permission needed',
+          description: 'Allow camera access in Settings to turn on video.',
+          variant: 'warning',
+        });
+        return;
+      }
+      const peer = nativePeerRef.current;
+      const stream = nativeLocalStreamRef.current;
+      let videoTrack = stream.getVideoTracks()[0];
+      if (!videoTrack) {
+        const rtc = getNativeWebRTC();
+        const cameraStream = await rtc.mediaDevices.getUserMedia({ video: { facingMode: 'user' } });
+        videoTrack = cameraStream.getVideoTracks()[0];
+        if (!videoTrack) throw new Error('No camera is available.');
+        stream.addTrack(videoTrack);
+        peer.addTrack(videoTrack, stream);
+        setLocalCallStream(new rtc.MediaStream(stream.getTracks()));
+      }
+      videoTrack.enabled = true;
+      const offer = await peer.createOffer();
+      await peer.setLocalDescription(offer);
+      const { error } = await sb
+        .from('calls')
+        .update({
+          mode: 'video',
+          re_offer: { type: 'offer', sdp: peer.localDescription?.sdp || offer.sdp || '', by: firebaseUser.uid },
+          re_answer: null,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', activeCall.id);
+      if (error) throw error;
+      setActiveCall((prev) => (prev ? { ...prev, mode: 'video' } : null));
+    } catch (error) {
+      pushToast({
+        title: 'Could not enable video',
+        description: error instanceof Error ? error.message : String(error),
+        variant: 'error',
+      });
+    }
+  }, [sb, activeCall, firebaseUser?.uid, pushToast]);
 
   useEffect(() => () => clearOutgoingTimeout(), [clearOutgoingTimeout]);
 
@@ -3423,6 +3947,10 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
     providerReviews,
     incomingCall,
     activeCall,
+    localCallStream,
+    remoteCallStream,
+    toggleCallMute,
+    toggleCallCamera,
     selectedLocation,
     setSelectedLocation,
     userCoords,

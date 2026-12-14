@@ -8,7 +8,7 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { CameraView, useCameraPermissions } from 'expo-camera';
+import { setAudioModeAsync } from 'expo-audio';
 import {
   Maximize2,
   Mic,
@@ -23,6 +23,7 @@ import {
 } from 'lucide-react-native';
 import { useCherry } from '../context/MobileCherryContext';
 import { CherryAvatar, triggerImpactHaptic } from './CherryUI';
+import { getNativeRTCView } from '../lib/nativeWebRTC';
 
 export function GlobalIncomingCallSheet() {
   const {
@@ -128,21 +129,40 @@ export function GlobalIncomingCallSheet() {
 
 export function ActiveCallOverlay() {
   const insets = useSafeAreaInsets();
+  const NativeRTCView = getNativeRTCView();
   const {
     activeCall,
     firebaseUser,
     conversations,
     endActiveCall,
     upgradeActiveCallToVideo,
+    localCallStream,
+    remoteCallStream,
+    toggleCallMute,
+    toggleCallCamera,
   } = useCherry();
 
-  const [camPermission, requestCamPermission] = useCameraPermissions();
   const [durationSec, setDurationSec] = useState(0);
   const [isMuted, setIsMuted] = useState(false);
   const [isSpeaker, setIsSpeaker] = useState(true);
   const [isVideoPaused, setIsVideoPaused] = useState(false);
-  const [facing, setFacing] = useState<'front' | 'back'>('front');
   const [isSelfPrimary, setIsSelfPrimary] = useState(false);
+
+  useEffect(() => {
+    void setAudioModeAsync(
+      activeCall
+        ? {
+            allowsRecording: true,
+            playsInSilentMode: true,
+            interruptionMode: 'doNotMix',
+            shouldRouteThroughEarpiece: !isSpeaker,
+          }
+        : {
+            allowsRecording: false,
+            shouldRouteThroughEarpiece: false,
+          }
+    ).catch((error: unknown) => console.warn('Could not set call audio routing.', error));
+  }, [activeCall?.id, isSpeaker]);
 
   useEffect(() => {
     if (!activeCall || activeCall.status !== 'connected') {
@@ -154,12 +174,6 @@ export function ActiveCallOverlay() {
     }, 1000);
     return () => clearInterval(timer);
   }, [activeCall?.id, activeCall?.status]);
-
-  useEffect(() => {
-    if (activeCall?.mode === 'video' && camPermission && !camPermission.granted) {
-      void requestCamPermission();
-    }
-  }, [activeCall?.mode, camPermission, requestCamPermission]);
 
   if (!activeCall) return null;
 
@@ -178,7 +192,13 @@ export function ActiveCallOverlay() {
     durationSec % 60
   ).padStart(2, '0')}`;
 
-  const canShowCamera = activeCall.mode === 'video' && Boolean(camPermission?.granted) && !isVideoPaused;
+  const localVideoTrack = localCallStream?.getVideoTracks()[0];
+  const remoteVideoTrack = remoteCallStream?.getVideoTracks().find((track) => track.readyState === 'live');
+  const canShowCamera =
+    Boolean(NativeRTCView) &&
+    activeCall.mode === 'video' &&
+    Boolean(localVideoTrack?.enabled) &&
+    !isVideoPaused;
 
   return (
     <Modal visible animationType="slide" statusBarTranslucent onRequestClose={() => void endActiveCall()}>
@@ -192,6 +212,14 @@ export function ActiveCallOverlay() {
               onPress={() => setIsSelfPrimary(false)}
               style={isSelfPrimary ? styles.pipWindow : styles.fullStage}
             >
+              {NativeRTCView && remoteVideoTrack && remoteCallStream ? (
+                <NativeRTCView
+                  streamURL={remoteCallStream.toURL()}
+                  style={StyleSheet.absoluteFill}
+                  objectFit="cover"
+                  zOrder={0}
+                />
+              ) : (
               <View style={styles.remotePlaceholder}>
                 <CherryAvatar
                   uri={remotePhoto}
@@ -208,6 +236,7 @@ export function ActiveCallOverlay() {
                   </>
                 )}
               </View>
+              )}
             </Pressable>
 
             {/* Local Self Camera PiP (tap to enlarge full-screen) */}
@@ -216,8 +245,14 @@ export function ActiveCallOverlay() {
               onPress={() => setIsSelfPrimary(true)}
               style={isSelfPrimary ? styles.fullStage : styles.pipWindow}
             >
-              {canShowCamera ? (
-                <CameraView style={StyleSheet.absoluteFill} facing={facing} />
+              {canShowCamera && NativeRTCView ? (
+                <NativeRTCView
+                  streamURL={localCallStream?.toURL()}
+                  style={StyleSheet.absoluteFill}
+                  objectFit="cover"
+                  mirror
+                  zOrder={1}
+                />
               ) : (
                 <View style={styles.cameraOffFill}>
                   <VideoOff size={24} color="#FFB3CA" />
@@ -286,7 +321,7 @@ export function ActiveCallOverlay() {
           {activeCall.mode === 'video' && (
             <View style={styles.topRightBtns}>
               <Pressable
-                onPress={() => setFacing((f) => (f === 'front' ? 'back' : 'front'))}
+                onPress={() => localVideoTrack?._switchCamera()}
                 style={styles.topRoundBtn}
                 accessibilityLabel="Flip camera"
               >
@@ -306,7 +341,13 @@ export function ActiveCallOverlay() {
         {/* Bottom iOS Frosted Glass Call Control Dock */}
         <View style={[styles.bottomDockWrap, { paddingBottom: Math.max(insets.bottom, 18) }]}>
           <View style={styles.bottomDock}>
-            <Pressable onPress={() => setIsMuted((v) => !v)} style={styles.dockItem}>
+            <Pressable
+              onPress={() => {
+                toggleCallMute();
+                setIsMuted((v) => !v);
+              }}
+              style={styles.dockItem}
+            >
               <View style={[styles.dockCircle, isMuted && styles.dockCircleActive]}>
                 {isMuted ? <MicOff size={20} color="#25131F" /> : <Mic size={20} color="#FFFFFF" />}
               </View>
@@ -334,8 +375,14 @@ export function ActiveCallOverlay() {
                 </View>
                 <Text style={styles.dockLabel}>Video</Text>
               </Pressable>
-            ) : (
-              <Pressable onPress={() => setIsVideoPaused((v) => !v)} style={styles.dockItem}>
+              ) : (
+              <Pressable
+                onPress={() => {
+                  toggleCallCamera();
+                  setIsVideoPaused((v) => !v);
+                }}
+                style={styles.dockItem}
+              >
                 <View style={[styles.dockCircle, isVideoPaused && styles.dockCircleActive]}>
                   {isVideoPaused ? (
                     <VideoOff size={20} color="#25131F" />

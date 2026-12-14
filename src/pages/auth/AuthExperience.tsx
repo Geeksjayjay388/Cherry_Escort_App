@@ -131,7 +131,7 @@ export function AuthExperience() {
             <div className="absolute inset-0 bg-gradient-to-t from-[#25131F]/92 via-[#25131F]/65 to-[#25131F]/45" />
           </div>
           <div className="relative z-10">
-            <img src="/Cherry-Brand.png" alt="Cherry — Good company. Better moments." className="h-auto w-56 max-w-full object-contain" />
+            <img src="/Cherry-Brand-Aligned.png" alt="Cherry — Good company. Better moments." className="h-auto w-[10.5rem] max-w-full object-contain" />
           </div>
           <div className="relative z-10 space-y-4">
             <p className="font-display text-3xl leading-snug font-semibold text-balance">
@@ -150,7 +150,7 @@ export function AuthExperience() {
         <div className="lg:col-span-7 flex flex-col justify-center px-5 py-8 sm:px-12 lg:px-16">
           <div className="w-full max-w-md mx-auto space-y-6">
             <div className="flex items-center justify-between">
-              <img src="/Cherry-Brand.png" alt="Cherry — Good company. Better moments." className="h-auto w-40 object-contain" />
+              <img src="/Cherry-Brand-Aligned.png" alt="Cherry — Good company. Better moments." className="h-auto w-[7.5rem] object-contain" />
               <button
                 type="button"
                 onClick={() => void logout()}
@@ -326,7 +326,7 @@ export function AuthExperience() {
 
       {/* Top bar */}
       <header className="relative z-10 w-full max-w-7xl mx-auto pl-3 pr-5 sm:pl-5 sm:pr-7 lg:pl-8 lg:pr-10 py-5 flex items-center justify-between gap-4">
-        <img src="/Cherry-Brand.png" alt="Cherry — Good company. Better moments." className="h-auto w-64 sm:w-72 lg:w-80 object-contain object-left" />
+        <img src="/Cherry-Brand-Aligned.png" alt="Cherry — Good company. Better moments." className="h-auto w-48 sm:w-[13.5rem] lg:w-60 object-contain object-left" />
         <div className="flex items-center gap-3">
           <span className="hidden sm:inline-flex items-center gap-1.5 text-xs text-[#FF8DB7] font-medium">
             <MapPin className="w-3.5 h-3.5" />

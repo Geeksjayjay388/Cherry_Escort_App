@@ -355,8 +355,16 @@ export function useChatCall({
   );
 
   const addLocalMedia = useCallback(async (mode: CallMode, peer: RTCPeerConnection) => {
+    if (
+      typeof window !== 'undefined' &&
+      !window.isSecureContext &&
+      window.location.hostname !== 'localhost' &&
+      window.location.hostname !== '127.0.0.1'
+    ) {
+      throw new Error('Calls need a secure HTTPS connection. Open Cherry using its https:// address and try again.');
+    }
     if (!navigator.mediaDevices?.getUserMedia) {
-      throw new Error('This browser does not support microphone or camera access.');
+      throw new Error('Microphone/camera access is unavailable. Use a supported browser over HTTPS and allow device access.');
     }
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: true,
@@ -373,6 +381,7 @@ export function useChatCall({
 
       if (isSupabaseConfigured && supabase) {
         const sb = supabase;
+        let signalingUpdates = Promise.resolve();
 
         const applyCallData = async (data: Record<string, any>) => {
           if (data.status === 'ended' || data.status === 'rejected') {
@@ -464,6 +473,15 @@ export function useChatCall({
           }
         };
 
+        const enqueueCallUpdate = (data: Record<string, any>) => {
+          signalingUpdates = signalingUpdates
+            .then(() => applyCallData(data))
+            .catch((sessionError: unknown) => {
+              console.error('Could not apply call signaling update.', sessionError);
+              setError('The call could not negotiate audio/video. Please end the call and try again.');
+            });
+        };
+
         const channel = sb
           .channel(`call-doc-${sessionId}-${Date.now()}`)
           .on(
@@ -475,7 +493,7 @@ export function useChatCall({
               filter: `id=eq.${sessionId}`,
             },
             (payload) => {
-              void applyCallData(payload.new as Record<string, any>);
+              enqueueCallUpdate(payload.new as Record<string, any>);
             }
           )
           .subscribe();
@@ -486,7 +504,7 @@ export function useChatCall({
           .eq('id', sessionId)
           .maybeSingle()
           .then(({ data }) => {
-            if (data) void applyCallData(data as Record<string, any>);
+            if (data) enqueueCallUpdate(data as Record<string, any>);
           });
 
         callDocUnsubRef.current = () => {

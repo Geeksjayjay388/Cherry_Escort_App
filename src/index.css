@@ -231,8 +231,7 @@
   border-radius: 18px;
 }
 
-/* Let home heroes reach the edges of the mobile viewport while keeping
-   the sections below neatly aligned and preventing horizontal overflow. */
+/* Keep client and companion hero art inset with the rest of the page content. */
 .client-home-main {
   padding-top: 0;
   overflow-x: clip;
@@ -251,14 +250,11 @@
 }
 
 .client-home-main [data-cherry-home-hero] {
-  width: 100vw;
-  max-width: 100vw;
-  margin-left: calc(50% - 50vw);
-  margin-right: calc(50% - 50vw);
-  border-left-width: 0;
-  border-right-width: 0;
-  border-top-width: 0;
-  border-radius: 0 0 26px 26px;
+  width: auto;
+  max-width: none;
+  margin-inline: 0;
+  border-width: 1px;
+  border-radius: 24px;
 }
 
 @media (min-width: 640px) {
@@ -268,7 +264,7 @@
   }
 
   .client-home-main [data-cherry-home-hero] {
-    border-radius: 0 0 30px 30px;
+    border-radius: 26px;
   }
 }
 
@@ -384,45 +380,45 @@
 
 [data-cherry-message-bubble="sent"] {
   position: relative;
-  background: linear-gradient(135deg, #A33358 0%, #832446 58%, #6B1B38 100%);
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  border-radius: 22px 22px 4px 22px;
-  box-shadow: 0 8px 20px -6px rgba(107, 27, 56, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.24);
+  background: linear-gradient(145deg, #D84F7B 0%, #BD3C67 72%, #A9315A 100%);
+  border: 1px solid rgba(255, 255, 255, 0.26);
+  border-radius: 22px 22px 6px 22px;
+  box-shadow: 0 6px 16px -8px rgba(158, 41, 82, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.28);
   color: #fff;
 }
 
 [data-cherry-message-bubble="sent"]::after {
   content: '';
   position: absolute;
-  right: -6px;
+  right: -5px;
   bottom: 0;
-  width: 12px;
-  height: 14px;
-  background: #6B1B38;
+  width: 10px;
+  height: 12px;
+  background: #A9315A;
   pointer-events: none;
-  clip-path: path('M0 0 Q2 11 12 14 L0 14 Z');
+  clip-path: path('M0 0 Q2 9 10 12 L0 12 Z');
 }
 
 [data-cherry-message-bubble="received"] {
   position: relative;
-  background: linear-gradient(180deg, #FFFFFF 0%, #FDF8FA 100%);
-  border: 1px solid #E8D9DF;
-  border-radius: 4px 22px 22px 22px;
-  box-shadow: 0 6px 16px -6px rgba(53, 25, 35, 0.11), inset 0 1px 0 #FFFFFF;
+  background: linear-gradient(180deg, #FFFFFF 0%, #FBF8F9 100%);
+  border: 1px solid #E8DDE1;
+  border-radius: 22px 22px 22px 6px;
+  box-shadow: 0 5px 14px -8px rgba(53, 25, 35, 0.2), inset 0 1px 0 #FFFFFF;
   color: #351923;
 }
 
 [data-cherry-message-bubble="received"]::after {
   content: '';
   position: absolute;
-  left: -6px;
-  top: -1px;
-  width: 12px;
-  height: 14px;
+  left: -5px;
+  bottom: 0;
+  width: 10px;
+  height: 12px;
   background: #FFFFFF;
-  border-top: 1px solid #E8D9DF;
+  border-bottom: 1px solid #E8DDE1;
   pointer-events: none;
-  clip-path: path('M12 0 L0 0 Q10 4 12 14 Z');
+  clip-path: path('M10 0 L10 12 Q2 9 0 0 Z');
 }
 
 [data-cherry-message-bubble="sent"] [data-cherry-message-meta] {
