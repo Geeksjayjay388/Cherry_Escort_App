@@ -1,0 +1,31 @@
+export const COLORS = {
+  bg: '#FFF9FA',
+  bgSoft: '#FFF5F8',
+  card: '#FFFFFF',
+  ink: '#351923',
+  inkStrong: '#191316',
+  muted: '#8D8187',
+  mutedSoft: '#A3949A',
+  cherry: '#C13F69',
+  cherryDark: '#9F3154',
+  cherryDeep: '#51253A',
+  cherrySoft: '#F7E9ED',
+  cherryTint: '#FCE7EF',
+  cherryBorder: '#F0E2E7',
+  border: '#EEE6E9',
+  emerald: '#059669',
+  emeraldSoft: '#ECFDF5',
+  amber: '#B45309',
+  amberSoft: '#FFFBEB',
+  rose: '#E11D48',
+  roseSoft: '#FFF1F2',
+  white: '#FFFFFF',
+} as const;
+
+export const RADII = {
+  sm: 12,
+  md: 16,
+  lg: 22,
+  xl: 28,
+  full: 999,
+} as const;

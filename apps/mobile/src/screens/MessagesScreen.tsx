@@ -1,0 +1,3095 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  Animated,
+  Image,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { LinearGradient } from 'expo-linear-gradient';
+import * as ImagePicker from 'expo-image-picker';
+import { useVideoPlayer, VideoView } from 'expo-video';
+import Svg, { Path } from 'react-native-svg';
+import {
+  ArrowLeft,
+  Ban,
+  CalendarPlus,
+  Check,
+  CheckCheck,
+  CreditCard,
+  Film,
+  Flag,
+  ImagePlus,
+  Lock,
+  MessageCircle,
+  MoreVertical,
+  Navigation,
+  Phone,
+  PhoneMissed,
+  RefreshCw,
+  Search,
+  Send,
+  ShieldCheck,
+  Smartphone,
+  Video,
+  VideoOff,
+  Wallet,
+  X,
+} from 'lucide-react-native';
+import { useCherry } from '../context/MobileCherryContext';
+import { loadChatMediaAttachmentUrl, type MobileMediaAsset } from '../lib/chatMedia';
+import type { EscrowPaymentMethod, PaymentRequest } from '../types';
+import {
+  formatCurrency,
+  formatCurrencyDual,
+  formatLastSeenStatus,
+  formatMessageClock,
+  formatRelativeTime,
+  KES_PER_USD,
+} from '../utils/format';
+import { C, CherryAvatar, triggerImpactHaptic, triggerSelectionHaptic, VerifiedCheck } from '../components/CherryUI';
+
+const QUICK_REPLIES_CLIENT = [
+  'Hi! Are you free this evening in Westlands?',
+  'Looking forward to meeting you at the lounge.',
+  'Please send your payment request here once we agree.',
+];
+
+const QUICK_REPLIES_PROVIDER = [
+  'Hello! Thanks for reaching out on Cherry.',
+  'I am available — let us confirm the venue and time.',
+  'Once we agree, I can send an escrow payment request right here.',
+];
+
+interface PendingMediaPreview {
+  asset: MobileMediaAsset;
+  mediaType: 'image' | 'video_note';
+  source: 'photo' | 'video' | 'note';
+}
+
+function ChatVideoPlayer({ uri, style }: { uri: string; style: object }) {
+  const player = useVideoPlayer(uri, (p) => {
+    p.loop = false;
+  });
+  return <VideoView player={player} style={style} nativeControls contentFit="contain" />;
+}
+
+function ChatAttachmentBubble({
+  conversationId,
+  messageId,
+  attachmentPath,
+  contentType,
+  isMine,
+  captionText,
+  onOpenZoom,
+}: {
+  conversationId: string;
+  messageId: string;
+  attachmentPath: string;
+  contentType: string;
+  isMine: boolean;
+  captionText?: string;
+  onOpenZoom: (uri: string, isVideo: boolean) => void;
+}) {
+  const [signedUrl, setSignedUrl] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
+
+  const isVideo = contentType.startsWith('video/');
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setError(false);
+    void loadChatMediaAttachmentUrl({
+      conversationId,
+      messageId,
+      attachmentPath,
+    })
+      .then((url) => {
+        if (active) {
+          setSignedUrl(url);
+          setLoading(false);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setError(true);
+          setLoading(false);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [conversationId, messageId, attachmentPath]);
+
+  const showCaption =
+    captionText &&
+    captionText !== '📷 Sent a photo' &&
+    captionText !== '🎥 Sent a video';
+
+  return (
+    <View style={{ marginBottom: 4 }}>
+      {loading ? (
+        <View style={[styles.mediaPlaceholder, isMine ? styles.mediaPlaceholderMine : styles.mediaPlaceholderOther]}>
+          <ActivityIndicator size="small" color={isMine ? '#FFFFFF' : C.roseButton} />
+          <Text style={[styles.mediaPlaceholderText, isMine && { color: 'rgba(255,255,255,0.85)' }]}>
+            Loading {isVideo ? 'video' : 'photo'}…
+          </Text>
+        </View>
+      ) : error || !signedUrl ? (
+        <View style={[styles.mediaPlaceholder, isMine ? styles.mediaPlaceholderMine : styles.mediaPlaceholderOther]}>
+          <Text style={[styles.mediaPlaceholderText, isMine && { color: 'rgba(255,255,255,0.85)' }]}>
+            Media unavailable
+          </Text>
+        </View>
+      ) : isVideo ? (
+        <Pressable
+          onPress={() => onOpenZoom(signedUrl, true)}
+          style={styles.videoWrap}
+        >
+          <ChatVideoPlayer uri={signedUrl} style={styles.chatVideo} />
+        </Pressable>
+      ) : (
+        <Pressable onPress={() => onOpenZoom(signedUrl, false)}>
+          <Image
+            source={{ uri: signedUrl }}
+            style={styles.chatImage}
+            resizeMode="cover"
+          />
+        </Pressable>
+      )}
+      {showCaption ? (
+        <Text style={[styles.bubbleText, { marginTop: 6 }, isMine && styles.bubbleTextMine]}>
+          {captionText}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+function TypingDots() {
+  const dot1 = useRef(new Animated.Value(0)).current;
+  const dot2 = useRef(new Animated.Value(0)).current;
+  const dot3 = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    const animateDot = (val: Animated.Value, delay: number) =>
+      Animated.loop(
+        Animated.sequence([
+          Animated.delay(delay),
+          Animated.timing(val, { toValue: -4, duration: 240, useNativeDriver: true }),
+          Animated.timing(val, { toValue: 0, duration: 240, useNativeDriver: true }),
+          Animated.delay(360),
+        ])
+      );
+    const a1 = animateDot(dot1, 0);
+    const a2 = animateDot(dot2, 140);
+    const a3 = animateDot(dot3, 280);
+    a1.start();
+    a2.start();
+    a3.start();
+    return () => {
+      a1.stop();
+      a2.stop();
+      a3.stop();
+    };
+  }, [dot1, dot2, dot3]);
+
+  return (
+    <View style={styles.typingRow}>
+      <View style={styles.typingPill}>
+        <Animated.View style={[styles.typingDot, { transform: [{ translateY: dot1 }] }]} />
+        <Animated.View style={[styles.typingDot, { opacity: 0.8, transform: [{ translateY: dot2 }] }]} />
+        <Animated.View style={[styles.typingDot, { opacity: 0.6, transform: [{ translateY: dot3 }] }]} />
+      </View>
+    </View>
+  );
+}
+
+export function MessagesScreen() {
+  const insets = useSafeAreaInsets();
+  const {
+    firebaseUser,
+    activeRole,
+    userAccount,
+    currency,
+    bookings,
+    providers,
+    conversations,
+    activeMessages,
+    chatLastSeenMap,
+    paymentRequests,
+    activeConversationId,
+    mobileChatOpen,
+    openConversation,
+    closeMobileChat,
+    sendMessage,
+    sendChatMedia,
+    setTypingStatus,
+    requestChatPayment,
+    payEscrowPaymentRequest,
+    declinePaymentRequest,
+    releaseEscrowPayment,
+    toggleLocationConsent,
+    openBookingModal,
+    markConversationRead,
+    toggleBlockConversation,
+    openReportModal,
+    viewProviderProfile,
+    startCallInvite,
+    navigateClient,
+    navigateProvider,
+    pushToast,
+  } = useCherry();
+
+  const uid = firebaseUser?.uid ?? '';
+  const isProvider = activeRole === 'provider';
+
+  const [chatSearch, setChatSearch] = useState('');
+  const [draft, setDraft] = useState('');
+  const [sendingText, setSendingText] = useState(false);
+  const [chatActionsOpen, setChatActionsOpen] = useState(false);
+  const [uploadingMediaLabel, setUploadingMediaLabel] = useState<string | null>(null);
+  const [pendingMediaPreview, setPendingMediaPreview] = useState<PendingMediaPreview | null>(null);
+  const [mediaCaption, setMediaCaption] = useState('');
+  const [zoomMedia, setZoomMedia] = useState<{ uri: string; isVideo: boolean } | null>(null);
+
+  const [payReqModalOpen, setPayReqModalOpen] = useState(false);
+  const [reqAmountInput, setReqAmountInput] = useState('15000');
+  const [reqDescription, setReqDescription] = useState('');
+  const [reqBookingId, setReqBookingId] = useState('');
+  const [sendingPayReq, setSendingPayReq] = useState(false);
+
+  const [checkoutTarget, setCheckoutTarget] = useState<PaymentRequest | null>(null);
+  const [checkoutMethod, setCheckoutMethod] = useState<EscrowPaymentMethod>('mpesa');
+  const [mpesaPhone, setMpesaPhone] = useState(userAccount?.phone || '+254 712 345 678');
+  const [processingPayment, setProcessingPayment] = useState(false);
+  const [releasingId, setReleasingId] = useState<string | null>(null);
+
+  const scrollRef = useRef<{ scrollToEnd: (opts?: { animated?: boolean }) => void } | null>(null);
+  const lastTypingRef = useRef<{ convId: string; typing: boolean } | null>(null);
+
+  const scopedConversations = useMemo(() => {
+    const q = chatSearch.trim().toLowerCase();
+    return conversations.filter((c) => {
+      if (!q) return true;
+      const name = (isProvider ? c.clientName : c.providerName).toLowerCase();
+      return name.includes(q) || c.lastMessageText.toLowerCase().includes(q);
+    });
+  }, [conversations, chatSearch, isProvider]);
+
+  const currentConv = useMemo(
+    () => conversations.find((c) => c.id === activeConversationId) ?? null,
+    [conversations, activeConversationId]
+  );
+
+  const chatProvider = useMemo(
+    () => (currentConv ? providers.find((p) => p.id === currentConv.providerId) ?? null : null),
+    [currentConv, providers]
+  );
+
+  const otherPartyUid = currentConv
+    ? isProvider
+      ? currentConv.clientId
+      : currentConv.providerOwnerUid || currentConv.providerId
+    : '';
+  const otherPartyLastSeenAt = otherPartyUid ? chatLastSeenMap[otherPartyUid] : null;
+  const lastSeenInfo = formatLastSeenStatus(otherPartyLastSeenAt);
+
+  const otherPartyName = currentConv
+    ? isProvider
+      ? currentConv.clientName
+      : currentConv.providerName
+    : '';
+  const otherPartyPhoto = currentConv
+    ? isProvider
+      ? currentConv.clientPhoto
+      : currentConv.providerPhoto
+    : undefined;
+
+  const otherPartyTyping = Boolean(
+    currentConv && (isProvider ? currentConv.clientTyping : currentConv.providerTyping)
+  );
+
+  const currentUserBlockedConversation = Boolean(
+    currentConv &&
+      currentConv.isBlocked &&
+      (!currentConv.blockedBy || currentConv.blockedBy === uid)
+  );
+
+  const conversationBookings = useMemo(() => {
+    if (!currentConv) return [];
+    return bookings.filter(
+      (b) =>
+        b.clientId === currentConv.clientId &&
+        (b.providerId === currentConv.providerId ||
+          b.providerOwnerUid === currentConv.providerOwnerUid)
+    );
+  }, [bookings, currentConv]);
+
+  const activeConvBooking = useMemo(
+    () =>
+      conversationBookings.find((b) =>
+        ['pending', 'accepted', 'confirmed', 'in_progress'].includes(b.status)
+      ) ?? null,
+    [conversationBookings]
+  );
+
+  const totalHeldEscrowKes = useMemo(() => {
+    if (!currentConv) return 0;
+    return paymentRequests
+      .filter((pr) => pr.conversationId === currentConv.id && pr.status === 'held_in_escrow')
+      .reduce((acc, pr) => acc + pr.amountKes, 0);
+  }, [paymentRequests, currentConv]);
+
+  useEffect(() => {
+    if (currentConv && mobileChatOpen) {
+      void markConversationRead(currentConv.id);
+    }
+  }, [currentConv?.id, mobileChatOpen, activeMessages.length, markConversationRead]);
+
+  useEffect(() => {
+    if (mobileChatOpen && activeMessages.length > 0) {
+      const timer = setTimeout(() => {
+        scrollRef.current?.scrollToEnd({ animated: true });
+      }, 90);
+      return () => clearTimeout(timer);
+    }
+    return undefined;
+  }, [mobileChatOpen, activeMessages.length, otherPartyTyping]);
+
+  useEffect(() => {
+    if (!currentConv || !mobileChatOpen) return;
+    const isTyping = draft.trim().length > 0 && !currentConv.isBlocked;
+    if (
+      lastTypingRef.current?.convId === currentConv.id &&
+      lastTypingRef.current.typing === isTyping
+    ) {
+      return;
+    }
+    lastTypingRef.current = { convId: currentConv.id, typing: isTyping };
+    void setTypingStatus(currentConv.id, isTyping);
+  }, [currentConv?.id, currentConv?.isBlocked, mobileChatOpen, draft, setTypingStatus]);
+
+  const handleSendText = async () => {
+    if (!currentConv || !draft.trim() || sendingText) return;
+    const text = draft.trim();
+    setDraft('');
+    setSendingText(true);
+    triggerImpactHaptic();
+    try {
+      await sendMessage(currentConv.id, text);
+    } finally {
+      setSendingText(false);
+    }
+  };
+
+  const handlePickPhoto = async () => {
+    try {
+      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!perm.granted) {
+        pushToast({
+          title: 'Permission required',
+          description: 'Allow photo library access to send photos in chat.',
+          variant: 'warning',
+        });
+        return;
+      }
+      const res = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        quality: 0.85,
+      });
+      if (res.canceled || !res.assets[0]) return;
+      const a = res.assets[0];
+      setMediaCaption('');
+      setPendingMediaPreview({
+        asset: {
+          uri: a.uri,
+          mimeType: a.mimeType ?? 'image/jpeg',
+          fileName: a.fileName ?? 'photo.jpg',
+          fileSize: a.fileSize ?? null,
+        },
+        mediaType: 'image',
+        source: 'photo',
+      });
+    } catch {
+      pushToast({
+        title: 'Could not open photos',
+        description: 'Try picking another image.',
+        variant: 'error',
+      });
+    }
+  };
+
+  const handlePickVideo = async () => {
+    try {
+      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!perm.granted) {
+        pushToast({
+          title: 'Permission required',
+          description: 'Allow library access to send videos in chat.',
+          variant: 'warning',
+        });
+        return;
+      }
+      const res = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['videos'],
+        videoMaxDuration: 45,
+        quality: 0.8,
+      });
+      if (res.canceled || !res.assets[0]) return;
+      const a = res.assets[0];
+      setMediaCaption('');
+      setPendingMediaPreview({
+        asset: {
+          uri: a.uri,
+          mimeType: a.mimeType ?? 'video/mp4',
+          fileName: a.fileName ?? 'video.mp4',
+          fileSize: a.fileSize ?? null,
+        },
+        mediaType: 'video_note',
+        source: 'video',
+      });
+    } catch {
+      pushToast({
+        title: 'Could not open videos',
+        description: 'Keep videos under 9.5 MB.',
+        variant: 'error',
+      });
+    }
+  };
+
+  const handleRecordVideoNote = async () => {
+    try {
+      const perm = await ImagePicker.requestCameraPermissionsAsync();
+      if (!perm.granted) {
+        pushToast({
+          title: 'Camera permission needed',
+          description: 'Allow camera access to record a quick video note.',
+          variant: 'warning',
+        });
+        return;
+      }
+      const res = await ImagePicker.launchCameraAsync({
+        mediaTypes: ['videos'],
+        videoMaxDuration: 25,
+        quality: 0.75,
+      });
+      if (res.canceled || !res.assets[0]) return;
+      const a = res.assets[0];
+      setMediaCaption('');
+      setPendingMediaPreview({
+        asset: {
+          uri: a.uri,
+          mimeType: a.mimeType ?? 'video/mp4',
+          fileName: a.fileName ?? 'video-note.mp4',
+          fileSize: a.fileSize ?? null,
+        },
+        mediaType: 'video_note',
+        source: 'note',
+      });
+    } catch {
+      pushToast({
+        title: 'Camera unavailable',
+        description: 'Could not record video note on this device.',
+        variant: 'error',
+      });
+    }
+  };
+
+  const handleConfirmSendPendingMedia = async () => {
+    if (!currentConv || !pendingMediaPreview || uploadingMediaLabel) return;
+    setUploadingMediaLabel(
+      pendingMediaPreview.mediaType === 'image' ? 'Uploading photo…' : 'Uploading video…'
+    );
+    try {
+      await sendChatMedia(
+        currentConv.id,
+        pendingMediaPreview.asset,
+        pendingMediaPreview.mediaType,
+        mediaCaption.trim() || undefined
+      );
+      setPendingMediaPreview(null);
+      setMediaCaption('');
+    } finally {
+      setUploadingMediaLabel(null);
+    }
+  };
+
+  const openRequestPaymentModal = () => {
+    setReqAmountInput(
+      currency === 'USD'
+        ? String(Math.max(10, Math.round((activeConvBooking?.subtotalKes ?? 15000) / KES_PER_USD)))
+        : String(activeConvBooking?.subtotalKes ?? 15000)
+    );
+    setReqDescription(
+      activeConvBooking
+        ? `${activeConvBooking.serviceTitle} (${activeConvBooking.referenceCode})`
+        : ''
+    );
+    setReqBookingId(activeConvBooking?.id ?? '');
+    setPayReqModalOpen(true);
+  };
+
+  const parsedReqAmountKes = useMemo(() => {
+    const raw = Number(reqAmountInput);
+    if (Number.isNaN(raw) || raw <= 0) return 0;
+    return currency === 'USD' ? Math.round(raw * KES_PER_USD) : Math.round(raw);
+  }, [reqAmountInput, currency]);
+
+  const handleSubmitPaymentRequest = async () => {
+    if (!currentConv || parsedReqAmountKes < 100 || !reqDescription.trim() || sendingPayReq) return;
+    setSendingPayReq(true);
+    try {
+      const created = await requestChatPayment({
+        conversationId: currentConv.id,
+        amountKes: parsedReqAmountKes,
+        description: reqDescription.trim(),
+        ...(reqBookingId ? { bookingId: reqBookingId } : {}),
+      });
+      if (created) setPayReqModalOpen(false);
+    } finally {
+      setSendingPayReq(false);
+    }
+  };
+
+  const handleConfirmEscrowPayment = async () => {
+    if (!checkoutTarget || processingPayment) return;
+    setProcessingPayment(true);
+    try {
+      await payEscrowPaymentRequest(checkoutTarget.id, checkoutMethod);
+      setCheckoutTarget(null);
+    } finally {
+      setProcessingPayment(false);
+    }
+  };
+
+  const handleReleaseEscrow = async (id: string) => {
+    setReleasingId(id);
+    try {
+      await releaseEscrowPayment(id);
+    } finally {
+      setReleasingId(null);
+    }
+  };
+
+  const quickReplies = isProvider ? QUICK_REPLIES_PROVIDER : QUICK_REPLIES_CLIENT;
+
+  // ------------------------------------------------------------------
+  // INBOX LIST VIEW (mobileChatOpen === false)
+  // ------------------------------------------------------------------
+  if (!mobileChatOpen || !currentConv) {
+    return (
+      <View style={styles.inboxPage}>
+        {conversations.length === 0 ? (
+          <View style={styles.emptyInboxWrap}>
+            <View style={styles.emptyInboxCard}>
+              <View style={styles.emptyInboxIcon}>
+                <MessageCircle size={28} color={C.roseDark} />
+              </View>
+              <Text style={styles.emptyInboxTitle}>No chats yet</Text>
+              <Text style={styles.emptyInboxSub}>
+                {isProvider
+                  ? 'Client messages and booking inquiries will appear here in real time.'
+                  : 'Tap Text or Swipe right on any Nairobi companion profile to message directly.'}
+              </Text>
+              {!isProvider && (
+                <Pressable
+                  onPress={() => navigateClient('explore')}
+                  style={styles.emptyInboxBtn}
+                >
+                  <Text style={styles.emptyInboxBtnText}>Discover companions</Text>
+                </Pressable>
+              )}
+            </View>
+          </View>
+        ) : (
+          <View style={styles.inboxContainer}>
+            <View style={styles.inboxHeader}>
+              <View style={styles.inboxTitleRow}>
+                <Text style={styles.inboxTitle}>Messages</Text>
+                <Text style={styles.inboxCount}>
+                  {scopedConversations.length} conversations
+                </Text>
+              </View>
+
+              <View style={styles.searchBox}>
+                <Search size={15} color="#8A7280" />
+                <TextInput
+                  value={chatSearch}
+                  onChangeText={setChatSearch}
+                  placeholder="Search or start a chat..."
+                  placeholderTextColor="#898186"
+                  style={styles.searchInput}
+                />
+              </View>
+            </View>
+
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={[
+                styles.convList,
+                { paddingBottom: Math.max(insets.bottom, 20) + 88 },
+              ]}
+            >
+              {scopedConversations.map((conv) => {
+                const unread = isProvider ? conv.unreadByProvider : conv.unreadByClient;
+                const counterpartyName = isProvider ? conv.clientName : conv.providerName;
+                const counterpartyPhoto = isProvider ? conv.clientPhoto : conv.providerPhoto;
+                const counterpartyVerified =
+                  !isProvider &&
+                  providers.some(
+                    (p) => p.id === conv.providerId && p.verificationStatus === 'verified'
+                  );
+                const isOnline =
+                  !isProvider &&
+                  providers.some((p) => p.id === conv.providerId && p.isOnline) &&
+                  !conv.isBlocked;
+                const lastSentByMe = conv.lastMessageSenderId === uid;
+                const isMissed =
+                  !conv.isBlocked &&
+                  (conv.lastMessageText === 'Missed voice call' ||
+                    conv.lastMessageText === 'Missed video call');
+                const isReadByOther = isProvider
+                  ? conv.unreadByClient === 0
+                  : conv.unreadByProvider === 0;
+
+                return (
+                  <Pressable
+                    key={conv.id}
+                    onPress={() => {
+                      triggerSelectionHaptic();
+                      openConversation(conv.id);
+                    }}
+                    style={styles.convRow}
+                  >
+                    <View style={styles.convAvatarWrap}>
+                      <CherryAvatar
+                        uri={counterpartyPhoto}
+                        initials={counterpartyName.slice(0, 2) || 'CH'}
+                        size={50}
+                      />
+                      {isOnline && <View style={styles.onlineDot} />}
+                    </View>
+
+                    <View style={styles.convMeta}>
+                      <View style={styles.convTopRow}>
+                        <View style={styles.convNameRow}>
+                          <Text
+                            numberOfLines={1}
+                            style={[styles.convName, unread > 0 && { fontWeight: '700' }]}
+                          >
+                            {counterpartyName}
+                          </Text>
+                          {counterpartyVerified && <VerifiedCheck size={14} />}
+                        </View>
+                        <Text
+                          style={[
+                            styles.convTime,
+                            unread > 0 && { fontWeight: '700', color: '#DC2626' },
+                          ]}
+                        >
+                          {formatRelativeTime(conv.lastMessageAt)}
+                        </Text>
+                      </View>
+
+                      <View style={styles.convBottomRow}>
+                        <View style={styles.convPreviewRow}>
+                          {isMissed ? (
+                            conv.lastMessageText === 'Missed video call' ? (
+                              <VideoOff size={13} color="#E11D48" />
+                            ) : (
+                              <PhoneMissed size={13} color="#E11D48" />
+                            )
+                          ) : lastSentByMe && !conv.isBlocked ? (
+                            <CheckCheck
+                              size={15}
+                              color={isReadByOther ? '#0EA5E9' : '#64748B'}
+                            />
+                          ) : null}
+                          <Text
+                            numberOfLines={1}
+                            style={[
+                              styles.convPreview,
+                              unread > 0 && { fontWeight: '600', color: C.inkDark },
+                              isMissed && { color: '#BE123C', fontWeight: '600' },
+                            ]}
+                          >
+                            {conv.isBlocked ? 'Blocked chat' : conv.lastMessageText}
+                          </Text>
+                        </View>
+                        {unread > 0 && (
+                          <View style={styles.unreadBadge}>
+                            <Text style={styles.unreadBadgeText}>{unread}</Text>
+                          </View>
+                        )}
+                      </View>
+                    </View>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          </View>
+        )}
+      </View>
+    );
+  }
+
+  // ------------------------------------------------------------------
+  // ACTIVE CHAT ROOM VIEW (mobileChatOpen === true)
+  // ------------------------------------------------------------------
+  return (
+    <KeyboardAvoidingView
+      style={styles.chatScreen}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      keyboardVerticalOffset={Platform.OS === 'ios' ? 56 : 24}
+    >
+      {/* iOS Glass Chat Header */}
+      <View style={styles.chatHeader}>
+        <View style={styles.chatHeaderLeft}>
+          <Pressable
+            onPress={() => {
+              setChatActionsOpen(false);
+              closeMobileChat();
+            }}
+            style={styles.backBtn}
+            accessibilityLabel="Back to chats"
+          >
+            <ArrowLeft size={20} color="#9F3154" />
+          </Pressable>
+
+          <Pressable
+            onPress={() => {
+              if (!isProvider) viewProviderProfile(currentConv.providerId);
+            }}
+            style={styles.chatIdentityTap}
+          >
+            <CherryAvatar
+              uri={otherPartyPhoto}
+              initials={otherPartyName.slice(0, 2) || 'CH'}
+              size={40}
+              borderColor={C.border}
+            />
+            <View style={{ minWidth: 0, flex: 1 }}>
+              <View style={styles.chatNameLine}>
+                <Text numberOfLines={1} style={styles.chatHeaderName}>
+                  {otherPartyName}
+                </Text>
+                {!isProvider && chatProvider?.verificationStatus === 'verified' && (
+                  <VerifiedCheck size={15} />
+                )}
+              </View>
+              <View style={styles.chatStatusLine}>
+                {currentConv.isBlocked ? (
+                  <Text style={styles.chatStatusText}>Blocked</Text>
+                ) : (
+                  <>
+                    <View
+                      style={[
+                        styles.statusDot,
+                        { backgroundColor: lastSeenInfo.isOnline ? '#10B981' : '#A69BA0' },
+                      ]}
+                    />
+                    <Text numberOfLines={1} style={styles.chatStatusText}>
+                      {lastSeenInfo.label}
+                      {!isProvider ? ` · ${currentConv.providerNeighborhood}` : ''}
+                    </Text>
+                  </>
+                )}
+              </View>
+            </View>
+          </Pressable>
+        </View>
+
+        <View style={styles.chatHeaderRight}>
+          {!currentConv.isBlocked && (
+            <>
+              <Pressable
+                onPress={() => {
+                  triggerImpactHaptic();
+                  void startCallInvite(currentConv.id, 'audio');
+                }}
+                style={styles.callCircleBtn}
+                accessibilityLabel="Start voice call"
+              >
+                <Phone size={16} color="#9F3154" />
+              </Pressable>
+              <Pressable
+                onPress={() => {
+                  triggerImpactHaptic();
+                  void startCallInvite(currentConv.id, 'video');
+                }}
+                style={styles.callCircleBtn}
+                accessibilityLabel="Start video call"
+              >
+                <Video size={16} color="#9F3154" />
+              </Pressable>
+            </>
+          )}
+
+          {isProvider && !currentConv.isBlocked ? (
+            <Pressable
+              onPress={openRequestPaymentModal}
+              style={styles.walletCircleBtn}
+              accessibilityLabel="Request payment"
+            >
+              <Wallet size={16} color="#FFFFFF" />
+            </Pressable>
+          ) : (
+            !currentConv.isBlocked && (
+              <Pressable
+                onPress={() => openBookingModal(currentConv.providerId)}
+                style={styles.bookMiniBtn}
+              >
+                <CalendarPlus size={14} color={C.roseDark} />
+                <Text style={styles.bookMiniText}>Book</Text>
+              </Pressable>
+            )
+          )}
+
+          <View style={{ position: 'relative' }}>
+            <Pressable
+              onPress={() => setChatActionsOpen((v) => !v)}
+              style={styles.moreBtn}
+              accessibilityLabel="Chat options"
+            >
+              <MoreVertical size={17} color="#6B5362" />
+            </Pressable>
+          </View>
+        </View>
+      </View>
+
+      {/* Dropdown menu for Report / Block */}
+      {chatActionsOpen && (
+        <View style={styles.actionsDropdownWrap}>
+          <Pressable
+            onPress={() => {
+              setChatActionsOpen(false);
+              openReportModal({
+                targetType: 'message',
+                targetId: currentConv.id,
+                targetName: `Chat with ${otherPartyName}`,
+              });
+            }}
+            style={styles.dropdownItem}
+          >
+            <Flag size={15} color={C.roseDark} />
+            <Text style={styles.dropdownText}>Flag / Report chat</Text>
+          </Pressable>
+          {(!currentConv.isBlocked || currentUserBlockedConversation) && (
+            <>
+              <View style={styles.dropdownDivider} />
+              <Pressable
+                onPress={() => {
+                  setChatActionsOpen(false);
+                  void toggleBlockConversation(currentConv.id);
+                }}
+                style={styles.dropdownItem}
+              >
+                <Ban size={15} color={currentUserBlockedConversation ? C.roseDark : '#6B5362'} />
+                <Text
+                  style={[
+                    styles.dropdownText,
+                    currentUserBlockedConversation && { color: C.roseDark, fontWeight: '700' },
+                  ]}
+                >
+                  {currentUserBlockedConversation ? 'Unblock account' : 'Block account'}
+                </Text>
+              </Pressable>
+            </>
+          )}
+        </View>
+      )}
+
+      {/* Active Booking Live Location & Held Escrow Banner */}
+      {(activeConvBooking || totalHeldEscrowKes > 0) && (
+        <View style={styles.bookingBanner}>
+          {activeConvBooking ? (
+            <View style={styles.bookingBannerLeft}>
+              <Navigation size={13} color="#059669" />
+              <Text numberOfLines={1} style={styles.bookingBannerText}>
+                Booking {activeConvBooking.referenceCode} · Live location ON (
+                {activeConvBooking.locationSharing.clientLat &&
+                activeConvBooking.locationSharing.clientLng
+                  ? `${activeConvBooking.locationSharing.clientLat.toFixed(3)}, ${activeConvBooking.locationSharing.clientLng.toFixed(3)}`
+                  : activeConvBooking.providerNeighborhood}
+                )
+              </Text>
+              <Pressable
+                onPress={() =>
+                  void toggleLocationConsent(
+                    activeConvBooking.id,
+                    isProvider ? 'provider' : 'client'
+                  )
+                }
+                style={styles.refreshGpsBtn}
+              >
+                <RefreshCw size={11} color="#047857" />
+                <Text style={styles.refreshGpsText}>Refresh</Text>
+              </Pressable>
+            </View>
+          ) : (
+            <Text style={styles.directChatLabel}>Direct chat · Kenya</Text>
+          )}
+
+          <View style={styles.bookingBannerRight}>
+            {totalHeldEscrowKes > 0 && (
+              <View style={styles.escrowHoldPill}>
+                <ShieldCheck size={12} color="#B45309" />
+                <Text style={styles.escrowHoldText}>
+                  Escrow holding {formatCurrency(totalHeldEscrowKes, currency)}
+                </Text>
+              </View>
+            )}
+            {activeConvBooking && (
+              <Pressable
+                onPress={() =>
+                  isProvider ? navigateProvider('bookings') : navigateClient('bookings')
+                }
+              >
+                <Text style={styles.manageBookingLink}>Manage booking</Text>
+              </Pressable>
+            )}
+          </View>
+        </View>
+      )}
+
+      {/* Chat Stream */}
+      <View style={styles.streamContainer}>
+        {/* Subtle SVG Cherry Watermark Background */}
+        <View style={StyleSheet.absoluteFill} pointerEvents="none">
+          <Svg width="100%" height="100%" opacity={0.045}>
+            <Path
+              d="M70 90 C55 75, 35 85, 45 105 C55 125, 70 130, 70 130 C70 130, 85 125, 95 105 C105 85, 85 75, 70 90 Z"
+              fill="#C13F69"
+            />
+            <Path
+              d="M270 250 C255 235, 235 245, 245 265 C255 285, 270 290, 270 290 C270 290, 285 285, 295 265 C305 245, 285 235, 270 250 Z"
+              fill="#C13F69"
+            />
+            <Path
+              d="M110 430 C95 415, 75 425, 85 445 C95 465, 110 470, 110 470 C110 470, 125 465, 135 445 C145 425, 125 415, 110 430 Z"
+              fill="#C13F69"
+            />
+          </Svg>
+        </View>
+
+        <ScrollView
+          ref={scrollRef as unknown as React.Ref<any>}
+          contentContainerStyle={styles.streamContent}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+        >
+          <View style={styles.encryptionNoticeWrap}>
+            <View style={styles.encryptionNotice}>
+              <Lock size={11} color="#9F3154" />
+              <Text style={styles.encryptionText}>
+                Private Cherry chat · Escrow payments release only after service completion
+              </Text>
+            </View>
+          </View>
+
+          {activeMessages.length === 0 ? (
+            <Text style={styles.emptyStreamHint}>
+              Send a friendly message to start chatting.
+            </Text>
+          ) : (
+            activeMessages.map((msg) => {
+              if (msg.messageType === 'system') {
+                const isMissedVideo = msg.text.startsWith('Missed video call');
+                const isMissedVoice = msg.text.startsWith('Missed voice call');
+                if (isMissedVideo || isMissedVoice) {
+                  return (
+                    <View key={msg.id} style={styles.systemCenterWrap}>
+                      <View style={styles.missedCallPill}>
+                        {isMissedVideo ? (
+                          <VideoOff size={13} color="#E11D48" />
+                        ) : (
+                          <PhoneMissed size={13} color="#E11D48" />
+                        )}
+                        <Text style={styles.missedCallText}>{msg.text}</Text>
+                        <Text style={styles.missedCallClock}>
+                          · {formatMessageClock(msg.timestamp)}
+                        </Text>
+                      </View>
+                    </View>
+                  );
+                }
+
+                return (
+                  <View key={msg.id} style={styles.systemCenterWrap}>
+                    <View style={styles.systemPill}>
+                      <ShieldCheck size={13} color="#059669" />
+                      <Text style={styles.systemText}>{msg.text}</Text>
+                    </View>
+                  </View>
+                );
+              }
+
+              // Interactive Cherry Escrow Bubble
+              if (msg.messageType === 'payment_request' && msg.paymentRequestId) {
+                const pr = paymentRequests.find((p) => p.id === msg.paymentRequestId);
+                const isMine = msg.senderId === uid;
+                return (
+                  <View
+                    key={msg.id}
+                    style={[styles.bubbleRow, isMine ? styles.bubbleRowMine : styles.bubbleRowOther]}
+                  >
+                    <LinearGradient
+                      colors={['#281721', '#351923', '#542236']}
+                      start={{ x: 0, y: 0 }}
+                      end={{ x: 1, y: 1 }}
+                      style={styles.escrowCard}
+                    >
+                      <View style={styles.escrowCardHeader}>
+                        <View style={styles.escrowHeaderTitleRow}>
+                          <Wallet size={14} color="#FF8DB7" />
+                          <Text style={styles.escrowHeaderTitle}>Cherry Escrow Bubble</Text>
+                        </View>
+                        <View
+                          style={[
+                            styles.escrowStatusBadge,
+                            pr?.status === 'held_in_escrow'
+                              ? { backgroundColor: 'rgba(251,191,36,0.2)', borderColor: 'rgba(252,211,77,0.35)' }
+                              : pr?.status === 'released'
+                              ? { backgroundColor: 'rgba(52,211,153,0.2)', borderColor: 'rgba(110,231,183,0.35)' }
+                              : pr?.status === 'declined'
+                              ? { backgroundColor: 'rgba(244,63,94,0.2)', borderColor: 'rgba(253,164,175,0.35)' }
+                              : { backgroundColor: 'rgba(244,46,133,0.28)', borderColor: 'rgba(244,46,133,0.45)' },
+                          ]}
+                        >
+                          <Text style={styles.escrowStatusText}>
+                            {!pr
+                              ? 'Loading'
+                              : pr.status === 'held_in_escrow'
+                              ? 'Held in Escrow'
+                              : pr.status === 'released'
+                              ? 'Released'
+                              : pr.status === 'declined'
+                              ? 'Declined'
+                              : 'Awaiting payment'}
+                          </Text>
+                        </View>
+                      </View>
+
+                      <View style={styles.escrowCardBody}>
+                        {pr ? (
+                          <>
+                            <View>
+                              <Text style={styles.escrowAmount}>
+                                {formatCurrency(pr.amountKes, currency)}
+                              </Text>
+                              <Text style={styles.escrowAmountDual}>
+                                {formatCurrencyDual(pr.amountKes, currency)}
+                              </Text>
+                            </View>
+
+                            <View style={styles.escrowDescBox}>
+                              <Text style={styles.escrowDescText}>{pr.description}</Text>
+                            </View>
+
+                            {pr.status === 'requested' && (
+                              <>
+                                <View style={styles.escrowGuaranteeRow}>
+                                  <ShieldCheck size={13} color="#FF8DB7" style={{ marginTop: 2 }} />
+                                  <Text style={styles.escrowGuaranteeText}>
+                                    Money paid is held safely by Cherry and released only after the service is completed.
+                                  </Text>
+                                </View>
+                                {pr.clientId === uid ? (
+                                  <View style={styles.escrowBtnRow}>
+                                    <Pressable
+                                      onPress={() => {
+                                        setCheckoutMethod('mpesa');
+                                        setCheckoutTarget(pr);
+                                      }}
+                                      style={styles.escrowPayBtn}
+                                    >
+                                      <Text style={styles.escrowPayBtnText}>Pay &amp; Hold in Escrow</Text>
+                                    </Pressable>
+                                    <Pressable
+                                      onPress={() => void declinePaymentRequest(pr.id)}
+                                      style={styles.escrowDeclineBtn}
+                                    >
+                                      <Text style={styles.escrowDeclineText}>Decline</Text>
+                                    </Pressable>
+                                  </View>
+                                ) : (
+                                  <Text style={styles.escrowWaitText}>
+                                    Waiting for {pr.clientName} to pay into Cherry escrow...
+                                  </Text>
+                                )}
+                              </>
+                            )}
+
+                            {pr.status === 'held_in_escrow' && (
+                              <View style={{ gap: 8 }}>
+                                <View style={styles.escrowHeldBox}>
+                                  <View style={styles.escrowHeldTitleRow}>
+                                    <Lock size={12} color="#FCD34D" />
+                                    <Text style={styles.escrowHeldTitle}>Funds safely held by Cherry</Text>
+                                  </View>
+                                  <Text style={styles.escrowHeldDesc}>
+                                    Companion net payout ({formatCurrency(pr.providerPayoutKes, currency)}) is held in escrow until {pr.clientName} confirms the service is done.
+                                  </Text>
+                                </View>
+                                {pr.clientId === uid ? (
+                                  <Pressable
+                                    disabled={releasingId === pr.id}
+                                    onPress={() => void handleReleaseEscrow(pr.id)}
+                                    style={styles.escrowReleaseBtn}
+                                  >
+                                    <CheckCheck size={15} color="#FFFFFF" />
+                                    <Text style={styles.escrowReleaseText}>
+                                      {releasingId === pr.id
+                                        ? 'Releasing...'
+                                        : 'Service Done — Release Funds'}
+                                    </Text>
+                                  </Pressable>
+                                ) : (
+                                  <View style={styles.escrowProviderWaitBox}>
+                                    <Text style={styles.escrowProviderWaitText}>
+                                      Only {pr.clientName} can release these escrow funds after the service is completed.
+                                    </Text>
+                                  </View>
+                                )}
+                              </View>
+                            )}
+
+                            {pr.status === 'released' && (
+                              <View style={styles.escrowReleasedBox}>
+                                <Text style={styles.escrowReleasedTitle}>
+                                  Service completed · Escrow released
+                                </Text>
+                                <Text style={styles.escrowReleasedSub}>
+                                  {formatCurrency(pr.providerPayoutKes, currency)} settled to {pr.providerName}.
+                                </Text>
+                              </View>
+                            )}
+
+                            {pr.status === 'declined' && (
+                              <Text style={styles.escrowDeclinedMsg}>
+                                This payment request was declined.
+                              </Text>
+                            )}
+                          </>
+                        ) : (
+                          <Text style={styles.escrowDescText}>{msg.text}</Text>
+                        )}
+
+                        <View style={styles.bubbleMetaRow}>
+                          <Text style={styles.bubbleClockMine}>{formatMessageClock(msg.timestamp)}</Text>
+                          {isMine &&
+                            (msg.read ? (
+                              <CheckCheck size={15} color="#38BDF8" />
+                            ) : msg.isPending ? (
+                              <Check size={14} color="rgba(255,255,255,0.65)" />
+                            ) : (
+                              <CheckCheck size={15} color="rgba(255,255,255,0.65)" />
+                            ))}
+                        </View>
+                      </View>
+                    </LinearGradient>
+                  </View>
+                );
+              }
+
+              // Standard Chat Bubble
+              const isMine = msg.senderId === uid;
+              const bubbleBody = (
+                <>
+                  {msg.bookingRef ? (
+                    <Text style={[styles.bookingRefLabel, isMine && { color: '#FFD1E0' }]}>
+                      Booking {msg.bookingRef}
+                    </Text>
+                  ) : null}
+
+                  {msg.attachmentPath && msg.attachmentContentType ? (
+                    <ChatAttachmentBubble
+                      conversationId={msg.conversationId}
+                      messageId={msg.id}
+                      attachmentPath={msg.attachmentPath}
+                      contentType={msg.attachmentContentType}
+                      isMine={isMine}
+                      captionText={msg.text}
+                      onOpenZoom={(uri, isVideo) => setZoomMedia({ uri, isVideo })}
+                    />
+                  ) : (
+                    <Text style={[styles.bubbleText, isMine && styles.bubbleTextMine]}>
+                      {msg.text}
+                    </Text>
+                  )}
+
+                  <View style={styles.bubbleMetaRow}>
+                    <Text style={[styles.bubbleClock, isMine && styles.bubbleClockMine]}>
+                      {formatMessageClock(msg.timestamp)}
+                    </Text>
+                    {isMine &&
+                      (msg.read ? (
+                        <CheckCheck size={15} color="#38BDF8" />
+                      ) : msg.isPending ? (
+                        <Check size={14} color="rgba(255,255,255,0.72)" />
+                      ) : (
+                        <CheckCheck size={15} color="rgba(255,255,255,0.72)" />
+                      ))}
+                  </View>
+                </>
+              );
+
+              return (
+                <View
+                  key={msg.id}
+                  style={[styles.bubbleRow, isMine ? styles.bubbleRowMine : styles.bubbleRowOther]}
+                >
+                  {isMine ? (
+                    <LinearGradient
+                      colors={['#A33358', '#6B1B38']}
+                      start={{ x: 0, y: 0 }}
+                      end={{ x: 1, y: 1 }}
+                      style={[styles.bubble, styles.bubbleMine]}
+                    >
+                      {bubbleBody}
+                    </LinearGradient>
+                  ) : (
+                    <View style={[styles.bubble, styles.bubbleOther]}>{bubbleBody}</View>
+                  )}
+                </View>
+              );
+            })
+          )}
+
+          {otherPartyTyping && <TypingDots />}
+        </ScrollView>
+      </View>
+
+      {/* Bottom Floating Pill Composer */}
+      {currentConv.isBlocked ? (
+        <View
+          style={[
+            styles.blockedComposerBar,
+            { paddingBottom: Math.max(insets.bottom, 12) },
+          ]}
+        >
+          <Text style={styles.blockedComposerText}>
+            {currentUserBlockedConversation
+              ? 'You blocked this account. Messages cannot be sent.'
+              : 'This account blocked the conversation. Messages cannot be sent.'}
+          </Text>
+          {currentUserBlockedConversation && (
+            <Pressable
+              onPress={() => void toggleBlockConversation(currentConv.id)}
+              style={styles.unblockBtn}
+            >
+              <Text style={styles.unblockBtnText}>Unblock</Text>
+            </Pressable>
+          )}
+        </View>
+      ) : (
+        <View
+          style={[
+            styles.composerContainer,
+            { paddingBottom: Math.max(insets.bottom, 10) },
+          ]}
+        >
+          {uploadingMediaLabel && (
+            <View style={styles.uploadingBadge}>
+              <ActivityIndicator size="small" color={C.roseButton} />
+              <Text style={styles.uploadingBadgeText}>{uploadingMediaLabel}</Text>
+            </View>
+          )}
+
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.quickRepliesRow}
+          >
+            {quickReplies.map((qr) => (
+              <Pressable
+                key={qr}
+                onPress={() => setDraft(qr)}
+                style={styles.quickReplyPill}
+              >
+                <Text style={styles.quickReplyText}>{qr}</Text>
+              </Pressable>
+            ))}
+          </ScrollView>
+
+          <View style={styles.composerInputRow}>
+            <Pressable
+              disabled={Boolean(uploadingMediaLabel)}
+              onPress={() => void handlePickPhoto()}
+              style={styles.mediaCircleBtn}
+              accessibilityLabel="Send photo"
+            >
+              <ImagePlus size={17} color={C.roseDark} />
+            </Pressable>
+
+            <Pressable
+              disabled={Boolean(uploadingMediaLabel)}
+              onPress={() => void handlePickVideo()}
+              style={styles.mediaCircleBtn}
+              accessibilityLabel="Send video"
+            >
+              <Film size={17} color={C.roseDark} />
+            </Pressable>
+
+            <Pressable
+              disabled={Boolean(uploadingMediaLabel)}
+              onPress={() => void handleRecordVideoNote()}
+              style={styles.mediaCircleBtn}
+              accessibilityLabel="Record video note"
+            >
+              <Video size={17} color={C.roseDark} />
+            </Pressable>
+
+            {isProvider && (
+              <Pressable
+                onPress={openRequestPaymentModal}
+                style={styles.mediaCircleBtn}
+                accessibilityLabel="Request payment"
+              >
+                <Wallet size={17} color={C.roseDark} />
+              </Pressable>
+            )}
+
+            <TextInput
+              value={draft}
+              onChangeText={setDraft}
+              placeholder="Type a message"
+              placeholderTextColor="#898186"
+              multiline
+              maxLength={2000}
+              style={styles.messageInput}
+            />
+
+            <Pressable
+              disabled={!draft.trim() || sendingText}
+              onPress={() => void handleSendText()}
+              style={[
+                styles.sendCircleBtn,
+                (!draft.trim() || sendingText) && { opacity: 0.45 },
+              ]}
+              accessibilityLabel="Send message"
+            >
+              <Send size={16} color="#FFFFFF" />
+            </Pressable>
+          </View>
+        </View>
+      )}
+
+      {/* Pre-Send Image / Video Preview & Caption Modal */}
+      <Modal
+        visible={Boolean(pendingMediaPreview)}
+        transparent
+        animationType="slide"
+        statusBarTranslucent
+        onRequestClose={() => {
+          setPendingMediaPreview(null);
+          setMediaCaption('');
+        }}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.previewSheet, { paddingBottom: Math.max(insets.bottom, 16) }]}>
+            <View style={styles.previewHeader}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.previewTitle}>
+                  {pendingMediaPreview?.mediaType === 'image'
+                    ? 'Preview photo'
+                    : pendingMediaPreview?.source === 'note'
+                    ? 'Preview video note'
+                    : 'Preview video'}
+                </Text>
+                <Text style={styles.previewSub}>
+                  Sending to {otherPartyName}
+                  {pendingMediaPreview?.asset.fileSize
+                    ? ` · ${(pendingMediaPreview.asset.fileSize / (1024 * 1024)).toFixed(1)} MB`
+                    : ''}
+                </Text>
+              </View>
+              <Pressable
+                disabled={Boolean(uploadingMediaLabel)}
+                onPress={() => {
+                  setPendingMediaPreview(null);
+                  setMediaCaption('');
+                }}
+                style={styles.previewCloseBtn}
+              >
+                <X size={18} color={C.ink} />
+              </Pressable>
+            </View>
+
+            <View style={styles.previewMediaBox}>
+              {pendingMediaPreview?.mediaType === 'image' ? (
+                <Image
+                  source={{ uri: pendingMediaPreview.asset.uri }}
+                  style={styles.previewImage}
+                  resizeMode="contain"
+                />
+              ) : pendingMediaPreview?.asset.uri ? (
+                <ChatVideoPlayer
+                  uri={pendingMediaPreview.asset.uri}
+                  style={styles.previewImage}
+                />
+              ) : null}
+            </View>
+
+            <TextInput
+              value={mediaCaption}
+              onChangeText={setMediaCaption}
+              maxLength={500}
+              placeholder="Add an optional note with this media..."
+              placeholderTextColor="#8D8187"
+              style={styles.captionInput}
+            />
+
+            <View style={styles.previewActions}>
+              <Pressable
+                disabled={Boolean(uploadingMediaLabel)}
+                onPress={() => {
+                  if (pendingMediaPreview?.source === 'photo') {
+                    void handlePickPhoto();
+                  } else if (pendingMediaPreview?.source === 'video') {
+                    void handlePickVideo();
+                  } else {
+                    setPendingMediaPreview(null);
+                    setMediaCaption('');
+                  }
+                }}
+                style={styles.previewSecondaryBtn}
+              >
+                <Text style={styles.previewSecondaryText}>
+                  {pendingMediaPreview?.source === 'note' ? 'Discard' : 'Choose another'}
+                </Text>
+              </Pressable>
+
+              <Pressable
+                disabled={Boolean(uploadingMediaLabel)}
+                onPress={() => void handleConfirmSendPendingMedia()}
+                style={styles.previewSendBtn}
+              >
+                {uploadingMediaLabel ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.previewSendText}>
+                    {pendingMediaPreview?.mediaType === 'image' ? 'Send photo' : 'Send video'}
+                  </Text>
+                )}
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Fullscreen Media Viewer */}
+      <Modal
+        visible={Boolean(zoomMedia)}
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+        onRequestClose={() => setZoomMedia(null)}
+      >
+        <View style={styles.zoomBackdrop}>
+          <Pressable
+            onPress={() => setZoomMedia(null)}
+            style={[styles.zoomCloseBtn, { top: Math.max(insets.top, 18) }]}
+          >
+            <X size={22} color="#FFFFFF" />
+          </Pressable>
+          {zoomMedia?.isVideo ? (
+            <ChatVideoPlayer uri={zoomMedia.uri} style={styles.zoomMedia} />
+          ) : zoomMedia ? (
+            <Image source={{ uri: zoomMedia.uri }} style={styles.zoomMedia} resizeMode="contain" />
+          ) : null}
+        </View>
+      </Modal>
+
+      {/* Companion Modal: Request Payment in Chat */}
+      <Modal
+        visible={payReqModalOpen}
+        transparent
+        animationType="slide"
+        statusBarTranslucent
+        onRequestClose={() => setPayReqModalOpen(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <LinearGradient
+            colors={['#2A1722', '#21131C', '#351923']}
+            style={[styles.payReqSheet, { paddingBottom: Math.max(insets.bottom, 18) }]}
+          >
+            <View style={styles.payReqHeader}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1 }}>
+                <View style={styles.payReqIconBox}>
+                  <Wallet size={20} color="#FF8BB5" />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.payReqTitle}>Request payment</Text>
+                  <Text numberOfLines={1} style={styles.payReqSub}>
+                    Send a secure request to {currentConv.clientName}
+                  </Text>
+                </View>
+              </View>
+              <Pressable onPress={() => setPayReqModalOpen(false)} style={styles.payReqCloseBtn}>
+                <X size={18} color="#FFFFFF" />
+              </Pressable>
+            </View>
+
+            <ScrollView contentContainerStyle={styles.payReqBody} keyboardShouldPersistTaps="handled">
+              <Text style={styles.payReqLabel}>Amount requested</Text>
+              <View style={styles.payReqAmountBox}>
+                <TextInput
+                  value={reqAmountInput}
+                  onChangeText={setReqAmountInput}
+                  keyboardType="numeric"
+                  style={styles.payReqAmountInput}
+                />
+                <View style={styles.payReqCurrencyBadge}>
+                  <Text style={styles.payReqCurrencyText}>{currency}</Text>
+                </View>
+              </View>
+
+              {parsedReqAmountKes > 0 && (
+                <View style={styles.payReqBreakdown}>
+                  <View style={styles.breakdownRow}>
+                    <Text style={styles.breakdownLabel}>Client pays</Text>
+                    <Text style={styles.breakdownValue}>
+                      {formatCurrency(parsedReqAmountKes, currency)}
+                    </Text>
+                  </View>
+                  <View style={styles.breakdownRow}>
+                    <Text style={styles.breakdownLabel}>Cherry service fee (10%)</Text>
+                    <Text style={styles.breakdownValueMuted}>
+                      {formatCurrency(Math.round(parsedReqAmountKes * 0.1), currency)}
+                    </Text>
+                  </View>
+                  <View style={[styles.breakdownRow, styles.breakdownTotalRow]}>
+                    <Text style={styles.breakdownTotalLabel}>Estimated payout</Text>
+                    <Text style={styles.breakdownTotalValue}>
+                      {formatCurrency(
+                        parsedReqAmountKes - Math.round(parsedReqAmountKes * 0.1),
+                        currency
+                      )}
+                    </Text>
+                  </View>
+                  <Text style={styles.breakdownDual}>
+                    {formatCurrencyDual(parsedReqAmountKes, currency)}
+                  </Text>
+                </View>
+              )}
+
+              <Text style={[styles.payReqLabel, { marginTop: 14 }]}>What is this request for?</Text>
+              <TextInput
+                value={reqDescription}
+                onChangeText={setReqDescription}
+                multiline
+                placeholder="Add an agreed service or booking note"
+                placeholderTextColor="rgba(255,255,255,0.4)"
+                style={styles.payReqNoteInput}
+              />
+
+              {conversationBookings.length > 0 && (
+                <View style={{ marginTop: 12 }}>
+                  <Text style={styles.payReqLabel}>Link a booking (optional)</Text>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+                    <Pressable
+                      onPress={() => setReqBookingId('')}
+                      style={[styles.bookingLinkPill, !reqBookingId && styles.bookingLinkPillActive]}
+                    >
+                      <Text style={styles.bookingLinkText}>Standalone</Text>
+                    </Pressable>
+                    {conversationBookings.map((b) => (
+                      <Pressable
+                        key={b.id}
+                        onPress={() => setReqBookingId(b.id)}
+                        style={[
+                          styles.bookingLinkPill,
+                          reqBookingId === b.id && styles.bookingLinkPillActive,
+                        ]}
+                      >
+                        <Text style={styles.bookingLinkText}>
+                          {b.referenceCode} — {b.serviceTitle}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </ScrollView>
+                </View>
+              )}
+
+              <View style={styles.payReqNotice}>
+                <ShieldCheck size={15} color="#FF8BB5" style={{ marginTop: 2 }} />
+                <Text style={styles.payReqNoticeText}>
+                  The client can pay into Cherry escrow and confirm completion to release your payout. The estimated payout above includes the 10% service fee.
+                </Text>
+              </View>
+
+              <View style={styles.payReqFooter}>
+                <Pressable onPress={() => setPayReqModalOpen(false)} style={styles.payReqCancelBtn}>
+                  <Text style={styles.payReqCancelText}>Cancel</Text>
+                </Pressable>
+                <Pressable
+                  disabled={sendingPayReq || parsedReqAmountKes < 100 || !reqDescription.trim()}
+                  onPress={() => void handleSubmitPaymentRequest()}
+                  style={[
+                    styles.payReqSubmitBtn,
+                    (sendingPayReq || parsedReqAmountKes < 100 || !reqDescription.trim()) && {
+                      opacity: 0.5,
+                    },
+                  ]}
+                >
+                  <Text style={styles.payReqSubmitText}>
+                    {sendingPayReq ? 'Sending...' : 'Send payment request'}
+                  </Text>
+                </Pressable>
+              </View>
+            </ScrollView>
+          </LinearGradient>
+        </View>
+      </Modal>
+
+      {/* Client Modal: Cherry Escrow Checkout */}
+      <Modal
+        visible={Boolean(checkoutTarget)}
+        transparent
+        animationType="slide"
+        statusBarTranslucent
+        onRequestClose={() => setCheckoutTarget(null)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.checkoutSheet, { paddingBottom: Math.max(insets.bottom, 18) }]}>
+            <View style={styles.checkoutHeader}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                <ShieldCheck size={20} color="#FF8DB7" />
+                <View>
+                  <Text style={styles.checkoutTitle}>Cherry Escrow Checkout</Text>
+                  <Text style={styles.checkoutSub}>
+                    Protected hold for {checkoutTarget?.providerName}
+                  </Text>
+                </View>
+              </View>
+              <Pressable onPress={() => setCheckoutTarget(null)} style={styles.payReqCloseBtn}>
+                <X size={18} color="#FFFFFF" />
+              </Pressable>
+            </View>
+
+            <ScrollView contentContainerStyle={styles.checkoutBody} keyboardShouldPersistTaps="handled">
+              {checkoutTarget && (
+                <>
+                  <View style={styles.checkoutSummary}>
+                    <Text style={styles.checkoutDesc}>{checkoutTarget.description}</Text>
+                    <Text style={styles.checkoutAmount}>
+                      {formatCurrency(checkoutTarget.amountKes, currency)}
+                    </Text>
+                    <Text style={styles.checkoutDual}>
+                      {formatCurrencyDual(checkoutTarget.amountKes, currency)}
+                    </Text>
+                  </View>
+
+                  <Text style={styles.methodLabel}>Select payment method</Text>
+                  <View style={styles.methodGrid}>
+                    {[
+                      { id: 'mpesa' as const, label: 'M-Pesa', icon: Smartphone },
+                      { id: 'card' as const, label: 'Card', icon: CreditCard },
+                      { id: 'wallet' as const, label: 'Wallet', icon: Wallet },
+                    ].map((opt) => {
+                      const Icon = opt.icon;
+                      const active = checkoutMethod === opt.id;
+                      return (
+                        <Pressable
+                          key={opt.id}
+                          onPress={() => setCheckoutMethod(opt.id)}
+                          style={[styles.methodBtn, active && styles.methodBtnActive]}
+                        >
+                          <Icon size={17} color={active ? C.roseDark : C.inkDark} />
+                          <Text style={[styles.methodBtnText, active && { color: C.roseDark, fontWeight: '700' }]}>
+                            {opt.label}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+
+                  {checkoutMethod === 'mpesa' && (
+                    <View style={{ marginTop: 12 }}>
+                      <Text style={styles.methodLabel}>M-Pesa mobile number (Kenya)</Text>
+                      <TextInput
+                        value={mpesaPhone}
+                        onChangeText={setMpesaPhone}
+                        keyboardType="phone-pad"
+                        placeholder="+254 7XX XXX XXX"
+                        style={styles.mpesaInput}
+                      />
+                    </View>
+                  )}
+
+                  <View style={styles.guaranteeBox}>
+                    <Lock size={15} color="#047857" style={{ marginTop: 2 }} />
+                    <Text style={styles.guaranteeText}>
+                      <Text style={{ fontWeight: '700' }}>Escrow Hold Guarantee: </Text>
+                      Cherry holds your payment securely and does not release payout to {checkoutTarget.providerName} until the service is completed.
+                    </Text>
+                  </View>
+
+                  <View style={styles.checkoutFooter}>
+                    <Pressable onPress={() => setCheckoutTarget(null)} style={styles.checkoutCancelBtn}>
+                      <Text style={styles.checkoutCancelText}>Cancel</Text>
+                    </Pressable>
+                    <Pressable
+                      disabled={processingPayment}
+                      onPress={() => void handleConfirmEscrowPayment()}
+                      style={[styles.checkoutSubmitBtn, processingPayment && { opacity: 0.6 }]}
+                    >
+                      <Text style={styles.checkoutSubmitText}>
+                        {processingPayment
+                          ? 'Securing in Escrow...'
+                          : `Pay & Hold ${formatCurrency(checkoutTarget.amountKes, currency)}`}
+                      </Text>
+                    </Pressable>
+                  </View>
+                </>
+              )}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+    </KeyboardAvoidingView>
+  );
+}
+
+const styles = StyleSheet.create({
+  inboxPage: {
+    flex: 1,
+    backgroundColor: '#FFFFFF',
+  },
+  emptyInboxWrap: {
+    flex: 1,
+    padding: 20,
+    justifyContent: 'center',
+  },
+  emptyInboxCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: C.border,
+    padding: 32,
+    alignItems: 'center',
+    gap: 12,
+  },
+  emptyInboxIcon: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: C.roseSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  emptyInboxTitle: {
+    fontSize: 22,
+    fontWeight: '700',
+    color: C.inkDark,
+  },
+  emptyInboxSub: {
+    fontSize: 13.5,
+    color: C.muted,
+    textAlign: 'center',
+    lineHeight: 20,
+  },
+  emptyInboxBtn: {
+    marginTop: 4,
+    height: 44,
+    paddingHorizontal: 22,
+    borderRadius: 99,
+    backgroundColor: C.roseBright,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  emptyInboxBtnText: {
+    color: '#FFFFFF',
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  inboxContainer: {
+    flex: 1,
+    backgroundColor: '#FFFFFF',
+  },
+  inboxHeader: {
+    paddingHorizontal: 18,
+    paddingTop: 14,
+    paddingBottom: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: '#EEE6E9',
+    gap: 12,
+    backgroundColor: '#FFFFFF',
+  },
+  inboxTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  inboxTitle: {
+    fontSize: 26,
+    fontWeight: '700',
+    color: '#271E22',
+    letterSpacing: -0.5,
+  },
+  inboxCount: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: C.muted,
+  },
+  searchBox: {
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: '#F3F2F3',
+    paddingHorizontal: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  searchInput: {
+    flex: 1,
+    fontSize: 13.5,
+    color: '#271E22',
+  },
+  convList: {
+    paddingHorizontal: 8,
+    paddingTop: 4,
+  },
+  convRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 13,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F5EFF2',
+  },
+  convAvatarWrap: {
+    position: 'relative',
+  },
+  onlineDot: {
+    position: 'absolute',
+    bottom: 0,
+    right: 0,
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+    backgroundColor: '#10B981',
+    borderWidth: 2,
+    borderColor: '#FFFFFF',
+  },
+  convMeta: {
+    flex: 1,
+    minWidth: 0,
+  },
+  convTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  convNameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    flex: 1,
+    minWidth: 0,
+  },
+  convName: {
+    fontSize: 14.5,
+    fontWeight: '600',
+    color: C.inkDark,
+    flexShrink: 1,
+  },
+  convTime: {
+    fontSize: 11,
+    color: '#8A7280',
+  },
+  convBottomRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    marginTop: 3,
+  },
+  convPreviewRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    flex: 1,
+    minWidth: 0,
+  },
+  convPreview: {
+    fontSize: 12.5,
+    color: C.muted,
+    flex: 1,
+  },
+  unreadBadge: {
+    minWidth: 20,
+    height: 20,
+    paddingHorizontal: 6,
+    borderRadius: 10,
+    backgroundColor: '#DC2626',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  unreadBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 10,
+    fontWeight: '800',
+  },
+
+  // Active chat screen
+  chatScreen: {
+    flex: 1,
+    backgroundColor: '#F4ECEF',
+  },
+  chatHeader: {
+    minHeight: 68,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    backgroundColor: 'rgba(255,255,255,0.96)',
+    borderBottomWidth: 1,
+    borderBottomColor: '#EEE6E9',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 6,
+  },
+  chatHeaderLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flex: 1,
+    minWidth: 0,
+  },
+  backBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  chatIdentityTap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 9,
+    flex: 1,
+    minWidth: 0,
+  },
+  chatNameLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  chatHeaderName: {
+    fontSize: 15.5,
+    fontWeight: '700',
+    color: '#24181E',
+    flexShrink: 1,
+  },
+  chatStatusLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    marginTop: 1,
+  },
+  statusDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  chatStatusText: {
+    fontSize: 11,
+    color: C.muted,
+    fontWeight: '500',
+    flexShrink: 1,
+  },
+  chatHeaderRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  callCircleBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: '#F7E9ED',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  walletCircleBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: C.roseBright,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bookMiniBtn: {
+    height: 34,
+    paddingHorizontal: 10,
+    borderRadius: 17,
+    backgroundColor: C.roseSoft,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  bookMiniText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: C.roseDark,
+  },
+  moreBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: '#F7E9ED',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  actionsDropdownWrap: {
+    position: 'absolute',
+    right: 12,
+    top: 66,
+    zIndex: 50,
+    width: 196,
+    borderRadius: 16,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: C.border,
+    shadowColor: '#25131F',
+    shadowOpacity: 0.16,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 10,
+    paddingVertical: 4,
+  },
+  dropdownItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+  },
+  dropdownText: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: C.inkDark,
+  },
+  dropdownDivider: {
+    height: 1,
+    backgroundColor: C.border,
+    marginVertical: 2,
+  },
+  bookingBanner: {
+    backgroundColor: '#FFF8FB',
+    borderBottomWidth: 1,
+    borderBottomColor: C.border,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    gap: 6,
+  },
+  bookingBannerLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  bookingBannerText: {
+    flex: 1,
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#065F46',
+  },
+  refreshGpsBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+  },
+  refreshGpsText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#047857',
+  },
+  directChatLabel: {
+    fontSize: 11,
+    color: C.muted,
+  },
+  bookingBannerRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  escrowHoldPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#FFFBEB',
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  escrowHoldText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#92400E',
+  },
+  manageBookingLink: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: C.roseDark,
+  },
+  streamContainer: {
+    flex: 1,
+    position: 'relative',
+  },
+  streamContent: {
+    paddingHorizontal: 12,
+    paddingVertical: 16,
+    gap: 10,
+  },
+  encryptionNoticeWrap: {
+    alignItems: 'center',
+    marginBottom: 4,
+  },
+  encryptionNotice: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 99,
+    backgroundColor: 'rgba(255,255,255,0.92)',
+    borderWidth: 1,
+    borderColor: '#ECE7E9',
+  },
+  encryptionText: {
+    fontSize: 10.5,
+    color: '#756B70',
+    fontWeight: '500',
+  },
+  emptyStreamHint: {
+    textAlign: 'center',
+    fontSize: 12.5,
+    color: C.muted,
+    paddingVertical: 28,
+  },
+  systemCenterWrap: {
+    alignItems: 'center',
+    marginVertical: 4,
+  },
+  missedCallPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 16,
+    backgroundColor: '#FFF1F2',
+    borderWidth: 1,
+    borderColor: '#FECDD3',
+  },
+  missedCallText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#9F1239',
+  },
+  missedCallClock: {
+    fontSize: 10.5,
+    color: '#E11D48',
+  },
+  systemPill: {
+    maxWidth: '88%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255,255,255,0.94)',
+    borderWidth: 1,
+    borderColor: C.border,
+  },
+  systemText: {
+    fontSize: 11.5,
+    color: C.ink2,
+    flexShrink: 1,
+  },
+  bubbleRow: {
+    flexDirection: 'row',
+    paddingHorizontal: 2,
+  },
+  bubbleRowMine: {
+    justifyContent: 'flex-end',
+  },
+  bubbleRowOther: {
+    justifyContent: 'flex-start',
+  },
+  bubble: {
+    maxWidth: '82%',
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: 20,
+    shadowColor: '#25131F',
+    shadowOpacity: 0.05,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 1,
+  },
+  bubbleMine: {
+    borderBottomRightRadius: 5,
+  },
+  bubbleOther: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#EEE6E9',
+    borderBottomLeftRadius: 5,
+  },
+  bookingRefLabel: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#9F3154',
+    marginBottom: 3,
+  },
+  bubbleText: {
+    fontSize: 14,
+    lineHeight: 20,
+    color: C.ink,
+  },
+  bubbleTextMine: {
+    color: '#FFFFFF',
+  },
+  bubbleMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: 5,
+    marginTop: 4,
+  },
+  bubbleClock: {
+    fontSize: 10,
+    color: '#7D6976',
+  },
+  bubbleClockMine: {
+    fontSize: 10,
+    color: 'rgba(255,255,255,0.8)',
+  },
+  chatImage: {
+    width: 220,
+    height: 220,
+    borderRadius: 14,
+    backgroundColor: '#F3E8ED',
+  },
+  videoWrap: {
+    width: 220,
+    height: 220,
+    borderRadius: 14,
+    overflow: 'hidden',
+    backgroundColor: '#190C13',
+  },
+  chatVideo: {
+    width: 220,
+    height: 220,
+  },
+  mediaPlaceholder: {
+    width: 200,
+    height: 120,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  mediaPlaceholderMine: {
+    backgroundColor: 'rgba(255,255,255,0.16)',
+  },
+  mediaPlaceholderOther: {
+    backgroundColor: '#F7EFF3',
+  },
+  mediaPlaceholderText: {
+    fontSize: 11.5,
+    color: C.muted,
+    fontWeight: '600',
+  },
+  typingRow: {
+    flexDirection: 'row',
+    justifyContent: 'flex-start',
+  },
+  typingPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    borderRadius: 18,
+    borderBottomLeftRadius: 5,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#EEE6E9',
+  },
+  typingDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: C.roseButton,
+  },
+
+  // Escrow Bubble Card
+  escrowCard: {
+    width: '86%',
+    maxWidth: 340,
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: 'rgba(255,179,202,0.32)',
+    overflow: 'hidden',
+  },
+  escrowCardHeader: {
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255,255,255,0.1)',
+    backgroundColor: 'rgba(0,0,0,0.22)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  escrowHeaderTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  escrowHeaderTitle: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#FFB3CA',
+  },
+  escrowStatusBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 99,
+    borderWidth: 1,
+  },
+  escrowStatusText: {
+    fontSize: 9.5,
+    fontWeight: '700',
+    color: '#FFFFFF',
+    textTransform: 'uppercase',
+  },
+  escrowCardBody: {
+    padding: 15,
+    gap: 10,
+  },
+  escrowAmount: {
+    fontSize: 22,
+    fontWeight: '800',
+    color: '#FFFFFF',
+  },
+  escrowAmountDual: {
+    fontSize: 11,
+    color: 'rgba(255,179,202,0.85)',
+  },
+  escrowDescBox: {
+    backgroundColor: 'rgba(0,0,0,0.2)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+    borderRadius: 12,
+    padding: 10,
+  },
+  escrowDescText: {
+    fontSize: 12,
+    color: 'rgba(255,255,255,0.92)',
+    lineHeight: 17,
+  },
+  escrowGuaranteeRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 6,
+  },
+  escrowGuaranteeText: {
+    flex: 1,
+    fontSize: 11,
+    color: 'rgba(255,179,202,0.9)',
+    lineHeight: 16,
+  },
+  escrowBtnRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 2,
+  },
+  escrowPayBtn: {
+    flex: 1,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: C.roseBright,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  escrowPayBtnText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  escrowDeclineBtn: {
+    height: 40,
+    paddingHorizontal: 14,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.22)',
+    backgroundColor: 'rgba(255,255,255,0.06)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  escrowDeclineText: {
+    color: 'rgba(255,255,255,0.85)',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  escrowWaitText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#FF8DB7',
+  },
+  escrowHeldBox: {
+    borderRadius: 12,
+    backgroundColor: 'rgba(245,158,11,0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(252,211,77,0.3)',
+    padding: 10,
+    gap: 4,
+  },
+  escrowHeldTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  escrowHeldTitle: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#FDE68A',
+  },
+  escrowHeldDesc: {
+    fontSize: 11,
+    color: '#FEF3C7',
+    lineHeight: 16,
+  },
+  escrowReleaseBtn: {
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: '#059669',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  escrowReleaseText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  escrowProviderWaitBox: {
+    borderRadius: 10,
+    backgroundColor: 'rgba(245,158,11,0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(252,211,77,0.25)',
+    padding: 9,
+  },
+  escrowProviderWaitText: {
+    fontSize: 11,
+    color: '#FDE68A',
+    lineHeight: 16,
+  },
+  escrowReleasedBox: {
+    borderRadius: 12,
+    backgroundColor: 'rgba(16,185,129,0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(110,231,183,0.32)',
+    padding: 10,
+  },
+  escrowReleasedTitle: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#A7F3D0',
+  },
+  escrowReleasedSub: {
+    fontSize: 11,
+    color: '#D1FAE5',
+    marginTop: 2,
+  },
+  escrowDeclinedMsg: {
+    fontSize: 11,
+    color: 'rgba(255,255,255,0.6)',
+  },
+
+  // Composer
+  blockedComposerBar: {
+    borderTopWidth: 1,
+    borderTopColor: C.border,
+    backgroundColor: '#FFF1F2',
+    paddingHorizontal: 14,
+    paddingTop: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  blockedComposerText: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '600',
+    color: C.roseDark,
+  },
+  unblockBtn: {
+    height: 34,
+    paddingHorizontal: 14,
+    borderRadius: 99,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#FECDD3',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  unblockBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: C.roseDark,
+  },
+  composerContainer: {
+    backgroundColor: '#FFFFFF',
+    borderTopWidth: 1,
+    borderTopColor: '#EEE6E9',
+    paddingHorizontal: 10,
+    paddingTop: 10,
+    gap: 8,
+  },
+  uploadingBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: C.roseTrack,
+    alignSelf: 'flex-start',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 99,
+  },
+  uploadingBadgeText: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: '#9F3154',
+  },
+  quickRepliesRow: {
+    gap: 6,
+    paddingRight: 8,
+  },
+  quickReplyPill: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 99,
+    backgroundColor: '#F7F5F6',
+    borderWidth: 1,
+    borderColor: '#ECE7E9',
+  },
+  quickReplyText: {
+    fontSize: 11,
+    color: '#665C61',
+  },
+  composerInputRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: 6,
+  },
+  mediaCircleBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: C.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 2,
+  },
+  messageInput: {
+    flex: 1,
+    minHeight: 40,
+    maxHeight: 110,
+    borderRadius: 20,
+    backgroundColor: '#F4F2F3',
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    fontSize: 14,
+    color: '#271E22',
+  },
+  sendCircleBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: C.roseButton,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  // Modals
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(17, 9, 14, 0.72)',
+    justifyContent: 'flex-end',
+  },
+  previewSheet: {
+    backgroundColor: '#FFFFFF',
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    paddingHorizontal: 18,
+    paddingTop: 16,
+    gap: 12,
+    maxHeight: '90%',
+  },
+  previewHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  previewTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: C.ink,
+  },
+  previewSub: {
+    fontSize: 12,
+    color: C.muted,
+    marginTop: 2,
+  },
+  previewCloseBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#FAF4F6',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  previewMediaBox: {
+    height: 280,
+    borderRadius: 20,
+    overflow: 'hidden',
+    backgroundColor: '#1D0E16',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  previewImage: {
+    width: '100%',
+    height: 280,
+  },
+  captionInput: {
+    height: 46,
+    borderRadius: 14,
+    backgroundColor: '#FAF6F8',
+    borderWidth: 1,
+    borderColor: '#E8DCE1',
+    paddingHorizontal: 14,
+    fontSize: 13.5,
+    color: C.ink,
+  },
+  previewActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  previewSecondaryBtn: {
+    height: 44,
+    paddingHorizontal: 16,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#E8DCE1',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  previewSecondaryText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: C.ink,
+  },
+  previewSendBtn: {
+    flex: 1,
+    height: 44,
+    borderRadius: 14,
+    backgroundColor: C.roseButton,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  previewSendText: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  zoomBackdrop: {
+    flex: 1,
+    backgroundColor: '#000000',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  zoomCloseBtn: {
+    position: 'absolute',
+    right: 18,
+    zIndex: 10,
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: 'rgba(255,255,255,0.2)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  zoomMedia: {
+    width: '100%',
+    height: '80%',
+  },
+
+  // Pay Req Sheet
+  payReqSheet: {
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    maxHeight: '90%',
+    overflow: 'hidden',
+  },
+  payReqHeader: {
+    paddingHorizontal: 18,
+    paddingVertical: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255,255,255,0.1)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  payReqIconBox: {
+    width: 42,
+    height: 42,
+    borderRadius: 14,
+    backgroundColor: 'rgba(228,62,122,0.18)',
+    borderWidth: 1,
+    borderColor: 'rgba(241,125,165,0.28)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  payReqTitle: {
+    fontSize: 17,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  payReqSub: {
+    fontSize: 12,
+    color: 'rgba(255,255,255,0.65)',
+  },
+  payReqCloseBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  payReqBody: {
+    padding: 18,
+  },
+  payReqLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: 'rgba(255,255,255,0.8)',
+    marginBottom: 8,
+  },
+  payReqAmountBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.16)',
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    paddingHorizontal: 16,
+  },
+  payReqAmountInput: {
+    flex: 1,
+    height: 60,
+    fontSize: 28,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  payReqCurrencyBadge: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255,255,255,0.12)',
+  },
+  payReqCurrencyText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  payReqBreakdown: {
+    marginTop: 12,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+    backgroundColor: 'rgba(255,255,255,0.06)',
+    padding: 14,
+    gap: 8,
+  },
+  breakdownRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  breakdownLabel: {
+    fontSize: 12,
+    color: 'rgba(255,255,255,0.6)',
+  },
+  breakdownValue: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  breakdownValueMuted: {
+    fontSize: 12,
+    color: 'rgba(255,255,255,0.75)',
+  },
+  breakdownTotalRow: {
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255,255,255,0.1)',
+    paddingTop: 8,
+  },
+  breakdownTotalLabel: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  breakdownTotalValue: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#FF8BB5',
+  },
+  breakdownDual: {
+    fontSize: 10.5,
+    color: 'rgba(255,255,255,0.5)',
+  },
+  payReqNoteInput: {
+    minHeight: 72,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.15)',
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    padding: 12,
+    color: '#FFFFFF',
+    fontSize: 13.5,
+    textAlignVertical: 'top',
+  },
+  bookingLinkPill: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.18)',
+    backgroundColor: 'rgba(255,255,255,0.06)',
+  },
+  bookingLinkPillActive: {
+    borderColor: '#FF8BB5',
+    backgroundColor: 'rgba(244,46,133,0.28)',
+  },
+  bookingLinkText: {
+    fontSize: 11.5,
+    color: '#FFFFFF',
+    fontWeight: '600',
+  },
+  payReqNotice: {
+    marginTop: 14,
+    borderRadius: 14,
+    backgroundColor: 'rgba(244,166,192,0.1)',
+    borderWidth: 1,
+    borderColor: 'rgba(244,166,192,0.2)',
+    padding: 12,
+    flexDirection: 'row',
+    gap: 8,
+  },
+  payReqNoticeText: {
+    flex: 1,
+    fontSize: 11.5,
+    color: 'rgba(255,255,255,0.75)',
+    lineHeight: 17,
+  },
+  payReqFooter: {
+    marginTop: 18,
+    flexDirection: 'row',
+    gap: 10,
+  },
+  payReqCancelBtn: {
+    height: 46,
+    paddingHorizontal: 18,
+    borderRadius: 99,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.2)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  payReqCancelText: {
+    color: 'rgba(255,255,255,0.85)',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  payReqSubmitBtn: {
+    flex: 1,
+    height: 46,
+    borderRadius: 99,
+    backgroundColor: '#EE4D88',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  payReqSubmitText: {
+    color: '#FFFFFF',
+    fontSize: 13.5,
+    fontWeight: '700',
+  },
+
+  // Escrow Checkout Sheet
+  checkoutSheet: {
+    backgroundColor: '#FFFFFF',
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    maxHeight: '90%',
+    overflow: 'hidden',
+  },
+  checkoutHeader: {
+    backgroundColor: '#25131F',
+    paddingHorizontal: 18,
+    paddingVertical: 15,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  checkoutTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  checkoutSub: {
+    fontSize: 11.5,
+    color: 'rgba(255,255,255,0.75)',
+  },
+  checkoutBody: {
+    padding: 18,
+  },
+  checkoutSummary: {
+    borderRadius: 18,
+    backgroundColor: '#FFF8FB',
+    borderWidth: 1,
+    borderColor: C.border,
+    padding: 16,
+    gap: 4,
+    marginBottom: 14,
+  },
+  checkoutDesc: {
+    fontSize: 12.5,
+    color: C.muted,
+  },
+  checkoutAmount: {
+    fontSize: 24,
+    fontWeight: '800',
+    color: C.inkDark,
+  },
+  checkoutDual: {
+    fontSize: 11.5,
+    color: C.muted,
+  },
+  methodLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: C.inkDark,
+    marginBottom: 8,
+  },
+  methodGrid: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  methodBtn: {
+    flex: 1,
+    paddingVertical: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: C.border,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    gap: 6,
+  },
+  methodBtnActive: {
+    borderColor: C.roseBright,
+    backgroundColor: 'rgba(252,231,239,0.55)',
+  },
+  methodBtnText: {
+    fontSize: 12,
+    color: C.inkDark,
+  },
+  mpesaInput: {
+    height: 44,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: C.border,
+    paddingHorizontal: 12,
+    fontSize: 14,
+    color: C.inkDark,
+  },
+  guaranteeBox: {
+    marginTop: 14,
+    borderRadius: 14,
+    backgroundColor: '#ECFDF5',
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+    padding: 12,
+    flexDirection: 'row',
+    gap: 8,
+  },
+  guaranteeText: {
+    flex: 1,
+    fontSize: 12,
+    color: '#065F46',
+    lineHeight: 17,
+  },
+  checkoutFooter: {
+    marginTop: 16,
+    flexDirection: 'row',
+    gap: 10,
+  },
+  checkoutCancelBtn: {
+    height: 46,
+    paddingHorizontal: 16,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: C.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  checkoutCancelText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: C.inkDark,
+  },
+  checkoutSubmitBtn: {
+    flex: 1,
+    height: 46,
+    borderRadius: 14,
+    backgroundColor: C.roseBright,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  checkoutSubmitText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+});

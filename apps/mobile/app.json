@@ -9,14 +9,28 @@
     "icon": "./assets/app-icon.png",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.cherrykenya.app"
+      "bundleIdentifier": "com.cherrykenya.app",
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "Cherry uses your location to show nearby verified companions in Kenya and share safety check-in coordinates during active bookings.",
+        "NSPhotoLibraryUsageDescription": "Cherry uses your photo library so you can upload companion portfolio photos and share images or videos in private chat.",
+        "NSCameraUsageDescription": "Cherry uses your camera for companion photos and private video calls.",
+        "NSMicrophoneUsageDescription": "Cherry uses your microphone for private voice and video calls."
+      }
     },
     "android": {
       "package": "com.cherrykenya.app",
       "adaptiveIcon": {
         "foregroundImage": "./assets/app-icon.png",
         "backgroundColor": "#fff8fb"
-      }
+      },
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION",
+        "CAMERA",
+        "RECORD_AUDIO",
+        "READ_MEDIA_IMAGES",
+        "READ_MEDIA_VIDEO"
+      ]
     },
     "plugins": [
       "expo-sqlite",
@@ -27,6 +41,19 @@
           "imageWidth": 140,
           "resizeMode": "contain",
           "backgroundColor": "#fff8fb"
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow Cherry to access your photos for companion profile galleries and private chat.",
+          "cameraPermission": "Allow Cherry to use your camera for photos and video messages."
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Allow Cherry to find nearby companions across Kenya."
         }
       ]
     ],
