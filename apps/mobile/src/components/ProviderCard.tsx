@@ -29,7 +29,24 @@ export function ProviderCard({ provider, compact = false }: ProviderCardProps) {
   const initials = provider.displayName.slice(0, 2).toUpperCase();
   const hasPublicPrice = provider.startingPriceKes > 0;
   const hasReviews = provider.reviewCount > 0;
-  const hasVisibleBio = Boolean(provider.headline.trim() || provider.shortBio.trim());
+  const briefSummary =
+    provider.shortBio.trim() ||
+    provider.headline.trim() ||
+    [
+      provider.categories.slice(0, 2).join(' · '),
+      provider.languages.slice(0, 2).join(', '),
+    ]
+      .filter(Boolean)
+      .join(' · ') ||
+    `${provider.availabilityLabel} in ${provider.neighborhood || provider.city}`;
+  const briefTags = [
+    provider.age ? `${provider.age} yrs` : '',
+    provider.languages[0] || '',
+    provider.categories[0] || '',
+  ]
+    .filter(Boolean)
+    .slice(0, 2)
+    .join(' · ');
 
   return (
     <View style={styles.card}>
@@ -120,22 +137,29 @@ export function ProviderCard({ provider, compact = false }: ProviderCardProps) {
         </View>
       </Pressable>
 
-      {/* Bottom Body & Quick Actions */}
-      <View style={[styles.body, compact && { padding: 10, gap: 8 }]}>
-        {!compact && hasVisibleBio && (
-          <View>
-            {provider.headline ? (
-              <Text style={styles.headline} numberOfLines={1}>
-                {provider.headline}
-              </Text>
-            ) : null}
-            {provider.shortBio ? (
-              <Text style={styles.bio} numberOfLines={2}>
-                {provider.shortBio}
-              </Text>
-            ) : null}
-          </View>
-        )}
+      {/* Bottom Body, Brief Companion Info & Quick Actions */}
+      <View style={[styles.body, compact && { padding: 10, gap: 7 }]}>
+        <Pressable
+          onPress={() => {
+            triggerSelectionHaptic();
+            viewProviderProfile(provider.id);
+          }}
+          style={{ gap: 2 }}
+        >
+          {!compact && provider.headline ? (
+            <Text style={styles.headline} numberOfLines={1}>
+              {provider.headline}
+            </Text>
+          ) : null}
+          <Text style={[styles.bio, compact && styles.bioCompact]} numberOfLines={2}>
+            {briefSummary}
+          </Text>
+          {briefTags ? (
+            <Text style={styles.briefMetaText} numberOfLines={1}>
+              {briefTags}
+            </Text>
+          ) : null}
+        </Pressable>
 
         <View style={styles.actionRow}>
           <Pressable
@@ -294,6 +318,17 @@ const styles = StyleSheet.create({
     color: C.muted,
     marginTop: 2,
     lineHeight: 16,
+  },
+  bioCompact: {
+    fontSize: 11,
+    lineHeight: 15,
+    marginTop: 0,
+  },
+  briefMetaText: {
+    fontSize: 10.5,
+    fontWeight: '600',
+    color: '#8F294E',
+    marginTop: 2,
   },
   actionRow: {
     flexDirection: 'row',

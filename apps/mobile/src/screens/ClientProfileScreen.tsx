@@ -1,7 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Keyboard,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -9,6 +12,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as ImagePicker from 'expo-image-picker';
 import {
@@ -47,6 +51,7 @@ import { ProviderCard } from '../components/ProviderCard';
 type ProfileSection = 'account' | 'saved' | 'currency' | 'privacy' | 'support';
 
 export function ClientProfileScreen() {
+  const insets = useSafeAreaInsets();
   const {
     firebaseUser,
     userAccount,
@@ -66,6 +71,7 @@ export function ClientProfileScreen() {
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [savingAccount, setSavingAccount] = useState(false);
   const [cityPickerOpen, setCityPickerOpen] = useState(false);
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
 
   const [name, setName] = useState(userAccount?.displayName || '');
   const [phone, setPhone] = useState(userAccount?.phone || '');
@@ -83,6 +89,21 @@ export function ClientProfileScreen() {
     setTrustedName(userAccount.trustedContact.name);
     setTrustedPhone(userAccount.trustedContact.phone);
   }, [userAccount]);
+
+  useEffect(() => {
+    const showEvt = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvt = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const subShow = Keyboard.addListener(showEvt, (e) => {
+      setKeyboardHeight(e.endCoordinates?.height ?? 260);
+    });
+    const subHide = Keyboard.addListener(hideEvt, () => {
+      setKeyboardHeight(0);
+    });
+    return () => {
+      subShow.remove();
+      subHide.remove();
+    };
+  }, []);
 
   if (!userAccount) return null;
 
@@ -175,11 +196,22 @@ export function ClientProfileScreen() {
       : `${userAccount.neighborhood}, ${userAccount.city}`;
 
   return (
-    <ScrollView
+    <KeyboardAvoidingView
       style={styles.scroll}
-      contentContainerStyle={styles.content}
-      showsVerticalScrollIndicator={false}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      keyboardVerticalOffset={Platform.OS === 'ios' ? insets.top + 56 : 0}
     >
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={[
+          styles.content,
+          { paddingBottom: Math.max(112, keyboardHeight + 32) },
+        ]}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="interactive"
+        automaticallyAdjustKeyboardInsets
+      >
       {/* iOS Profile Hero Card */}
       <View style={styles.heroCard}>
         <LinearGradient
@@ -691,6 +723,7 @@ export function ClientProfileScreen() {
         </Pressable>
       </Modal>
     </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 

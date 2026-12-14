@@ -242,10 +242,14 @@ function CherryRootRouter() {
     }
   };
 
+  const isHeroHomeScreen =
+    (activeRole === 'client' && clientRoute === 'home') ||
+    (activeRole === 'provider' && providerRoute === 'dashboard');
+
   return (
     <View style={styles.shell}>
-      <StatusBar barStyle="dark-content" />
-      <TopHeader />
+      <StatusBar barStyle={isHeroHomeScreen ? 'light-content' : 'dark-content'} />
+      <TopHeader transparentOverlay={isHeroHomeScreen} />
       <View style={styles.mainStage}>{renderScreen()}</View>
       <FloatingBottomTabBar />
 

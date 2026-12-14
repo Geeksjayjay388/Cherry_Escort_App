@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import {
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -439,10 +441,15 @@ export function ClientBookingsScreen() {
         visible={Boolean(cancelTargetId)}
         transparent
         animationType="slide"
+        statusBarTranslucent
         onRequestClose={() => setCancelTargetId(null)}
       >
-        <Pressable style={styles.modalBackdrop} onPress={() => setCancelTargetId(null)}>
-          <Pressable style={styles.sheet} onPress={() => {}}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={styles.modalBackdrop}
+        >
+          <Pressable style={{ flex: 1 }} onPress={() => setCancelTargetId(null)} />
+          <View style={styles.sheet}>
             <Text style={styles.sheetTitle}>Cancel booking request</Text>
             <Text style={styles.modalDesc}>
               The companion will be notified immediately. Cancellations made more than 24 hours ahead carry no cancellation hold.
@@ -464,8 +471,8 @@ export function ClientBookingsScreen() {
                 <Text style={styles.modalPrimaryText}>Confirm cancel</Text>
               </Pressable>
             </View>
-          </Pressable>
-        </Pressable>
+          </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* Review Modal */}
@@ -473,10 +480,15 @@ export function ClientBookingsScreen() {
         visible={Boolean(reviewTarget)}
         transparent
         animationType="slide"
+        statusBarTranslucent
         onRequestClose={() => setReviewTarget(null)}
       >
-        <Pressable style={styles.modalBackdrop} onPress={() => setReviewTarget(null)}>
-          <Pressable style={styles.sheet} onPress={() => {}}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={styles.modalBackdrop}
+        >
+          <Pressable style={{ flex: 1 }} onPress={() => setReviewTarget(null)} />
+          <View style={styles.sheet}>
             {reviewTarget && (
               <>
                 <Text style={styles.sheetTitle}>Review {reviewTarget.providerName}</Text>
@@ -513,8 +525,8 @@ export function ClientBookingsScreen() {
                 </View>
               </>
             )}
-          </Pressable>
-        </Pressable>
+          </View>
+        </KeyboardAvoidingView>
       </Modal>
     </ScrollView>
   );

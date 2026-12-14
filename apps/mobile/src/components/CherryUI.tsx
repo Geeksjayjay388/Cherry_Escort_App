@@ -10,6 +10,7 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Path } from 'react-native-svg';
 import * as Haptics from 'expo-haptics';
 import {
@@ -143,12 +144,17 @@ export function CherryAvatar({
   initials,
   size = 36,
   borderColor = '#FFFFFF',
+  borderWidth = 1.5,
+  borderRadius,
 }: {
   uri?: string | null;
   initials: string;
   size?: number;
   borderColor?: string;
+  borderWidth?: number;
+  borderRadius?: number;
 }) {
+  const radius = borderRadius ?? size / 2;
   if (uri) {
     return (
       <Image
@@ -156,9 +162,9 @@ export function CherryAvatar({
         style={{
           width: size,
           height: size,
-          borderRadius: size / 2,
-          borderWidth: 1.5,
-          borderColor,
+          borderRadius: radius,
+          borderWidth,
+          borderColor: borderWidth > 0 ? borderColor : 'transparent',
           backgroundColor: '#FCE7EF',
         }}
         resizeMode="cover"
@@ -170,10 +176,10 @@ export function CherryAvatar({
       style={{
         width: size,
         height: size,
-        borderRadius: size / 2,
+        borderRadius: radius,
         backgroundColor: '#F7D8E5',
-        borderWidth: 1.5,
-        borderColor,
+        borderWidth,
+        borderColor: borderWidth > 0 ? borderColor : 'transparent',
         alignItems: 'center',
         justifyContent: 'center',
       }}
@@ -237,7 +243,7 @@ export function IosSwitch({
   );
 }
 
-export function TopHeader() {
+export function TopHeader({ transparentOverlay = false }: { transparentOverlay?: boolean }) {
   const insets = useSafeAreaInsets();
   const {
     activeRole,
@@ -265,12 +271,30 @@ export function TopHeader() {
   };
 
   return (
-    <View style={[styles.topHeader, { paddingTop: Math.max(insets.top, 8) }]}>
+    <View
+      style={[
+        transparentOverlay ? styles.topHeaderOverlay : styles.topHeader,
+        { paddingTop: Math.max(insets.top, 8) },
+      ]}
+    >
+      {transparentOverlay && (
+        <LinearGradient
+          colors={['rgba(24, 9, 17, 0.56)', 'rgba(24, 9, 17, 0.22)', 'rgba(24, 9, 17, 0)']}
+          locations={[0, 0.65, 1]}
+          style={StyleSheet.absoluteFill}
+          pointerEvents="none"
+        />
+      )}
+
       <View style={styles.topHeaderInner}>
         <View style={styles.topHeaderLeft}>
           <Pressable onPress={handleBrandPress} hitSlop={8}>
             <Image
-              source={require('../../assets/Cherry-Brand-Dark.png')}
+              source={
+                transparentOverlay
+                  ? require('../../assets/Cherry-Brand-Aligned.png')
+                  : require('../../assets/Cherry-Brand-Dark.png')
+              }
               style={styles.topWordmark}
               resizeMode="contain"
             />
@@ -291,10 +315,11 @@ export function TopHeader() {
               }}
               style={[
                 styles.crownBtn,
+                transparentOverlay && styles.crownBtnOverlay,
                 activeRole === 'admin' && styles.crownBtnActive,
               ]}
             >
-              <Crown size={14} color="#D97706" />
+              <Crown size={14} color={transparentOverlay ? '#FCD34D' : '#D97706'} />
               {activeRole === 'admin' && <Text style={styles.crownExitText}>Exit</Text>}
             </Pressable>
           )}
@@ -306,10 +331,14 @@ export function TopHeader() {
                 if (activeRole === 'provider') navigateProvider('messages');
                 else navigateClient('messages');
               }}
-              style={styles.iconActionBtn}
+              style={[styles.iconActionBtn, transparentOverlay && styles.iconActionBtnOverlay]}
               accessibilityLabel="Messages"
             >
-              <MessageCircle size={19} color={C.ink2} strokeWidth={2.1} />
+              <MessageCircle
+                size={19}
+                color={transparentOverlay ? '#FFFFFF' : C.ink2}
+                strokeWidth={2.1}
+              />
               {msgBadge > 0 && (
                 <View style={styles.msgBadge}>
                   <Text style={styles.badgeText}>{msgBadge > 9 ? '9+' : msgBadge}</Text>
@@ -325,10 +354,10 @@ export function TopHeader() {
                 if (activeRole === 'provider') navigateProvider('notifications');
                 else navigateClient('notifications');
               }}
-              style={styles.iconActionBtn}
+              style={[styles.iconActionBtn, transparentOverlay && styles.iconActionBtnOverlay]}
               accessibilityLabel="Notifications"
             >
-              <Bell size={19} color={C.ink2} strokeWidth={2.1} />
+              <Bell size={19} color={transparentOverlay ? '#FFFFFF' : C.ink2} strokeWidth={2.1} />
               {notifBadge > 0 && (
                 <View style={styles.notifBadge}>
                   <Text style={styles.badgeText}>{notifBadge > 9 ? '9+' : notifBadge}</Text>
@@ -344,16 +373,19 @@ export function TopHeader() {
               else if (activeRole === 'provider') navigateProvider('profile');
               else navigateClient('profile');
             }}
-            style={styles.avatarPill}
+            style={[styles.avatarPill, transparentOverlay && styles.avatarPillOverlay]}
             accessibilityLabel="Open profile"
           >
             <CherryAvatar
               uri={userAccount?.avatarUrl}
               initials={userAccount?.initials || 'CH'}
               size={30}
-              borderColor="#EFE0E7"
+              borderColor={transparentOverlay ? 'rgba(255,255,255,0.45)' : '#EFE0E7'}
             />
-            <Text style={styles.avatarPillName} numberOfLines={1}>
+            <Text
+              style={[styles.avatarPillName, transparentOverlay && styles.avatarPillNameOverlay]}
+              numberOfLines={1}
+            >
               {firstName}
             </Text>
           </Pressable>
@@ -727,6 +759,14 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: '#EFE0E7',
   },
+  topHeaderOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    zIndex: 30,
+    backgroundColor: 'transparent',
+  },
   topHeaderInner: {
     height: 58,
     paddingHorizontal: 14,
@@ -775,6 +815,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 4,
   },
+  crownBtnOverlay: {
+    backgroundColor: 'rgba(255,255,255,0.16)',
+    borderColor: 'rgba(255,255,255,0.26)',
+  },
   crownBtnActive: {
     backgroundColor: '#FEF3C7',
     borderColor: '#F59E0B',
@@ -791,6 +835,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
+  },
+  iconActionBtnOverlay: {
+    backgroundColor: 'rgba(255,255,255,0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.2)',
   },
   msgBadge: {
     position: 'absolute',
@@ -838,11 +887,18 @@ const styles = StyleSheet.create({
     borderColor: '#EFE0E7',
     maxWidth: 108,
   },
+  avatarPillOverlay: {
+    backgroundColor: 'rgba(255,255,255,0.18)',
+    borderColor: 'rgba(255,255,255,0.28)',
+  },
   avatarPillName: {
     fontSize: 12,
     fontWeight: '600',
     color: '#351923',
     maxWidth: 56,
+  },
+  avatarPillNameOverlay: {
+    color: '#FFFFFF',
   },
   floatingDockWrapper: {
     position: 'absolute',

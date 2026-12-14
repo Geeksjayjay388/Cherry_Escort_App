@@ -1,8 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
+  Keyboard,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -10,6 +13,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as ImagePicker from 'expo-image-picker';
 import {
@@ -48,11 +52,14 @@ import {
 } from '../utils/format';
 import { C, CherryAvatar, IosSwitch, VerifiedCheck, triggerSelectionHaptic } from '../components/CherryUI';
 
-type EditorTab = 'photos' | 'details' | 'boundaries' | 'services' | 'schedule';
+type EditorTab = 'photos' | 'details' | 'boundaries' | 'services' | 'reviews' | 'schedule';
 
 export function ProviderProfileEditorScreen() {
+  const insets = useSafeAreaInsets();
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
   const {
     activeProvider,
+    providerReviews,
     currency,
     updateClientProfile,
     updateProviderProfile,
@@ -66,6 +73,7 @@ export function ProviderProfileEditorScreen() {
   } = useCherry();
 
   const [tab, setTab] = useState<EditorTab>('photos');
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
   const [isEditingHeaderBio, setIsEditingHeaderBio] = useState(false);
   const [savingHeaderBio, setSavingHeaderBio] = useState(false);
 
@@ -101,6 +109,32 @@ export function ProviderProfileEditorScreen() {
     setShortBio(activeProvider.shortBio);
     setNeighborhood(activeProvider.neighborhood);
   }, [activeProvider]);
+
+  useEffect(() => {
+    const showEvt = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvt = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const subShow = Keyboard.addListener(showEvt, (e) => {
+      setKeyboardHeight(e.endCoordinates?.height ?? 260);
+    });
+    const subHide = Keyboard.addListener(hideEvt, () => {
+      setKeyboardHeight(0);
+    });
+    return () => {
+      subShow.remove();
+      subHide.remove();
+    };
+  }, []);
+
+  const myReviews = useMemo(
+    () => (activeProvider ? providerReviews.filter((r) => r.providerId === activeProvider.id) : []),
+    [providerReviews, activeProvider]
+  );
+
+  const nudgeScrollDown = (yOffset = 220) => {
+    setTimeout(() => {
+      scrollRef.current?.scrollTo({ y: yOffset, animated: true });
+    }, 120);
+  };
 
   if (!activeProvider) {
     return (
@@ -318,11 +352,23 @@ export function ProviderProfileEditorScreen() {
   const primaryPortrait = getPrimaryPhoto(activeProvider);
 
   return (
-    <ScrollView
+    <KeyboardAvoidingView
       style={styles.scroll}
-      contentContainerStyle={styles.content}
-      showsVerticalScrollIndicator={false}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      keyboardVerticalOffset={Platform.OS === 'ios' ? insets.top + 56 : 0}
     >
+      <ScrollView
+        ref={scrollRef}
+        style={styles.scroll}
+        contentContainerStyle={[
+          styles.content,
+          { paddingBottom: Math.max(112, keyboardHeight + 32) },
+        ]}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="interactive"
+        automaticallyAdjustKeyboardInsets
+      >
       {/* Cover-Photo Profile Header */}
       <View style={styles.coverCard}>
         <Image
@@ -445,9 +491,10 @@ export function ProviderProfileEditorScreen() {
       >
         {[
           { id: 'photos' as const, label: `Gallery (${activeProvider.photos.length})`, Icon: Images },
-          { id: 'details' as const, label: 'About', Icon: UserRound },
+          { id: 'details' as const, label: 'About & Rate', Icon: UserRound },
           { id: 'boundaries' as const, label: 'Boundaries', Icon: ShieldCheck },
           { id: 'services' as const, label: `Services (${activeProvider.services.length})`, Icon: Sparkles },
+          { id: 'reviews' as const, label: `Reviews (${Math.max(activeProvider.reviewCount, myReviews.length)})`, Icon: Star },
           { id: 'schedule' as const, label: 'Schedule', Icon: Clock },
         ].map((item) => {
           const active = tab === item.id;
@@ -590,7 +637,12 @@ export function ProviderProfileEditorScreen() {
             <Text style={styles.cardTitle}>Identity &amp; biography</Text>
             <View style={styles.fieldGroup}>
               <Text style={styles.fieldLabel}>Display name</Text>
-              <TextInput value={displayName} onChangeText={setDisplayName} style={styles.input} />
+              <TextInput
+                value={displayName}
+                onChangeText={setDisplayName}
+                onFocus={() => nudgeScrollDown(220)}
+                style={styles.input}
+              />
             </View>
 
             <View style={styles.twoColRow}>
@@ -600,6 +652,7 @@ export function ProviderProfileEditorScreen() {
                   value={age}
                   onChangeText={setAge}
                   keyboardType="number-pad"
+                  onFocus={() => nudgeScrollDown(270)}
                   style={styles.input}
                 />
               </View>
@@ -610,6 +663,7 @@ export function ProviderProfileEditorScreen() {
                   onChangeText={setRateKes}
                   keyboardType="number-pad"
                   placeholder="e.g. 5000"
+                  onFocus={() => nudgeScrollDown(270)}
                   style={styles.input}
                 />
               </View>
@@ -630,6 +684,7 @@ export function ProviderProfileEditorScreen() {
                 onChangeText={setShortBio}
                 multiline
                 numberOfLines={3}
+                onFocus={() => nudgeScrollDown(360)}
                 style={styles.textArea}
               />
             </View>
@@ -685,6 +740,7 @@ export function ProviderProfileEditorScreen() {
               <TextInput
                 value={newLanguage}
                 onChangeText={setNewLanguage}
+                onFocus={() => nudgeScrollDown(760)}
                 placeholder="Add language (e.g. Swahili)"
                 style={[styles.input, { flex: 1 }]}
               />
@@ -734,6 +790,7 @@ export function ProviderProfileEditorScreen() {
           <TextInput
             value={newBoundary}
             onChangeText={setNewBoundary}
+            onFocus={() => nudgeScrollDown(300)}
             placeholder="Example: Public venues only; no private residences."
             style={styles.input}
           />
@@ -782,7 +839,59 @@ export function ProviderProfileEditorScreen() {
         </View>
       )}
 
-      {/* TAB 5: Schedule */}
+      {/* TAB 5: Reviews & Ratings */}
+      {tab === 'reviews' && (
+        <View style={{ gap: 14 }}>
+          <View style={styles.card}>
+            <View style={styles.galleryHeader}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.cardTitle}>Client ratings &amp; reviews</Text>
+                <Text style={styles.cardSub}>
+                  Feedback published by verified clients after completed bookings.
+                </Text>
+              </View>
+              <View style={styles.countChip}>
+                <Star size={13} color="#F59E0B" fill="#F59E0B" />
+                <Text style={styles.countChipText}>
+                  {activeProvider.rating.toFixed(1)} · {Math.max(activeProvider.reviewCount, myReviews.length)}
+                </Text>
+              </View>
+            </View>
+
+            {myReviews.length === 0 ? (
+              <View style={styles.emptyDashed}>
+                <Star size={24} color="#D8B8C6" />
+                <Text style={[styles.cardTitle, { fontSize: 15.5, marginTop: 4 }]}>No client reviews yet</Text>
+                <Text style={[styles.cardSub, { textAlign: 'center' }]}>
+                  Completed engagements allow clients to rate their experience and share a verified review on your profile.
+                </Text>
+              </View>
+            ) : (
+              <View style={{ gap: 10 }}>
+                {myReviews.map((rev) => (
+                  <View key={rev.id} style={styles.reviewCardItem}>
+                    <View style={styles.galleryHeader}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.serviceItemTitle}>{rev.clientName}</Text>
+                        <Text style={styles.serviceItemMeta}>
+                          {rev.date} · {rev.serviceTitle}
+                        </Text>
+                      </View>
+                      <View style={styles.reviewStarsPill}>
+                        <Star size={12} color="#F59E0B" fill="#F59E0B" />
+                        <Text style={styles.reviewScoreText}>{rev.rating}.0</Text>
+                      </View>
+                    </View>
+                    <Text style={styles.reviewCommentText}>{rev.comment}</Text>
+                  </View>
+                ))}
+              </View>
+            )}
+          </View>
+        </View>
+      )}
+
+      {/* TAB 6: Schedule */}
       {tab === 'schedule' && (
         <View style={styles.card}>
           <Text style={styles.cardTitle}>Weekly availability</Text>
@@ -906,65 +1015,83 @@ export function ProviderProfileEditorScreen() {
         visible={serviceModalOpen}
         transparent
         animationType="slide"
+        statusBarTranslucent
         onRequestClose={() => setServiceModalOpen(false)}
       >
-        <Pressable style={styles.modalBackdrop} onPress={() => setServiceModalOpen(false)}>
-          <Pressable style={styles.sheet} onPress={() => {}}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={styles.modalBackdrop}
+        >
+          <Pressable style={{ flex: 1 }} onPress={() => setServiceModalOpen(false)} />
+          <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 22), maxHeight: '88%' }]}>
             <View style={styles.sheetHeader}>
               <Text style={styles.sheetTitle}>Add Engagement Service</Text>
               <Pressable onPress={() => setServiceModalOpen(false)}>
                 <X size={18} color={C.ink} />
               </Pressable>
             </View>
-            <TextInput
-              value={srvTitle}
-              onChangeText={setSrvTitle}
-              placeholder="Service title (e.g. Fine Dining Evening)"
-              style={styles.input}
-            />
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
-              {SERVICE_CATEGORIES.map((cat) => (
-                <Pressable
-                  key={cat}
-                  onPress={() => setSrvCategory(cat)}
-                  style={[styles.areaChip, srvCategory === cat && styles.areaChipActive]}
-                >
-                  <Text style={[styles.areaChipText, srvCategory === cat && styles.areaChipTextActive]}>
-                    {cat}
-                  </Text>
-                </Pressable>
-              ))}
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={{ gap: 12 }}
+            >
+              <TextInput
+                value={srvTitle}
+                onChangeText={setSrvTitle}
+                placeholder="Service title (e.g. Fine Dining Evening)"
+                style={styles.input}
+              />
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+                {SERVICE_CATEGORIES.map((cat) => (
+                  <Pressable
+                    key={cat}
+                    onPress={() => setSrvCategory(cat)}
+                    style={[styles.areaChip, srvCategory === cat && styles.areaChipActive]}
+                  >
+                    <Text style={[styles.areaChipText, srvCategory === cat && styles.areaChipTextActive]}>
+                      {cat}
+                    </Text>
+                  </Pressable>
+                ))}
+              </ScrollView>
+              <View style={styles.twoColRow}>
+                <View style={[styles.fieldGroup, { flex: 1 }]}>
+                  <Text style={styles.fieldLabel}>Hourly rate (KES)</Text>
+                  <TextInput
+                    value={srvRate}
+                    onChangeText={setSrvRate}
+                    keyboardType="number-pad"
+                    placeholder="Hourly KES"
+                    style={styles.input}
+                  />
+                </View>
+                <View style={[styles.fieldGroup, { flex: 1 }]}>
+                  <Text style={styles.fieldLabel}>Min hours</Text>
+                  <TextInput
+                    value={srvMinHours}
+                    onChangeText={setSrvMinHours}
+                    keyboardType="number-pad"
+                    placeholder="Min hrs"
+                    style={styles.input}
+                  />
+                </View>
+              </View>
+              <TextInput
+                value={srvDesc}
+                onChangeText={setSrvDesc}
+                multiline
+                placeholder="Description..."
+                style={styles.textArea}
+              />
+              <Pressable onPress={() => void handleCreateService()} style={styles.uploadBtn}>
+                <Text style={styles.uploadBtnText}>Save service</Text>
+              </Pressable>
             </ScrollView>
-            <View style={styles.twoColRow}>
-              <TextInput
-                value={srvRate}
-                onChangeText={setSrvRate}
-                keyboardType="number-pad"
-                placeholder="Hourly KES"
-                style={[styles.input, { flex: 1 }]}
-              />
-              <TextInput
-                value={srvMinHours}
-                onChangeText={setSrvMinHours}
-                keyboardType="number-pad"
-                placeholder="Min hrs"
-                style={[styles.input, { flex: 1 }]}
-              />
-            </View>
-            <TextInput
-              value={srvDesc}
-              onChangeText={setSrvDesc}
-              multiline
-              placeholder="Description..."
-              style={styles.textArea}
-            />
-            <Pressable onPress={() => void handleCreateService()} style={styles.uploadBtn}>
-              <Text style={styles.uploadBtnText}>Save service</Text>
-            </Pressable>
-          </Pressable>
-        </Pressable>
+          </View>
+        </KeyboardAvoidingView>
       </Modal>
     </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 
@@ -1310,6 +1437,27 @@ const styles = StyleSheet.create({
   },
   serviceItemTitle: { fontSize: 14, fontWeight: '700', color: C.inkDark },
   serviceItemMeta: { fontSize: 12, color: '#6B5362', marginTop: 2 },
+  reviewCardItem: {
+    padding: 13,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: C.border,
+    backgroundColor: '#FFF9FB',
+    gap: 8,
+  },
+  reviewStarsPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#FFFBEB',
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    borderRadius: 99,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+  },
+  reviewScoreText: { fontSize: 12, fontWeight: '700', color: '#92400E' },
+  reviewCommentText: { fontSize: 13.5, color: C.ink2, lineHeight: 19 },
   availRow: {
     flexDirection: 'row',
     alignItems: 'center',

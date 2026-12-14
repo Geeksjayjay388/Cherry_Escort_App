@@ -1,13 +1,17 @@
-import React, { useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Image,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import {
   ArrowLeft,
@@ -34,8 +38,12 @@ import { C, CherryAvatar, VerifiedCheck, triggerSelectionHaptic } from '../compo
 import { KenyaRadarMap } from '../components/KenyaRadarMap';
 
 export function ProviderDetailScreen() {
+  const insets = useSafeAreaInsets();
+  const detailScrollRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
   const {
+    firebaseUser,
     providers,
+    bookings,
     providerReviews,
     userAccount,
     currency,
@@ -46,11 +54,40 @@ export function ProviderDetailScreen() {
     openBookingModal,
     startOrOpenConversation,
     openReportModal,
+    submitReview,
   } = useCherry();
 
   const provider = providers.find((p) => p.id === selectedProviderId) ?? providers[0];
   const [activePhotoIndex, setActivePhotoIndex] = useState(0);
   const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [reviewRating, setReviewRating] = useState(5);
+  const [reviewComment, setReviewComment] = useState('');
+  const [submittingReview, setSubmittingReview] = useState(false);
+
+  const completedUnreviewedBooking = useMemo(() => {
+    if (!provider || !firebaseUser?.uid) return null;
+    return (
+      bookings.find(
+        (b) =>
+          b.clientId === firebaseUser.uid &&
+          b.providerId === provider.id &&
+          b.status === 'completed' &&
+          !b.reviewSubmitted
+      ) ?? null
+    );
+  }, [bookings, firebaseUser?.uid, provider]);
+
+  const handlePublishReview = async () => {
+    if (!completedUnreviewedBooking || !reviewComment.trim() || submittingReview) return;
+    setSubmittingReview(true);
+    try {
+      await submitReview(completedUnreviewedBooking.id, reviewRating, reviewComment);
+      setReviewComment('');
+      setReviewRating(5);
+    } finally {
+      setSubmittingReview(false);
+    }
+  };
 
   if (!provider) {
     return (
@@ -72,11 +109,19 @@ export function ProviderDetailScreen() {
   const reviewsForProvider = providerReviews.filter((r) => r.providerId === provider.id);
 
   return (
-    <ScrollView
+    <KeyboardAvoidingView
       style={styles.scroll}
-      contentContainerStyle={styles.content}
-      showsVerticalScrollIndicator={false}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      keyboardVerticalOffset={Platform.OS === 'ios' ? insets.top + 56 : 0}
     >
+      <ScrollView
+        ref={detailScrollRef}
+        style={styles.scroll}
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets
+      >
       {/* Top Bar */}
       <View style={styles.topActions}>
         <Pressable
@@ -477,7 +522,7 @@ export function ProviderDetailScreen() {
         <KenyaRadarMap providers={[provider]} />
       </View>
 
-      {/* Verified Reviews */}
+      {/* Verified Reviews & Client Rating */}
       <View style={styles.sectionBlock}>
         <View style={styles.reviewsHeader}>
           <Text style={styles.sectionTitle}>Client reviews ({reviewsForProvider.length})</Text>
@@ -486,10 +531,66 @@ export function ProviderDetailScreen() {
             <Text style={styles.factBold}>{provider.rating.toFixed(2)} avg</Text>
           </View>
         </View>
+
+        {completedUnreviewedBooking && (
+          <View style={styles.rateComposerCard}>
+            <Text style={styles.rateComposerTitle}>Rate &amp; review {firstName}</Text>
+            <Text style={styles.sectionSub}>
+              For your completed {completedUnreviewedBooking.serviceTitle} ({completedUnreviewedBooking.referenceCode})
+            </Text>
+            <View style={styles.starsPickerRow}>
+              {[1, 2, 3, 4, 5].map((starNum) => (
+                <Pressable
+                  key={starNum}
+                  onPress={() => {
+                    triggerSelectionHaptic();
+                    setReviewRating(starNum);
+                  }}
+                  hitSlop={6}
+                  style={styles.starTapBtn}
+                >
+                  <Star
+                    size={26}
+                    color={starNum <= reviewRating ? '#F59E0B' : '#DECED5'}
+                    fill={starNum <= reviewRating ? '#F59E0B' : 'transparent'}
+                  />
+                </Pressable>
+              ))}
+              <Text style={styles.starScoreLabel}>{reviewRating}.0 / 5</Text>
+            </View>
+            <TextInput
+              value={reviewComment}
+              onChangeText={setReviewComment}
+              multiline
+              maxLength={800}
+              onFocus={() => {
+                setTimeout(() => detailScrollRef.current?.scrollToEnd({ animated: true }), 140);
+              }}
+              placeholder={`Share polite feedback about ${firstName}...`}
+              placeholderTextColor="#8A7280"
+              style={styles.reviewInput}
+            />
+            <Pressable
+              disabled={!reviewComment.trim() || submittingReview}
+              onPress={() => void handlePublishReview()}
+              style={[
+                styles.publishReviewBtn,
+                (!reviewComment.trim() || submittingReview) && { opacity: 0.5 },
+              ]}
+            >
+              <Text style={styles.publishReviewText}>
+                {submittingReview ? 'Publishing…' : 'Publish rating & review'}
+              </Text>
+            </Pressable>
+          </View>
+        )}
+
         {reviewsForProvider.length === 0 ? (
           <View style={styles.card}>
             <Text style={styles.sectionSub}>
-              No published reviews yet. Verified clients may leave feedback after completing a booking.
+              {completedUnreviewedBooking
+                ? `Be the first verified client to publish a rating for ${firstName} above.`
+                : 'No published reviews yet. Verified clients may rate and leave feedback after completing a booking.'}
             </Text>
           </View>
         ) : (
@@ -535,6 +636,7 @@ export function ProviderDetailScreen() {
         </View>
       </Modal>
     </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 
@@ -790,6 +892,37 @@ const styles = StyleSheet.create({
   cancelPolicyBox: { paddingTop: 10, borderTopWidth: 1, borderTopColor: C.border },
   cancelPolicyText: { fontSize: 12, color: '#6B5362', lineHeight: 18 },
   reviewsHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  rateComposerCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 22,
+    borderWidth: 1.5,
+    borderColor: '#F3C8D7',
+    padding: 16,
+    gap: 10,
+  },
+  rateComposerTitle: { fontSize: 16, fontWeight: '700', color: C.inkDark },
+  starsPickerRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  starTapBtn: { paddingVertical: 4, paddingHorizontal: 2 },
+  starScoreLabel: { marginLeft: 6, fontSize: 13, fontWeight: '700', color: C.inkDark },
+  reviewInput: {
+    minHeight: 84,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: C.border,
+    backgroundColor: '#FFF9FB',
+    padding: 12,
+    fontSize: 14,
+    color: C.inkDark,
+    textAlignVertical: 'top',
+  },
+  publishReviewBtn: {
+    height: 44,
+    borderRadius: 14,
+    backgroundColor: C.roseButton,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  publishReviewText: { color: '#FFFFFF', fontSize: 13.5, fontWeight: '700' },
   reviewAuthor: { fontSize: 13.5, fontWeight: '700', color: C.inkDark, flex: 1 },
   reviewMeta: { fontSize: 11.5, fontWeight: '400', color: '#6B5362' },
   lightboxBackdrop: {

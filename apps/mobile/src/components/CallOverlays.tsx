@@ -2,12 +2,14 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Animated,
   Modal,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { LinearGradient } from 'expo-linear-gradient';
 import { setAudioModeAsync } from 'expo-audio';
 import {
   Maximize2,
@@ -23,9 +25,11 @@ import {
 } from 'lucide-react-native';
 import { useCherry } from '../context/MobileCherryContext';
 import { CherryAvatar, triggerImpactHaptic } from './CherryUI';
+import { CherryDoodleBackdrop } from './CherryDoodleBackdrop';
 import { getNativeRTCView } from '../lib/nativeWebRTC';
 
 export function GlobalIncomingCallSheet() {
+  const insets = useSafeAreaInsets();
   const {
     incomingCall,
     conversations,
@@ -34,7 +38,7 @@ export function GlobalIncomingCallSheet() {
     firebaseUser,
   } = useCherry();
 
-  const pulseAnim = useRef(new Animated.Value(1)).current;
+  const breathAnim = useRef(new Animated.Value(1)).current;
   const [joining, setJoining] = useState(false);
 
   useEffect(() => {
@@ -44,13 +48,13 @@ export function GlobalIncomingCallSheet() {
     }
     const loop = Animated.loop(
       Animated.sequence([
-        Animated.timing(pulseAnim, { toValue: 1.16, duration: 750, useNativeDriver: true }),
-        Animated.timing(pulseAnim, { toValue: 1, duration: 750, useNativeDriver: true }),
+        Animated.timing(breathAnim, { toValue: 1.045, duration: 950, useNativeDriver: true }),
+        Animated.timing(breathAnim, { toValue: 1, duration: 950, useNativeDriver: true }),
       ])
     );
     loop.start();
     return () => loop.stop();
-  }, [incomingCall, pulseAnim]);
+  }, [incomingCall, breathAnim]);
 
   if (!incomingCall) return null;
 
@@ -61,18 +65,19 @@ export function GlobalIncomingCallSheet() {
 
   return (
     <Modal visible transparent animationType="fade" statusBarTranslucent>
-      <View style={styles.incomingBackdrop}>
-        <View style={styles.incomingCard}>
-          <View style={styles.ringWrapper}>
-            <Animated.View style={[styles.ringPulse, { transform: [{ scale: pulseAnim }] }]} />
-            <CherryAvatar
-              uri={callerPhoto}
-              initials={incomingCall.callerName.slice(0, 2)}
-              size={92}
-              borderColor="rgba(255,255,255,0.28)"
-            />
-          </View>
+      <LinearGradient
+        colors={['#170912', '#260F1D', '#12070E']}
+        style={[
+          styles.incomingScreen,
+          {
+            paddingTop: Math.max(insets.top, 24) + 28,
+            paddingBottom: Math.max(insets.bottom, 24) + 20,
+          },
+        ]}
+      >
+        <CherryDoodleBackdrop variant="call" />
 
+        <View style={styles.incomingHeader}>
           <Text style={styles.callEyebrow}>
             {incomingCall.mode === 'video' ? 'CHERRY VIDEO' : 'CHERRY AUDIO'}
           </Text>
@@ -84,45 +89,57 @@ export function GlobalIncomingCallSheet() {
               ? 'Incoming video call…'
               : 'Incoming voice call…'}
           </Text>
+        </View>
 
-          <View style={styles.incomingActions}>
-            <View style={styles.actionCol}>
-              <Pressable
-                disabled={joining}
-                onPress={() => {
-                  triggerImpactHaptic();
-                  void declineIncomingCall();
-                }}
-                style={styles.declineBtn}
-                accessibilityLabel="Decline call"
-              >
-                <PhoneOff size={24} color="#FFFFFF" />
-              </Pressable>
-              <Text style={styles.actionLabel}>Decline</Text>
-            </View>
+        <View style={styles.incomingPortraitArea}>
+          <Animated.View style={[styles.borderlessPortraitShadow, { transform: [{ scale: breathAnim }] }]}>
+            <CherryAvatar
+              uri={callerPhoto}
+              initials={incomingCall.callerName.slice(0, 2)}
+              size={146}
+              borderWidth={0}
+              borderRadius={36}
+            />
+          </Animated.View>
+        </View>
 
-            <View style={styles.actionCol}>
-              <Pressable
-                disabled={joining}
-                onPress={() => {
-                  triggerImpactHaptic();
-                  setJoining(true);
-                  void acceptIncomingCall();
-                }}
-                style={styles.acceptBtn}
-                accessibilityLabel="Accept call"
-              >
-                {incomingCall.mode === 'video' ? (
-                  <Video size={24} color="#FFFFFF" />
-                ) : (
-                  <Phone size={24} color="#FFFFFF" />
-                )}
-              </Pressable>
-              <Text style={styles.actionLabel}>{joining ? 'Joining…' : 'Accept'}</Text>
-            </View>
+        <View style={styles.incomingActions}>
+          <View style={styles.actionCol}>
+            <Pressable
+              disabled={joining}
+              onPress={() => {
+                triggerImpactHaptic();
+                void declineIncomingCall();
+              }}
+              style={styles.declineBtn}
+              accessibilityLabel="Decline call"
+            >
+              <PhoneOff size={26} color="#FFFFFF" />
+            </Pressable>
+            <Text style={styles.actionLabel}>Decline</Text>
+          </View>
+
+          <View style={styles.actionCol}>
+            <Pressable
+              disabled={joining}
+              onPress={() => {
+                triggerImpactHaptic();
+                setJoining(true);
+                void acceptIncomingCall();
+              }}
+              style={styles.acceptBtn}
+              accessibilityLabel="Accept call"
+            >
+              {incomingCall.mode === 'video' ? (
+                <Video size={26} color="#FFFFFF" />
+              ) : (
+                <Phone size={26} color="#FFFFFF" />
+              )}
+            </Pressable>
+            <Text style={styles.actionLabel}>{joining ? 'Joining…' : 'Accept'}</Text>
           </View>
         </View>
-      </View>
+      </LinearGradient>
     </Modal>
   );
 }
@@ -147,14 +164,55 @@ export function ActiveCallOverlay() {
   const [isSpeaker, setIsSpeaker] = useState(true);
   const [isVideoPaused, setIsVideoPaused] = useState(false);
   const [isSelfPrimary, setIsSelfPrimary] = useState(false);
+  const didOverrideAndroidAudioRef = useRef(false);
 
   useEffect(() => {
+    setIsMuted(false);
+    setIsVideoPaused(false);
+    setIsSelfPrimary(false);
+    setIsSpeaker(true);
+  }, [activeCall?.id]);
+
+  useEffect(() => {
+    if (Platform.OS === 'android') {
+      // On Android, passing shouldRouteThroughEarpiece: false to expo-audio forces
+      // AudioManager.MODE_NORMAL, clobbering WebRTC's MODE_IN_COMMUNICATION.
+      // Leave WebRTC native audio active unless user explicitly switches to earpiece.
+      if (activeCall) {
+        if (!isSpeaker) {
+          didOverrideAndroidAudioRef.current = true;
+          void setAudioModeAsync({
+            allowsRecording: true,
+            playsInSilentMode: true,
+            interruptionMode: 'mixWithOthers',
+            shouldRouteThroughEarpiece: true,
+          }).catch(() => {});
+        } else if (didOverrideAndroidAudioRef.current) {
+          didOverrideAndroidAudioRef.current = false;
+          void setAudioModeAsync({
+            allowsRecording: true,
+            playsInSilentMode: true,
+            interruptionMode: 'mixWithOthers',
+            shouldRouteThroughEarpiece: false,
+          }).catch(() => {});
+        }
+      } else if (didOverrideAndroidAudioRef.current) {
+        didOverrideAndroidAudioRef.current = false;
+        void setAudioModeAsync({
+          allowsRecording: false,
+          shouldRouteThroughEarpiece: false,
+        }).catch(() => {});
+      }
+      return;
+    }
+
+    // iOS AVAudioSession call routing
     void setAudioModeAsync(
       activeCall
         ? {
             allowsRecording: true,
             playsInSilentMode: true,
-            interruptionMode: 'doNotMix',
+            interruptionMode: 'mixWithOthers',
             shouldRouteThroughEarpiece: !isSpeaker,
           }
         : {
@@ -193,12 +251,18 @@ export function ActiveCallOverlay() {
   ).padStart(2, '0')}`;
 
   const localVideoTrack = localCallStream?.getVideoTracks()[0];
-  const remoteVideoTrack = remoteCallStream?.getVideoTracks().find((track) => track.readyState === 'live');
+  const remoteVideoTracks =
+    remoteCallStream?.getVideoTracks().filter((track) => track.readyState !== 'ended') ?? [];
+  const hasRemoteVideo = remoteVideoTracks.length > 0;
+
   const canShowCamera =
     Boolean(NativeRTCView) &&
     activeCall.mode === 'video' &&
     Boolean(localVideoTrack?.enabled) &&
     !isVideoPaused;
+
+  const remoteStreamUrl = remoteCallStream?.toURL?.() ?? '';
+  const localStreamUrl = localCallStream?.toURL?.() ?? '';
 
   return (
     <Modal visible animationType="slide" statusBarTranslucent onRequestClose={() => void endActiveCall()}>
@@ -212,30 +276,35 @@ export function ActiveCallOverlay() {
               onPress={() => setIsSelfPrimary(false)}
               style={isSelfPrimary ? styles.pipWindow : styles.fullStage}
             >
-              {NativeRTCView && remoteVideoTrack && remoteCallStream ? (
+              {NativeRTCView && hasRemoteVideo && remoteStreamUrl ? (
                 <NativeRTCView
-                  streamURL={remoteCallStream.toURL()}
+                  key={`${remoteStreamUrl}-${remoteVideoTracks.length}`}
+                  streamURL={remoteStreamUrl}
                   style={StyleSheet.absoluteFill}
                   objectFit="cover"
-                  zOrder={0}
+                  zOrder={isSelfPrimary ? 1 : 0}
                 />
               ) : (
-              <View style={styles.remotePlaceholder}>
-                <CherryAvatar
-                  uri={remotePhoto}
-                  initials={remoteName.slice(0, 2)}
-                  size={isSelfPrimary ? 46 : 110}
-                  borderColor="rgba(255,255,255,0.25)"
-                />
-                {!isSelfPrimary && (
-                  <>
-                    <Text style={styles.stageName}>{remoteName}</Text>
-                    <Text style={styles.stageStatus}>
-                      {activeCall.status === 'connected' ? `Connected · ${formattedClock}` : 'Ringing…'}
-                    </Text>
-                  </>
-                )}
-              </View>
+                <View style={styles.remotePlaceholder}>
+                  <CherryDoodleBackdrop variant="call" />
+                  <View style={styles.borderlessPortraitShadow}>
+                    <CherryAvatar
+                      uri={remotePhoto}
+                      initials={remoteName.slice(0, 2)}
+                      size={isSelfPrimary ? 52 : 124}
+                      borderWidth={0}
+                      borderRadius={isSelfPrimary ? 16 : 32}
+                    />
+                  </View>
+                  {!isSelfPrimary && (
+                    <>
+                      <Text style={styles.stageName}>{remoteName}</Text>
+                      <Text style={styles.stageStatus}>
+                        {activeCall.status === 'connected' ? `Connected · ${formattedClock}` : 'Ringing…'}
+                      </Text>
+                    </>
+                  )}
+                </View>
               )}
             </Pressable>
 
@@ -245,13 +314,14 @@ export function ActiveCallOverlay() {
               onPress={() => setIsSelfPrimary(true)}
               style={isSelfPrimary ? styles.fullStage : styles.pipWindow}
             >
-              {canShowCamera && NativeRTCView ? (
+              {canShowCamera && NativeRTCView && localStreamUrl ? (
                 <NativeRTCView
-                  streamURL={localCallStream?.toURL()}
+                  key={`${localStreamUrl}-${localCallStream?.getVideoTracks().length ?? 0}`}
+                  streamURL={localStreamUrl}
                   style={StyleSheet.absoluteFill}
                   objectFit="cover"
                   mirror
-                  zOrder={1}
+                  zOrder={isSelfPrimary ? 0 : 1}
                 />
               ) : (
                 <View style={styles.cameraOffFill}>
@@ -274,21 +344,27 @@ export function ActiveCallOverlay() {
             </Pressable>
           </View>
         ) : (
-          /* Audio call centered identity stage */
-          <View style={styles.audioCenter}>
-            <View style={styles.audioGlowTop} />
-            <CherryAvatar
-              uri={remotePhoto}
-              initials={remoteName.slice(0, 2)}
-              size={128}
-              borderColor="rgba(255,255,255,0.22)"
-            />
+          /* Audio call centered identity stage with Cherry vector doodle */
+          <LinearGradient
+            colors={['#170912', '#260F1D', '#12070E']}
+            style={styles.audioCenter}
+          >
+            <CherryDoodleBackdrop variant="call" />
+            <View style={styles.borderlessPortraitShadow}>
+              <CherryAvatar
+                uri={remotePhoto}
+                initials={remoteName.slice(0, 2)}
+                size={136}
+                borderWidth={0}
+                borderRadius={34}
+              />
+            </View>
             <Text style={styles.stageName}>{remoteName}</Text>
             <Text style={styles.stageStatus}>
               {activeCall.status === 'connected' ? `Connected · ${formattedClock}` : 'Calling… Ringing'}
               {isMuted ? ' · Muted' : ''}
             </Text>
-          </View>
+          </LinearGradient>
         )}
 
         {/* Top iOS Glass Status Bar */}
@@ -298,7 +374,8 @@ export function ActiveCallOverlay() {
               uri={remotePhoto}
               initials={remoteName.slice(0, 2)}
               size={34}
-              borderColor="rgba(255,255,255,0.2)"
+              borderWidth={0}
+              borderRadius={11}
             />
             <View style={{ maxWidth: 160 }}>
               <Text style={styles.topName} numberOfLines={1}>
@@ -308,7 +385,7 @@ export function ActiveCallOverlay() {
                 <View
                   style={[
                     styles.statusDot,
-                    { backgroundColor: activeCall.status === 'connected' ? '#34D399' : '#FFB3CA' },
+                    { backgroundColor: activeCall.status === 'connected' ? '#34C759' : '#FFB3CA' },
                   ]}
                 />
                 <Text style={styles.topClock}>
@@ -375,7 +452,7 @@ export function ActiveCallOverlay() {
                 </View>
                 <Text style={styles.dockLabel}>Video</Text>
               </Pressable>
-              ) : (
+            ) : (
               <Pressable
                 onPress={() => {
                   toggleCallCamera();
@@ -414,87 +491,87 @@ export function ActiveCallOverlay() {
 }
 
 const styles = StyleSheet.create({
-  incomingBackdrop: {
+  incomingScreen: {
     flex: 1,
-    backgroundColor: 'rgba(18, 7, 14, 0.84)',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 24,
+  },
+  incomingHeader: {
+    alignItems: 'center',
+    marginTop: 12,
+  },
+  incomingPortraitArea: {
     alignItems: 'center',
     justifyContent: 'center',
-    padding: 20,
   },
-  incomingCard: {
-    width: '100%',
-    maxWidth: 360,
-    borderRadius: 36,
-    backgroundColor: '#25121D',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.16)',
-    padding: 28,
-    alignItems: 'center',
-  },
-  ringWrapper: {
-    width: 112,
-    height: 112,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 18,
-  },
-  ringPulse: {
-    position: 'absolute',
-    width: 112,
-    height: 112,
-    borderRadius: 56,
-    borderWidth: 2,
-    borderColor: 'rgba(255, 179, 202, 0.45)',
-    backgroundColor: 'rgba(193, 63, 105, 0.25)',
+  borderlessPortraitShadow: {
+    shadowColor: '#000000',
+    shadowOpacity: 0.42,
+    shadowRadius: 24,
+    shadowOffset: { width: 0, height: 12 },
+    elevation: 12,
   },
   callEyebrow: {
-    fontSize: 11,
+    fontSize: 11.5,
     fontWeight: '700',
-    letterSpacing: 2.4,
+    letterSpacing: 2.6,
     color: '#FFB3CA',
   },
   callerName: {
-    marginTop: 6,
-    fontSize: 24,
+    marginTop: 8,
+    fontSize: 30,
     fontWeight: '700',
     color: '#FFFFFF',
     textAlign: 'center',
+    letterSpacing: -0.4,
   },
   callSubtext: {
-    marginTop: 4,
-    fontSize: 13.5,
+    marginTop: 5,
+    fontSize: 15,
     color: 'rgba(255,255,255,0.72)',
   },
   incomingActions: {
-    marginTop: 30,
+    width: '100%',
+    maxWidth: 320,
     flexDirection: 'row',
-    justifyContent: 'center',
-    gap: 44,
+    justifyContent: 'space-around',
+    paddingBottom: 14,
   },
   actionCol: {
     alignItems: 'center',
-    gap: 8,
+    gap: 9,
   },
   declineBtn: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    backgroundColor: '#E11D48',
+    width: 72,
+    height: 72,
+    borderRadius: 36,
+    backgroundColor: '#FF3B30',
     alignItems: 'center',
     justifyContent: 'center',
+    shadowColor: '#FF3B30',
+    shadowOpacity: 0.35,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 8,
   },
   acceptBtn: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    backgroundColor: '#10B981',
+    width: 72,
+    height: 72,
+    borderRadius: 36,
+    backgroundColor: '#34C759',
     alignItems: 'center',
     justifyContent: 'center',
+    shadowColor: '#34C759',
+    shadowOpacity: 0.35,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 8,
   },
   actionLabel: {
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '600',
-    color: 'rgba(255,255,255,0.85)',
+    color: 'rgba(255,255,255,0.88)',
   },
   activeStage: {
     flex: 1,
@@ -513,20 +590,25 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 96,
     right: 16,
-    width: 124,
-    height: 176,
-    borderRadius: 24,
+    width: 120,
+    height: 172,
+    borderRadius: 22,
     overflow: 'hidden',
-    borderWidth: 1.5,
-    borderColor: 'rgba(255,255,255,0.35)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.28)',
     backgroundColor: '#24101C',
     zIndex: 30,
+    shadowColor: '#000000',
+    shadowOpacity: 0.45,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 10,
   },
   remotePlaceholder: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#180C13',
+    backgroundColor: '#170912',
   },
   cameraOffFill: {
     flex: 1,
@@ -571,23 +653,17 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 24,
   },
-  audioGlowTop: {
-    position: 'absolute',
-    width: 320,
-    height: 320,
-    borderRadius: 160,
-    backgroundColor: 'rgba(193, 63, 105, 0.22)',
-  },
   stageName: {
-    marginTop: 18,
-    fontSize: 28,
+    marginTop: 22,
+    fontSize: 29,
     fontWeight: '700',
     color: '#FFFFFF',
     textAlign: 'center',
+    letterSpacing: -0.3,
   },
   stageStatus: {
     marginTop: 6,
-    fontSize: 14,
+    fontSize: 14.5,
     color: 'rgba(255,255,255,0.75)',
     fontVariant: ['tabular-nums'],
   },
@@ -604,7 +680,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
     borderRadius: 99,
-    backgroundColor: 'rgba(0,0,0,0.45)',
+    backgroundColor: 'rgba(22, 11, 18, 0.56)',
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.16)',
     paddingLeft: 6,
@@ -641,7 +717,7 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: 'rgba(0,0,0,0.45)',
+    backgroundColor: 'rgba(22, 11, 18, 0.56)',
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.16)',
     alignItems: 'center',
@@ -651,7 +727,7 @@ const styles = StyleSheet.create({
     height: 40,
     paddingHorizontal: 12,
     borderRadius: 20,
-    backgroundColor: 'rgba(0,0,0,0.45)',
+    backgroundColor: 'rgba(22, 11, 18, 0.56)',
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.16)',
     flexDirection: 'row',
@@ -668,8 +744,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
   },
   bottomDock: {
-    borderRadius: 32,
-    backgroundColor: 'rgba(33, 16, 27, 0.85)',
+    borderRadius: 34,
+    backgroundColor: 'rgba(28, 13, 22, 0.82)',
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.18)',
     paddingVertical: 14,
@@ -684,10 +760,10 @@ const styles = StyleSheet.create({
     minWidth: 60,
   },
   dockCircle: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
-    backgroundColor: 'rgba(255,255,255,0.15)',
+    width: 54,
+    height: 54,
+    borderRadius: 27,
+    backgroundColor: 'rgba(255,255,255,0.16)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -695,16 +771,16 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
   },
   endCircle: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
-    backgroundColor: '#E11D48',
+    width: 54,
+    height: 54,
+    borderRadius: 27,
+    backgroundColor: '#FF3B30',
     alignItems: 'center',
     justifyContent: 'center',
   },
   dockLabel: {
     fontSize: 11,
     fontWeight: '600',
-    color: 'rgba(255,255,255,0.85)',
+    color: 'rgba(255,255,255,0.88)',
   },
 });

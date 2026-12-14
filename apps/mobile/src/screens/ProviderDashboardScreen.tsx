@@ -8,6 +8,7 @@ import {
   View,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Path } from 'react-native-svg';
 import {
   ArrowRight,
@@ -48,6 +49,7 @@ function getTimeGreeting() {
 }
 
 export function ProviderDashboardScreen() {
+  const insets = useSafeAreaInsets();
   const {
     firebaseUser,
     activeProvider,
@@ -199,12 +201,12 @@ export function ProviderDashboardScreen() {
           resizeMode="cover"
         />
         <LinearGradient
-          colors={['rgba(27,13,20,0.45)', 'rgba(35,16,27,0.82)', 'rgba(22,10,16,0.96)']}
+          colors={['rgba(24,9,17,0.48)', 'rgba(35,16,27,0.78)', 'rgba(22,10,16,0.96)']}
           locations={[0, 0.5, 1]}
           style={StyleSheet.absoluteFill}
         />
 
-        <View style={styles.heroInner}>
+        <View style={[styles.heroInner, { paddingTop: Math.max(insets.top, 8) + 68 }]}>
           {/* Identity & Online Switch */}
           <View style={styles.heroTopRow}>
             <View style={styles.heroIdentity}>
@@ -322,17 +324,18 @@ export function ProviderDashboardScreen() {
               </Text>
             </View>
             <View style={styles.glassDivider} />
-            <View style={styles.glassStat}>
+            <Pressable onPress={() => navigateProvider('profile')} style={styles.glassStat}>
               <Text style={styles.glassStatLabel}>RATING</Text>
               <View style={styles.glassRatingRow}>
                 <Text style={styles.glassStatVal}>{activeProvider.rating.toFixed(1)}</Text>
                 <Star size={13} color="#FF8DB7" fill="#FF8DB7" />
               </View>
-            </View>
+            </Pressable>
           </View>
         </View>
       </View>
 
+      <View style={styles.belowHeroSections}>
       {/* Quick Studio Shortcuts */}
       <View style={styles.sectionBlock}>
         <View style={styles.sectionTopRow}>
@@ -697,13 +700,15 @@ export function ProviderDashboardScreen() {
           )}
         </View>
       </View>
+      </View>
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
   scroll: { flex: 1, backgroundColor: C.bg },
-  content: { padding: 14, paddingBottom: 112, gap: 20 },
+  content: { paddingBottom: 112, gap: 20 },
+  belowHeroSections: { paddingHorizontal: 14, gap: 20 },
   loadingCard: {
     margin: 16,
     backgroundColor: '#FFFFFF',
@@ -717,8 +722,7 @@ const styles = StyleSheet.create({
   loadingTitle: { fontSize: 19, fontWeight: '700', color: C.inkDark, textAlign: 'center' },
   loadingSub: { fontSize: 13, color: '#6B5362', textAlign: 'center' },
   heroCard: {
-    marginHorizontal: -14,
-    marginTop: -14,
+    width: '100%',
     borderRadius: 0,
     overflow: 'hidden',
     backgroundColor: '#1D0E16',
@@ -729,7 +733,7 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 8 },
     elevation: 6,
   },
-  heroInner: { padding: 16, gap: 16 },
+  heroInner: { padding: 16, paddingBottom: 22, gap: 16 },
   heroTopRow: { gap: 12 },
   heroIdentity: { flexDirection: 'row', alignItems: 'center', gap: 11 },
   verifiedBadgeRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },

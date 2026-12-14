@@ -61,9 +61,8 @@ Notifications.setNotificationHandler({
   handleNotification: async () => {
     const isForeground = AppState.currentState === 'active';
     return {
-      // Chat messages are already visible in Cherry while it is open. Let the
-      // OS present their remote push as a banner/Notification Center item only
-      // after Cherry is backgrounded.
+      // Suppress notification banners while the user is actively inside Cherry;
+      // only show system notifications in the top shade when out of the app.
       shouldShowBanner: !isForeground,
       shouldShowList: !isForeground,
       shouldPlaySound: !isForeground,
@@ -622,8 +621,12 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
   const nativeCallChannelRef = useRef<RealtimeChannel | null>(null);
   const nativeCandidateChannelRef = useRef<RealtimeChannel | null>(null);
   const nativePendingIceRef = useRef<Array<Record<string, unknown>>>([]);
+  const nativePendingRemoteIceRef = useRef<
+    Array<{ candidate: string; sdpMid: string | null; sdpMLineIndex: number | null }>
+  >([]);
   const nativeCallReadyRef = useRef(false);
   const nativeCallIdRef = useRef<string | null>(null);
+  const callAcceptLockRef = useRef(false);
 
   const [clientRoute, setClientRoute] = useState<ClientRoute>('home');
   const [providerRoute, setProviderRoute] = useState<ProviderRoute>('dashboard');
@@ -653,8 +656,10 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
   const [liveNotificationBanner, setLiveNotificationBanner] = useState<AppNotification | null>(null);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
+  const appStateRef = useRef<string>(AppState.currentState ?? 'active');
   const initialNotifBootedRef = useRef(false);
   const seenNotifIdsRef = useRef<Record<string, boolean>>({});
+  const scheduledLocalNotifIdsRef = useRef<Record<string, boolean>>({});
   const expoPushTokenRef = useRef<string | null>(null);
   const markingReadRef = useRef<Record<string, boolean>>({});
   const markingReadCooldownRef = useRef<Record<string, number>>({});
@@ -678,39 +683,81 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
     nativeLocalStreamRef.current?.getTracks().forEach((track) => track.stop());
     nativeLocalStreamRef.current = null;
     nativePendingIceRef.current = [];
+    nativePendingRemoteIceRef.current = [];
     nativeCallReadyRef.current = false;
     nativeCallIdRef.current = null;
+    callAcceptLockRef.current = false;
     setLocalCallStream(null);
     setRemoteCallStream(null);
   }, [sb]);
+
+  const flushPendingRemoteIce = useCallback(async (peer: NativeRTCPeerConnection) => {
+    if (!peer.remoteDescription || !nativePendingRemoteIceRef.current.length) return;
+    const rtc = getNativeWebRTC();
+    const queued = nativePendingRemoteIceRef.current.splice(0);
+    for (const item of queued) {
+      try {
+        await peer.addIceCandidate(
+          new rtc.RTCIceCandidate({
+            candidate: item.candidate,
+            sdpMid: item.sdpMid,
+            sdpMLineIndex: item.sdpMLineIndex,
+          })
+        );
+      } catch (error) {
+        console.warn('Could not apply buffered remote call candidate.', error);
+      }
+    }
+  }, []);
 
   const createNativePeer = useCallback(
     (callId: string, conversationId: string, side: 'caller' | 'callee') => {
       if (!sb) throw new Error('Calling is unavailable until Cherry connects to Supabase.');
       disposeNativeCall();
       const rtc = getNativeWebRTC();
+      const iceServers: Array<{ urls: string | string[]; username?: string; credential?: string }> = [
+        { urls: 'stun:stun.l.google.com:19302' },
+        { urls: 'stun:stun1.l.google.com:19302' },
+        { urls: 'stun:stun2.l.google.com:19302' },
+        { urls: 'stun:stun3.l.google.com:19302' },
+        { urls: 'stun:stun4.l.google.com:19302' },
+      ];
+      const turnUrl = process.env.EXPO_PUBLIC_TURN_URL?.trim();
+      if (turnUrl) {
+        iceServers.push({
+          urls: turnUrl,
+          username: process.env.EXPO_PUBLIC_TURN_USERNAME?.trim() || undefined,
+          credential: process.env.EXPO_PUBLIC_TURN_CREDENTIAL?.trim() || undefined,
+        });
+      }
       const peer = new rtc.RTCPeerConnection({
-        iceServers: [
-          { urls: 'stun:stun.l.google.com:19302' },
-          { urls: 'stun:stun1.l.google.com:19302' },
-        ],
-        iceCandidatePoolSize: 4,
+        iceServers,
+        iceCandidatePoolSize: 6,
       });
       nativePeerRef.current = peer;
       nativeCallIdRef.current = callId;
       peer.onicecandidate = (rawEvent) => {
         const event = rawEvent as unknown as { candidate: NativeRTCIceCandidate | null };
-        const candidate = event.candidate?.toJSON();
-        if (!candidate?.candidate) return;
+        const rawCand = event.candidate;
+        if (!rawCand) return;
+        const candJson =
+          typeof rawCand.toJSON === 'function'
+            ? rawCand.toJSON()
+            : {
+                candidate: rawCand.candidate,
+                sdpMid: rawCand.sdpMid ?? null,
+                sdpMLineIndex: rawCand.sdpMLineIndex ?? null,
+              };
+        if (!candJson?.candidate) return;
         const row = {
           id: generateId('cand'),
           call_id: callId,
           conversation_id: conversationId,
           sender_id: firebaseUser?.uid,
           side,
-          candidate: candidate.candidate,
-          sdp_mid: candidate.sdpMid ?? null,
-          sdp_m_line_index: candidate.sdpMLineIndex ?? null,
+          candidate: candJson.candidate,
+          sdp_mid: candJson.sdpMid ?? null,
+          sdp_m_line_index: candJson.sdpMLineIndex ?? null,
         };
         if (!nativeCallReadyRef.current) {
           nativePendingIceRef.current.push(row);
@@ -722,21 +769,42 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
       };
       peer.ontrack = (rawEvent) => {
         const event = rawEvent as unknown as { streams: NativeMediaStream[]; track: NativeMediaStreamTrack };
-        const [stream] = event.streams;
-        if (stream) setRemoteCallStream(stream);
-        else {
+        const [stream] = event.streams ?? [];
+        const syncRemoteStream = () => {
           setRemoteCallStream((previous) => {
-            const next = previous ?? new rtc.MediaStream();
-            if (!next.getTracks().some((track) => track.id === event.track.id)) next.addTrack(event.track);
-            return next;
+            const seenTracks = new Map<string, NativeMediaStreamTrack>();
+            for (const existingTrack of previous?.getTracks() ?? []) {
+              if (existingTrack.readyState !== 'ended') {
+                seenTracks.set(existingTrack.id, existingTrack);
+              }
+            }
+            const incomingTracks = stream ? stream.getTracks() : event.track ? [event.track] : [];
+            for (const track of incomingTracks) {
+              if (track && track.readyState !== 'ended') {
+                seenTracks.set(track.id, track);
+              }
+            }
+            if (event.track && event.track.readyState !== 'ended') {
+              seenTracks.set(event.track.id, event.track);
+            }
+            // Always create a fresh MediaStream wrapper so React & RTCView update immediately when video arrives after audio
+            return new rtc.MediaStream(Array.from(seenTracks.values()));
           });
+        };
+        syncRemoteStream();
+        if (event.track) {
+          event.track.onunmute = () => syncRemoteStream();
+          event.track.onended = () => syncRemoteStream();
         }
       };
       peer.onconnectionstatechange = () => {
+        if (peer.connectionState === 'connected') {
+          setActiveCall((prev) => (prev && prev.status !== 'connected' ? { ...prev, status: 'connected' } : prev));
+        }
         if (peer.connectionState === 'failed') {
           pushToast({
             title: 'Call could not connect',
-            description: 'This network may require a TURN relay. Try another network or contact support.',
+            description: 'Check network connection or switch between Wi-Fi and mobile data.',
             variant: 'warning',
           });
         }
@@ -766,18 +834,21 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
       const addCandidate = (row: Record<string, any>) => {
         if (row.side !== remoteSide || !row.candidate || seen.has(String(row.id))) return;
         seen.add(String(row.id));
+        const candPayload = {
+          candidate: String(row.candidate),
+          sdpMid: typeof row.sdp_mid === 'string' ? row.sdp_mid : null,
+          sdpMLineIndex: typeof row.sdp_m_line_index === 'number' ? row.sdp_m_line_index : null,
+        };
+        if (!peer.remoteDescription) {
+          nativePendingRemoteIceRef.current.push(candPayload);
+          return;
+        }
         void peer
-          .addIceCandidate(
-            new (getNativeWebRTC().RTCIceCandidate)({
-              candidate: String(row.candidate),
-              sdpMid: row.sdp_mid ?? null,
-              sdpMLineIndex: row.sdp_m_line_index ?? null,
-            })
-          )
+          .addIceCandidate(new (getNativeWebRTC().RTCIceCandidate)(candPayload))
           .catch((error: unknown) => console.warn('Could not apply a call network candidate.', error));
       };
       const channel = sb
-        .channel(`mobile-call-candidates-${callId}-${remoteSide}`)
+        .channel(`mobile-call-candidates-${callId}-${remoteSide}-${Date.now()}`)
         .on(
           'postgres_changes',
           { event: 'INSERT', schema: 'public', table: 'call_candidates', filter: `call_id=eq.${callId}` },
@@ -790,6 +861,7 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
         .select('id, side, candidate, sdp_mid, sdp_m_line_index')
         .eq('call_id', callId)
         .eq('side', remoteSide)
+        .order('created_at', { ascending: true })
         .then(({ data, error }) => {
           if (error) console.warn('Could not load call network candidates.', error.message);
           (data ?? []).forEach((row) => addCandidate(row as Record<string, any>));
@@ -805,49 +877,64 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
       let handledOffer = '';
       let handledAnswer = '';
       let signalingUpdates = Promise.resolve();
+      const applySignalRow = async (row: Record<string, any>) => {
+        if (row.status === 'ended' || row.status === 'rejected') {
+          disposeNativeCall();
+          setActiveCall(null);
+          return;
+        }
+        if (row.mode === 'video') {
+          setActiveCall((prev) => (prev && prev.mode !== 'video' ? { ...prev, mode: 'video' } : prev));
+        }
+        if (row.status === 'connected') {
+          setActiveCall((prev) => (prev && prev.status !== 'connected' ? { ...prev, status: 'connected' } : prev));
+        }
+        if (role === 'caller' && row.answer?.sdp && !peer.remoteDescription) {
+          await peer.setRemoteDescription(
+            new (getNativeWebRTC().RTCSessionDescription)({
+              type: 'answer',
+              sdp: String(row.answer.sdp),
+            })
+          );
+          await flushPendingRemoteIce(peer);
+          listenNativeCandidates(call.id, 'callee', peer);
+        }
+        const reOffer = row.re_offer as { sdp?: string; by?: string } | null;
+        if (reOffer?.sdp && reOffer.by !== firebaseUser?.uid && handledOffer !== reOffer.sdp) {
+          handledOffer = reOffer.sdp;
+          await peer.setRemoteDescription(
+            new (getNativeWebRTC().RTCSessionDescription)({ type: 'offer', sdp: String(reOffer.sdp) })
+          );
+          await flushPendingRemoteIce(peer);
+          const answer = await peer.createAnswer();
+          await peer.setLocalDescription(answer);
+          const { error } = await sb
+            .from('calls')
+            .update({
+              re_answer: { type: 'answer', sdp: peer.localDescription?.sdp || answer.sdp || '', by: firebaseUser?.uid },
+              updated_at: new Date().toISOString(),
+            })
+            .eq('id', call.id);
+          if (error) throw error;
+        }
+        const reAnswer = row.re_answer as { sdp?: string; by?: string } | null;
+        if (reAnswer?.sdp && reAnswer.by !== firebaseUser?.uid && handledAnswer !== reAnswer.sdp) {
+          handledAnswer = reAnswer.sdp;
+          await peer.setRemoteDescription(
+            new (getNativeWebRTC().RTCSessionDescription)({ type: 'answer', sdp: String(reAnswer.sdp) })
+          );
+          await flushPendingRemoteIce(peer);
+        }
+      };
+
       const channel = sb
-        .channel(`mobile-call-${call.id}-${role}`)
+        .channel(`mobile-call-${call.id}-${role}-${Date.now()}`)
         .on(
           'postgres_changes',
           { event: 'UPDATE', schema: 'public', table: 'calls', filter: `id=eq.${call.id}` },
           (payload) => {
             signalingUpdates = signalingUpdates
-              .then(async () => {
-                const row = payload.new as Record<string, any>;
-                if (row.status === 'ended' || row.status === 'rejected') {
-                  disposeNativeCall();
-                  setActiveCall(null);
-                  return;
-                }
-                if (role === 'caller' && row.answer && !peer.remoteDescription) {
-                  await peer.setRemoteDescription(new (getNativeWebRTC().RTCSessionDescription)(row.answer));
-                  listenNativeCandidates(call.id, 'callee', peer);
-                }
-                const reOffer = row.re_offer as { sdp?: string; by?: string } | null;
-                if (reOffer?.sdp && reOffer.by !== firebaseUser?.uid && handledOffer !== reOffer.sdp) {
-                  handledOffer = reOffer.sdp;
-                  await peer.setRemoteDescription(
-                    new (getNativeWebRTC().RTCSessionDescription)({ type: 'offer', sdp: reOffer.sdp })
-                  );
-                  const answer = await peer.createAnswer();
-                  await peer.setLocalDescription(answer);
-                  const { error } = await sb
-                    .from('calls')
-                    .update({
-                      re_answer: { type: 'answer', sdp: answer.sdp || '', by: firebaseUser?.uid },
-                      updated_at: new Date().toISOString(),
-                    })
-                    .eq('id', call.id);
-                  if (error) throw error;
-                }
-                const reAnswer = row.re_answer as { sdp?: string; by?: string } | null;
-                if (reAnswer?.sdp && reAnswer.by !== firebaseUser?.uid && handledAnswer !== reAnswer.sdp) {
-                  handledAnswer = reAnswer.sdp;
-                  await peer.setRemoteDescription(
-                    new (getNativeWebRTC().RTCSessionDescription)({ type: 'answer', sdp: reAnswer.sdp })
-                  );
-                }
-              })
+              .then(() => applySignalRow(payload.new as Record<string, any>))
               .catch((error: unknown) => {
                 pushToast({
                   title: 'Call connection failed',
@@ -861,23 +948,13 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
       nativeCallChannelRef.current = channel;
       void sb
         .from('calls')
-        .select('answer, status')
+        .select('answer, status, mode, re_offer, re_answer')
         .eq('id', call.id)
         .maybeSingle()
         .then(({ data, error }) => {
+          if (error || !data) return;
           signalingUpdates = signalingUpdates
-            .then(async () => {
-              if (error || !data) return;
-              if (data.status === 'ended' || data.status === 'rejected') {
-                disposeNativeCall();
-                setActiveCall(null);
-                return;
-              }
-              if (role === 'caller' && data.answer && !peer.remoteDescription) {
-                await peer.setRemoteDescription(new (getNativeWebRTC().RTCSessionDescription)(data.answer));
-                listenNativeCandidates(call.id, 'callee', peer);
-              }
-            })
+            .then(() => applySignalRow(data as Record<string, any>))
             .catch((answerError: unknown) => {
               pushToast({
                 title: 'Call connection failed',
@@ -887,7 +964,7 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
             });
         });
     },
-    [sb, firebaseUser?.uid, disposeNativeCall, listenNativeCandidates, pushToast]
+    [sb, firebaseUser?.uid, disposeNativeCall, flushPendingRemoteIce, listenNativeCandidates, pushToast]
   );
 
   const toggleCallMute = useCallback(() => {
@@ -1130,7 +1207,9 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
     }, 45_000);
 
     const appStateSub = AppState.addEventListener('change', (nextState: AppStateStatus) => {
+      appStateRef.current = nextState;
       if (nextState === 'active') {
+        setLiveNotificationBanner(null);
         void refreshUser();
         updateLastSeen();
       }
@@ -1351,7 +1430,43 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
       const list = data.map(mapNotificationRow);
       if (initialNotifBootedRef.current) {
         const newlyArrived = list.find((n) => !seenNotifIdsRef.current[n.id] && !n.read);
-        if (newlyArrived) setLiveNotificationBanner(newlyArrived);
+        if (newlyArrived) {
+          const isInForeground = appStateRef.current === 'active';
+          if (isInForeground) {
+            // Never show the "New message" live notification banner while the user is inside the app
+            if (newlyArrived.type !== 'message') {
+              setLiveNotificationBanner(newlyArrived);
+            }
+          } else if (
+            Platform.OS !== 'web' &&
+            !scheduledLocalNotifIdsRef.current[newlyArrived.id]
+          ) {
+            // Ensure out-of-app notifications appear in the top OS shade even if remote FCM token wasn't available
+            scheduledLocalNotifIdsRef.current[newlyArrived.id] = true;
+            void Notifications.scheduleNotificationAsync({
+              content: {
+                title: newlyArrived.title || 'Cherry',
+                body: newlyArrived.body,
+                sound: 'default',
+                data: {
+                  type: newlyArrived.type,
+                  conversationId: newlyArrived.relatedConversationId ?? undefined,
+                },
+                ...(Platform.OS === 'android'
+                  ? {
+                      channelId:
+                        newlyArrived.type === 'message'
+                          ? 'messages'
+                          : (newlyArrived.type as string) === 'call'
+                          ? 'calls'
+                          : 'bookings',
+                    }
+                  : {}),
+              },
+              trigger: null,
+            }).catch(() => {});
+          }
+        }
       }
       for (const n of list) seenNotifIdsRef.current[n.id] = true;
       initialNotifBootedRef.current = true;
@@ -1404,16 +1519,23 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
     void refreshSwipes();
   }, [authReady, firebaseUser?.uid, needsOnboarding, refreshSwipes]);
 
-  // Selected Provider Reviews
+  const activeProvider = useMemo(() => {
+    if (!firebaseUser?.uid) return null;
+    return providers.find((p) => p.ownerUid === firebaseUser.uid) ?? null;
+  }, [providers, firebaseUser?.uid]);
+
+  const targetReviewProviderId = selectedProviderId || activeProvider?.id || null;
+
+  // Selected or Active Companion Reviews
   const refreshSelectedReviews = useCallback(async () => {
-    if (!sb || !selectedProviderId) {
+    if (!sb || !targetReviewProviderId) {
       setProviderReviews([]);
       return;
     }
     const { data, error } = await sb
       .from('provider_reviews')
       .select('*')
-      .eq('provider_id', selectedProviderId)
+      .eq('provider_id', targetReviewProviderId)
       .eq('verified_booking', true)
       .order('created_at', { ascending: false })
       .limit(30);
@@ -1422,7 +1544,7 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
         data.map((row) => ({
           id: String(row.id || ''),
           clientId: String(row.client_id || ''),
-          providerId: String(row.provider_id || selectedProviderId),
+          providerId: String(row.provider_id || targetReviewProviderId),
           clientName: String(row.client_name || 'Member'),
           rating: Number(row.rating || 5),
           date: String(row.created_at || new Date().toISOString()).slice(0, 10),
@@ -1432,23 +1554,23 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
         }))
       );
     }
-  }, [sb, selectedProviderId]);
+  }, [sb, targetReviewProviderId]);
 
   useEffect(() => {
-    if (!sb || !authReady || !firebaseUser?.uid || !selectedProviderId) {
+    if (!sb || !authReady || !firebaseUser?.uid || !targetReviewProviderId) {
       setProviderReviews([]);
       return;
     }
     void refreshSelectedReviews();
     const channel = sb
-      .channel(`sb-mob-reviews-${selectedProviderId}`)
+      .channel(`sb-mob-reviews-${targetReviewProviderId}`)
       .on(
         'postgres_changes',
         {
           event: '*',
           schema: 'public',
           table: 'provider_reviews',
-          filter: `provider_id=eq.${selectedProviderId}`,
+          filter: `provider_id=eq.${targetReviewProviderId}`,
         },
         () => {
           void refreshSelectedReviews();
@@ -1458,7 +1580,7 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
     return () => {
       void sb.removeChannel(channel);
     };
-  }, [sb, authReady, firebaseUser?.uid, selectedProviderId, refreshSelectedReviews]);
+  }, [sb, authReady, firebaseUser?.uid, targetReviewProviderId, refreshSelectedReviews]);
 
   // Reports
   const refreshReports = useCallback(async () => {
@@ -1592,11 +1714,6 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
       void sb.removeChannel(channel);
     };
   }, [sb, authReady, firebaseUser?.uid, needsOnboarding]);
-
-  const activeProvider = useMemo(() => {
-    if (!firebaseUser?.uid) return null;
-    return providers.find((p) => p.ownerUid === firebaseUser.uid) ?? null;
-  }, [providers, firebaseUser?.uid]);
 
   // Native GPS Location
   const requestUserLocation = useCallback(async () => {
@@ -1780,11 +1897,35 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
             vibrationPattern: [0, 220, 120, 220],
             lightColor: '#C13F69',
             sound: 'default',
+            showBadge: true,
+            lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
+          });
+          await Notifications.setNotificationChannelAsync('calls', {
+            name: 'Calls',
+            importance: Notifications.AndroidImportance.MAX,
+            vibrationPattern: [0, 350, 200, 350],
+            lightColor: '#F42E85',
+            sound: 'default',
+            lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
+          });
+          await Notifications.setNotificationChannelAsync('bookings', {
+            name: 'Bookings & Updates',
+            importance: Notifications.AndroidImportance.HIGH,
+            sound: 'default',
+            showBadge: true,
           });
         }
 
         const current = await Notifications.getPermissionsAsync();
-        const permission = current.granted ? current : await Notifications.requestPermissionsAsync();
+        const permission = current.granted
+          ? current
+          : await Notifications.requestPermissionsAsync({
+              ios: {
+                allowAlert: true,
+                allowBadge: true,
+                allowSound: true,
+              },
+            });
         if (!permission.granted || cancelled) return;
 
         const tokenResponse = await Notifications.getExpoPushTokenAsync({
@@ -3355,7 +3496,7 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
       const uid = firebaseUser?.uid;
       const conv = conversations.find((c) => c.id === conversationId);
       if (!sb || !uid || !conv || !userAccount) return;
-      const isProvSide = conv.providerOwnerUid === uid && activeRole === 'provider';
+      const isProvSide = conv.providerOwnerUid === uid && (conv.clientId !== uid || activeRole === 'provider');
       const calleeId = isProvSide ? conv.clientId : conv.providerOwnerUid;
       const calleeName = isProvSide ? conv.clientName : conv.providerName;
       const callId = generateId('call');
@@ -3382,7 +3523,10 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
         nativeLocalStreamRef.current = stream;
         setLocalCallStream(stream);
         stream.getTracks().forEach((track) => peer?.addTrack(track, stream));
-        const offer = await peer.createOffer();
+        const offer = await peer.createOffer({
+          offerToReceiveAudio: true,
+          offerToReceiveVideo: mode === 'video',
+        });
         await peer.setLocalDescription(offer);
         const { error } = await sb.from('calls').insert({
           id: callId,
@@ -3421,17 +3565,6 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
         });
         return;
       }
-      setActiveCall({
-        id: callId,
-        conversationId,
-        callerId: uid,
-        callerName: userAccount.displayName,
-        calleeId,
-        calleeName,
-        mode,
-        status: 'ringing',
-        createdAt: nowIso,
-      });
 
       clearOutgoingTimeout();
       outgoingCallTimeoutRef.current = setTimeout(() => {
@@ -3439,6 +3572,7 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
           const { data } = await sb.from('calls').select('status').eq('id', callId).maybeSingle();
           if (data?.status === 'ringing') {
             await sb.from('calls').update({ status: 'ended', updated_at: new Date().toISOString() }).eq('id', callId);
+            disposeNativeCall();
             setActiveCall(null);
             await recordMissedCallInChat({
               conversationId,
@@ -3457,7 +3591,8 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
   );
 
   const acceptIncomingCall = useCallback(async () => {
-    if (!sb || !incomingCall || !firebaseUser?.uid) return;
+    if (!sb || !incomingCall || !firebaseUser?.uid || callAcceptLockRef.current) return;
+    callAcceptLockRef.current = true;
     clearOutgoingTimeout();
     try {
       const { data, error: fetchError } = await sb
@@ -3478,6 +3613,7 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
             : 'Allow microphone access in Settings to answer this voice call.',
           variant: 'warning',
         });
+        callAcceptLockRef.current = false;
         return;
       }
       const peer = createNativePeer(incomingCall.id, incomingCall.conversationId, 'callee');
@@ -3489,7 +3625,13 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
       nativeLocalStreamRef.current = stream;
       setLocalCallStream(stream);
       stream.getTracks().forEach((track) => peer.addTrack(track, stream));
-      await peer.setRemoteDescription(new rtc.RTCSessionDescription(data.offer));
+      await peer.setRemoteDescription(
+        new rtc.RTCSessionDescription({
+          type: 'offer',
+          sdp: String(data.offer.sdp),
+        })
+      );
+      await flushPendingRemoteIce(peer);
       listenNativeCandidates(incomingCall.id, 'caller', peer);
       const answer = await peer.createAnswer();
       await peer.setLocalDescription(answer);
@@ -3514,8 +3656,10 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
         description: error instanceof Error ? error.message : 'Allow microphone/camera access and try again.',
         variant: 'error',
       });
+    } finally {
+      callAcceptLockRef.current = false;
     }
-  }, [sb, incomingCall, firebaseUser?.uid, clearOutgoingTimeout, createNativePeer, listenNativeCandidates, flushNativeIce, watchNativeCall, disposeNativeCall, pushToast]);
+  }, [sb, incomingCall, firebaseUser?.uid, clearOutgoingTimeout, createNativePeer, flushPendingRemoteIce, listenNativeCandidates, flushNativeIce, watchNativeCall, disposeNativeCall, pushToast]);
 
   const declineIncomingCall = useCallback(async () => {
     if (!sb || !incomingCall || !firebaseUser?.uid) return;
@@ -3575,17 +3719,27 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
       const peer = nativePeerRef.current;
       const stream = nativeLocalStreamRef.current;
       let videoTrack = stream.getVideoTracks()[0];
+      const rtc = getNativeWebRTC();
       if (!videoTrack) {
-        const rtc = getNativeWebRTC();
         const cameraStream = await rtc.mediaDevices.getUserMedia({ video: { facingMode: 'user' } });
         videoTrack = cameraStream.getVideoTracks()[0];
         if (!videoTrack) throw new Error('No camera is available.');
         stream.addTrack(videoTrack);
-        peer.addTrack(videoTrack, stream);
+        const existingTransceiver = peer
+          .getTransceivers?.()
+          .find((t) => t.receiver?.track?.kind === 'video' && !t.sender?.track);
+        if (existingTransceiver?.sender?.replaceTrack) {
+          await existingTransceiver.sender.replaceTrack(videoTrack);
+        } else {
+          peer.addTrack(videoTrack, stream);
+        }
         setLocalCallStream(new rtc.MediaStream(stream.getTracks()));
       }
       videoTrack.enabled = true;
-      const offer = await peer.createOffer();
+      const offer = await peer.createOffer({
+        offerToReceiveAudio: true,
+        offerToReceiveVideo: true,
+      });
       await peer.setLocalDescription(offer);
       const { error } = await sb
         .from('calls')

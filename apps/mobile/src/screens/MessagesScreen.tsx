@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Animated,
   Image,
+  Keyboard,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -17,7 +18,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as ImagePicker from 'expo-image-picker';
 import { useVideoPlayer, VideoView } from 'expo-video';
-import Svg, { Path } from 'react-native-svg';
+import { CherryDoodleBackdrop } from '../components/CherryDoodleBackdrop';
 import {
   ArrowLeft,
   Ban,
@@ -274,6 +275,7 @@ export function MessagesScreen() {
   const [mpesaPhone, setMpesaPhone] = useState(userAccount?.phone || '+254 712 345 678');
   const [processingPayment, setProcessingPayment] = useState(false);
   const [releasingId, setReleasingId] = useState<string | null>(null);
+  const [keyboardVisible, setKeyboardVisible] = useState(false);
 
   const scrollRef = useRef<{ scrollToEnd: (opts?: { animated?: boolean }) => void } | null>(null);
   const lastTypingRef = useRef<{ convId: string; typing: boolean } | null>(null);
@@ -361,11 +363,30 @@ export function MessagesScreen() {
     if (mobileChatOpen && activeMessages.length > 0) {
       const timer = setTimeout(() => {
         scrollRef.current?.scrollToEnd({ animated: true });
-      }, 90);
+      }, 70);
       return () => clearTimeout(timer);
     }
     return undefined;
   }, [mobileChatOpen, activeMessages.length, otherPartyTyping]);
+
+  useEffect(() => {
+    const showEvt = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvt = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const subShow = Keyboard.addListener(showEvt, () => {
+      setKeyboardVisible(true);
+      if (mobileChatOpen) {
+        setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 60);
+        setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 180);
+      }
+    });
+    const subHide = Keyboard.addListener(hideEvt, () => {
+      setKeyboardVisible(false);
+    });
+    return () => {
+      subShow.remove();
+      subHide.remove();
+    };
+  }, [mobileChatOpen]);
 
   useEffect(() => {
     if (!currentConv || !mobileChatOpen) return;
@@ -750,8 +771,8 @@ export function MessagesScreen() {
   return (
     <KeyboardAvoidingView
       style={styles.chatScreen}
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      keyboardVerticalOffset={insets.top + 58}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      keyboardVerticalOffset={Platform.OS === 'ios' ? insets.top + 56 : 0}
     >
       {/* iOS Glass Chat Header */}
       <View style={styles.chatHeader}>
@@ -965,29 +986,20 @@ export function MessagesScreen() {
 
       {/* Chat Stream */}
       <View style={styles.streamContainer}>
-        {/* Subtle SVG Cherry Watermark Background */}
-        <View style={StyleSheet.absoluteFill} pointerEvents="none">
-          <Svg width="100%" height="100%" opacity={0.045}>
-            <Path
-              d="M70 90 C55 75, 35 85, 45 105 C55 125, 70 130, 70 130 C70 130, 85 125, 95 105 C105 85, 85 75, 70 90 Z"
-              fill="#C13F69"
-            />
-            <Path
-              d="M270 250 C255 235, 235 245, 245 265 C255 285, 270 290, 270 290 C270 290, 285 285, 295 265 C305 245, 285 235, 270 250 Z"
-              fill="#C13F69"
-            />
-            <Path
-              d="M110 430 C95 415, 75 425, 85 445 C95 465, 110 470, 110 470 C110 470, 125 465, 135 445 C145 425, 125 415, 110 430 Z"
-              fill="#C13F69"
-            />
-          </Svg>
-        </View>
+        {/* Full Cherry Vector Doodle Wallpaper */}
+        <CherryDoodleBackdrop variant="chat" />
 
         <ScrollView
           ref={scrollRef as unknown as React.Ref<any>}
           contentContainerStyle={styles.streamContent}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="interactive"
+          onContentSizeChange={() => {
+            if (mobileChatOpen) {
+              scrollRef.current?.scrollToEnd({ animated: true });
+            }
+          }}
         >
           <View style={styles.encryptionNoticeWrap}>
             <View style={styles.encryptionNotice}>
@@ -1297,7 +1309,7 @@ export function MessagesScreen() {
         <View
           style={[
             styles.composerContainer,
-            { paddingBottom: Math.max(insets.bottom, 10) },
+            { paddingBottom: keyboardVisible ? 8 : Math.max(insets.bottom, 10) },
           ]}
         >
           {uploadingMediaLabel && (
@@ -1363,8 +1375,16 @@ export function MessagesScreen() {
 
             <TextInput
               value={draft}
-              onChangeText={setDraft}
-              placeholder="Type a message"
+              onChangeText={(next) => {
+                setDraft(next);
+                if (mobileChatOpen) {
+                  setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 40);
+                }
+              }}
+              onFocus={() => {
+                setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 90);
+              }}
+              placeholder="iMessage · Private Cherry chat"
               placeholderTextColor="#898186"
               multiline
               maxLength={2000}
@@ -1397,7 +1417,10 @@ export function MessagesScreen() {
           setMediaCaption('');
         }}
       >
-        <View style={styles.modalBackdrop}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={styles.modalBackdrop}
+        >
           <View style={[styles.previewSheet, { paddingBottom: Math.max(insets.bottom, 16) }]}>
             <View style={styles.previewHeader}>
               <View style={{ flex: 1 }}>
@@ -1486,7 +1509,7 @@ export function MessagesScreen() {
               </Pressable>
             </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* Fullscreen Media Viewer */}
@@ -1520,7 +1543,10 @@ export function MessagesScreen() {
         statusBarTranslucent
         onRequestClose={() => setPayReqModalOpen(false)}
       >
-        <View style={styles.modalBackdrop}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={styles.modalBackdrop}
+        >
           <LinearGradient
             colors={['#2A1722', '#21131C', '#351923']}
             style={[styles.payReqSheet, { paddingBottom: Math.max(insets.bottom, 18) }]}
@@ -1651,7 +1677,7 @@ export function MessagesScreen() {
               </View>
             </ScrollView>
           </LinearGradient>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* Client Modal: Cherry Escrow Checkout */}
@@ -1662,7 +1688,10 @@ export function MessagesScreen() {
         statusBarTranslucent
         onRequestClose={() => setCheckoutTarget(null)}
       >
-        <View style={styles.modalBackdrop}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={styles.modalBackdrop}
+        >
           <View style={[styles.checkoutSheet, { paddingBottom: Math.max(insets.bottom, 18) }]}>
             <View style={styles.checkoutHeader}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
@@ -1757,7 +1786,7 @@ export function MessagesScreen() {
               )}
             </ScrollView>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </KeyboardAvoidingView>
   );

@@ -10,6 +10,7 @@ import {
   View,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   ArrowRight,
   CalendarCheck,
@@ -35,6 +36,7 @@ function getTimeGreeting() {
 }
 
 export function ClientHomeScreen() {
+  const insets = useSafeAreaInsets();
   const {
     firebaseUser,
     userAccount,
@@ -117,12 +119,12 @@ export function ClientHomeScreen() {
           resizeMode="cover"
         />
         <LinearGradient
-          colors={['rgba(37,19,31,0.22)', 'rgba(37,19,31,0.68)', 'rgba(37,19,31,0.96)']}
+          colors={['rgba(24,9,17,0.34)', 'rgba(37,19,31,0.68)', 'rgba(37,19,31,0.96)']}
           locations={[0, 0.45, 1]}
           style={StyleSheet.absoluteFill}
         />
 
-        <View style={styles.heroInner}>
+        <View style={[styles.heroInner, { paddingTop: Math.max(insets.top, 8) + 68 }]}>
           {/* Location & Live availability frosted pills */}
           <View style={styles.heroTopPills}>
             <Pressable
@@ -189,6 +191,7 @@ export function ClientHomeScreen() {
         </View>
       </View>
 
+      <View style={styles.belowHeroSections}>
       {/* Active Booking Quick Card */}
       {nextBooking && (
         <View style={styles.bookingAlertCard}>
@@ -294,6 +297,7 @@ export function ClientHomeScreen() {
         </View>
         <ArrowRight size={16} color={C.muted} />
       </Pressable>
+      </View>
 
       {/* Kenya Location Selector Modal */}
       <Modal
@@ -378,13 +382,13 @@ export function ClientHomeScreen() {
 
 const styles = StyleSheet.create({
   scroll: { flex: 1, backgroundColor: C.bg },
-  content: { padding: 14, paddingBottom: 112, gap: 20 },
+  content: { paddingBottom: 112, gap: 20 },
+  belowHeroSections: { paddingHorizontal: 14, gap: 20 },
   heroCard: {
-    marginHorizontal: -14,
-    marginTop: -14,
+    width: '100%',
     borderRadius: 0,
     overflow: 'hidden',
-    minHeight: 370,
+    minHeight: 420,
     backgroundColor: '#25131F',
     borderWidth: 0,
     justifyContent: 'flex-end',
@@ -395,8 +399,8 @@ const styles = StyleSheet.create({
     elevation: 6,
   },
   heroInner: {
-    padding: 18,
-    paddingTop: 22,
+    padding: 16,
+    paddingBottom: 22,
     gap: 16,
   },
   heroTopPills: {
