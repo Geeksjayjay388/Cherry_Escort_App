@@ -1,36 +1,26 @@
 {
   "project_info": {
-    "project_number": "510067349771",
-    "project_id": "utility-broker-vg33w",
-    "storage_bucket": "utility-broker-vg33w.firebasestorage.app"
+    "project_number": "540002740514",
+    "project_id": "cherry-kenya-push",
+    "storage_bucket": "cherry-kenya-push.firebasestorage.app"
   },
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:510067349771:android:79a6d85b55138e84462a0e",
+        "mobilesdk_app_id": "1:540002740514:android:214dedd4b4549317921d7b",
         "android_client_info": {
           "package_name": "com.cherrykenya.app"
         }
       },
-      "oauth_client": [
-        {
-          "client_id": "510067349771-c0b0bon0g8c91vcj9srjia1led4bbje5.apps.googleusercontent.com",
-          "client_type": 3
-        }
-      ],
+      "oauth_client": [],
       "api_key": [
         {
-          "current_key": "AIzaSyC_A3Dnu7rO8tbIaBGHhROlIEFNfHzuEAA"
+          "current_key": "AIzaSyCQFV_TUz3UHQveK84K51hVPsTy3b_WDy0"
         }
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": [
-            {
-              "client_id": "510067349771-c0b0bon0g8c91vcj9srjia1led4bbje5.apps.googleusercontent.com",
-              "client_type": 3
-            }
-          ]
+          "other_platform_oauth_client": []
         }
       }
     }
