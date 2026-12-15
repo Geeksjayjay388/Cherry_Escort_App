@@ -69,6 +69,7 @@ function CherryRootRouter() {
   } = useCherry();
 
   const [ageStatus, setAgeStatus] = useState<AgeStatus>('pending');
+  const [homeScrolled, setHomeScrolled] = useState(false);
 
   // Android hardware back button handling matching browser back behavior
   useEffect(() => {
@@ -204,7 +205,7 @@ function CherryRootRouter() {
     if (activeRole === 'provider') {
       switch (providerRoute) {
         case 'dashboard':
-          return <ProviderDashboardScreen />;
+        return <ProviderDashboardScreen onScrollStateChange={setHomeScrolled} />;
         case 'requests':
           return <ProviderRequestsScreen />;
         case 'bookings':
@@ -218,13 +219,13 @@ function CherryRootRouter() {
         case 'notifications':
           return <NotificationsScreen />;
         default:
-          return <ProviderDashboardScreen />;
+          return <ProviderDashboardScreen onScrollStateChange={setHomeScrolled} />;
       }
     }
 
     switch (clientRoute) {
       case 'home':
-        return <ClientHomeScreen />;
+        return <ClientHomeScreen onScrollStateChange={setHomeScrolled} />;
       case 'explore':
         return <ClientDiscoverScreen />;
       case 'provider-detail':
@@ -238,7 +239,7 @@ function CherryRootRouter() {
       case 'profile':
         return <ClientProfileScreen />;
       default:
-        return <ClientHomeScreen />;
+        return <ClientHomeScreen onScrollStateChange={setHomeScrolled} />;
     }
   };
 
@@ -246,10 +247,14 @@ function CherryRootRouter() {
     (activeRole === 'client' && clientRoute === 'home') ||
     (activeRole === 'provider' && providerRoute === 'dashboard');
 
+  useEffect(() => {
+    setHomeScrolled(false);
+  }, [activeRole, clientRoute, providerRoute]);
+
   return (
     <View style={styles.shell}>
       <StatusBar barStyle={isHeroHomeScreen ? 'light-content' : 'dark-content'} />
-      <TopHeader transparentOverlay={isHeroHomeScreen} />
+      <TopHeader transparentOverlay={isHeroHomeScreen} scrolled={homeScrolled} />
       <View style={styles.mainStage}>{renderScreen()}</View>
       <FloatingBottomTabBar />
 

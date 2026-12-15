@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useRef } from 'react';
 import {
   Image,
   Pressable,
@@ -39,7 +39,7 @@ import {
   formatTime12h,
   getPrimaryPhoto,
 } from '../utils/format';
-import { C, CherryAvatar, VerifiedCheck, triggerSelectionHaptic } from '../components/CherryUI';
+import { C, CherryAvatar, FadeInUp, VerifiedCheck, triggerSelectionHaptic } from '../components/CherryUI';
 
 function getTimeGreeting() {
   const h = new Date().getHours();
@@ -48,8 +48,13 @@ function getTimeGreeting() {
   return 'Good evening';
 }
 
-export function ProviderDashboardScreen() {
+export function ProviderDashboardScreen({
+  onScrollStateChange,
+}: {
+  onScrollStateChange?: (scrolled: boolean) => void;
+}) {
   const insets = useSafeAreaInsets();
+  const lastScrolled = useRef(false);
   const {
     firebaseUser,
     activeProvider,
@@ -192,8 +197,17 @@ export function ProviderDashboardScreen() {
       style={styles.scroll}
       contentContainerStyle={styles.content}
       showsVerticalScrollIndicator={false}
+      scrollEventThrottle={16}
+      onScroll={(event) => {
+        const scrolled = event.nativeEvent.contentOffset.y > 36;
+        if (lastScrolled.current !== scrolled) {
+          lastScrolled.current = scrolled;
+          onScrollStateChange?.(scrolled);
+        }
+      }}
     >
       {/* Full-bleed Companion Studio Hero */}
+      <FadeInUp>
       <View style={styles.heroCard}>
         <Image
           source={require('../../assets/companion-hero.jpg')}
@@ -334,7 +348,9 @@ export function ProviderDashboardScreen() {
           </View>
         </View>
       </View>
+      </FadeInUp>
 
+      <FadeInUp delay={100}>
       <View style={styles.belowHeroSections}>
       {/* Quick Studio Shortcuts */}
       <View style={styles.sectionBlock}>
@@ -701,6 +717,7 @@ export function ProviderDashboardScreen() {
         </View>
       </View>
       </View>
+      </FadeInUp>
     </ScrollView>
   );
 }

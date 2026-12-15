@@ -771,7 +771,7 @@ export function MessagesScreen() {
   return (
     <KeyboardAvoidingView
       style={styles.chatScreen}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       keyboardVerticalOffset={Platform.OS === 'ios' ? insets.top + 56 : 0}
     >
       {/* iOS Glass Chat Header */}
@@ -1264,7 +1264,7 @@ export function MessagesScreen() {
                 >
                   {isMine ? (
                     <LinearGradient
-                      colors={['#D84F7B', '#B93661']}
+                      colors={['rgba(216,79,123,0.91)', 'rgba(185,54,97,0.9)']}
                       start={{ x: 0, y: 0 }}
                       end={{ x: 1, y: 1 }}
                       style={[styles.bubble, styles.bubbleMine]}
@@ -1384,7 +1384,7 @@ export function MessagesScreen() {
               onFocus={() => {
                 setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 90);
               }}
-              placeholder="iMessage · Private Cherry chat"
+              placeholder="Message privately"
               placeholderTextColor="#898186"
               multiline
               maxLength={2000}
@@ -1984,9 +1984,9 @@ const styles = StyleSheet.create({
     minHeight: 68,
     paddingHorizontal: 10,
     paddingVertical: 8,
-    backgroundColor: 'rgba(255,255,255,0.96)',
+    backgroundColor: 'rgba(255,255,255,0.84)',
     borderBottomWidth: 1,
-    borderBottomColor: '#EEE6E9',
+    borderBottomColor: 'rgba(255,255,255,0.9)',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -2186,6 +2186,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 16,
     gap: 10,
+    backgroundColor: 'transparent',
   },
   encryptionNoticeWrap: {
     alignItems: 'center',
@@ -2269,19 +2270,22 @@ const styles = StyleSheet.create({
     paddingHorizontal: 15,
     paddingVertical: 10,
     borderRadius: 22,
-    shadowColor: '#25131F',
-    shadowOpacity: 0.045,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 3 },
-    elevation: 1,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.72)',
+    shadowColor: '#6D3048',
+    shadowOpacity: 0.1,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 2,
   },
   bubbleMine: {
+    backgroundColor: 'rgba(185,54,97,0.88)',
+    borderColor: 'rgba(255,232,239,0.55)',
     borderBottomRightRadius: 7,
   },
   bubbleOther: {
-    backgroundColor: '#FDFCFD',
-    borderWidth: 1,
-    borderColor: '#EDE7EA',
+    backgroundColor: 'rgba(255,255,255,0.78)',
+    borderColor: 'rgba(255,255,255,0.92)',
     borderBottomLeftRadius: 7,
   },
   bookingRefLabel: {
@@ -2593,9 +2597,9 @@ const styles = StyleSheet.create({
     color: C.roseDark,
   },
   composerContainer: {
-    backgroundColor: 'rgba(255,255,255,0.98)',
+    backgroundColor: 'rgba(255,255,255,0.86)',
     borderTopWidth: 1,
-    borderTopColor: '#EEE6E9',
+    borderTopColor: 'rgba(255,255,255,0.94)',
     paddingHorizontal: 12,
     paddingTop: 10,
     gap: 8,
@@ -2652,9 +2656,9 @@ const styles = StyleSheet.create({
     minHeight: 42,
     maxHeight: 110,
     borderRadius: 22,
-    backgroundColor: '#F3F1F2',
+    backgroundColor: 'rgba(255,255,255,0.72)',
     borderWidth: 1,
-    borderColor: '#E9E3E6',
+    borderColor: 'rgba(255,255,255,0.92)',
     paddingHorizontal: 14,
     paddingVertical: 9,
     fontSize: 14,

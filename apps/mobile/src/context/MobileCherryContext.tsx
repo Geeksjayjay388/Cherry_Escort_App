@@ -1806,7 +1806,11 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
   const unreadClientNotifications = useMemo(
     () =>
       notifications.filter(
-        (n) => n.recipientRole === 'client' && n.recipientId === firebaseUser?.uid && !n.read
+        (n) =>
+          n.type !== 'message' &&
+          n.recipientRole === 'client' &&
+          n.recipientId === firebaseUser?.uid &&
+          !n.read
       ).length,
     [notifications, firebaseUser?.uid]
   );
@@ -1814,7 +1818,11 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
   const unreadProviderNotifications = useMemo(
     () =>
       notifications.filter(
-        (n) => n.recipientRole === 'provider' && n.recipientId === firebaseUser?.uid && !n.read
+        (n) =>
+          n.type !== 'message' &&
+          n.recipientRole === 'provider' &&
+          n.recipientId === firebaseUser?.uid &&
+          !n.read
       ).length,
     [notifications, firebaseUser?.uid]
   );
@@ -3780,14 +3788,17 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
 
   const markAllNotificationsRead = useCallback(async () => {
     if (!sb) return;
-    const unread = notifications.filter((n) => !n.read);
+    const unread = notifications.filter((n) => !n.read && n.type !== 'message');
     if (!unread.length) return;
     const { error } = await sb
       .from('notifications')
       .update({ read: true, updated_at: new Date().toISOString() })
       .in('id', unread.slice(0, 40).map((n) => n.id));
     if (!error) {
-      setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+      const markedIds = new Set(unread.slice(0, 40).map((n) => n.id));
+      setNotifications((prev) =>
+        prev.map((n) => (markedIds.has(n.id) ? { ...n, read: true } : n))
+      );
       pushToast({ title: 'All notifications marked read', variant: 'info' });
     }
   }, [sb, notifications, pushToast]);

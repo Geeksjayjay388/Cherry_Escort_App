@@ -13,7 +13,7 @@ const ROWS = 6;
 export function CherryDoodleBackdrop({ variant = 'chat' }: CherryDoodleBackdropProps) {
   const isCall = variant === 'call';
   const strokeColor = isCall ? '#FFB3CA' : '#8F294E';
-  const strokeOpacity = isCall ? 0.115 : 0.135;
+  const strokeOpacity = isCall ? 0.115 : 0.19;
 
   return (
     <View style={[styles.container, !isCall && styles.chatBg]} pointerEvents="none">

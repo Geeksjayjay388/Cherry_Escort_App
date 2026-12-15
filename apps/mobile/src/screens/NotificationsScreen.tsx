@@ -8,7 +8,6 @@ import {
   ChevronLeft,
   Clock,
   DollarSign,
-  MessageCircle,
   XCircle,
 } from 'lucide-react-native';
 import { useCherry } from '../context/MobileCherryContext';
@@ -31,7 +30,7 @@ export function NotificationsScreen() {
   const uid = firebaseUser?.uid;
   const roleFilter = activeRole === 'provider' ? 'provider' : 'client';
   const myNotifications = notifications.filter(
-    (n) => n.recipientRole === roleFilter && n.recipientId === uid
+    (n) => n.type !== 'message' && n.recipientRole === roleFilter && n.recipientId === uid
   );
   const unreadCount = myNotifications.filter((n) => !n.read).length;
 
@@ -44,8 +43,6 @@ export function NotificationsScreen() {
       case 'booking_rejected':
       case 'booking_cancelled':
         return <XCircle size={18} color="#E11D48" />;
-      case 'message':
-        return <MessageCircle size={18} color={C.roseDark} />;
       case 'payment':
         return <DollarSign size={18} color="#D97706" />;
       case 'verification':
@@ -101,7 +98,7 @@ export function NotificationsScreen() {
           <Bell size={28} color={C.roseButton} />
           <Text style={styles.emptyTitle}>No notifications yet</Text>
           <Text style={styles.emptyDesc}>
-            Booking updates, chat messages, and verification status changes will appear here.
+            Booking, payment, account, and verification updates will appear here.
           </Text>
         </View>
       ) : (

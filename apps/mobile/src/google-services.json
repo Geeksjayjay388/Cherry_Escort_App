@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "510067349771",
+    "project_id": "utility-broker-vg33w",
+    "storage_bucket": "utility-broker-vg33w.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:510067349771:android:79a6d85b55138e84462a0e",
+        "android_client_info": {
+          "package_name": "com.cherrykenya.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "510067349771-c0b0bon0g8c91vcj9srjia1led4bbje5.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC_A3Dnu7rO8tbIaBGHhROlIEFNfHzuEAA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "510067349771-c0b0bon0g8c91vcj9srjia1led4bbje5.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

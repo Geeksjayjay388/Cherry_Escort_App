@@ -5,9 +5,11 @@ import {
   Image,
   Pressable,
   ScrollView,
+  StyleProp,
   StyleSheet,
   Text,
   View,
+  ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -139,6 +141,46 @@ export function CherryLoadingScreen({
   );
 }
 
+export function FadeInUp({
+  children,
+  delay = 0,
+  style,
+}: {
+  children: React.ReactNode;
+  delay?: number;
+  style?: StyleProp<ViewStyle>;
+}) {
+  const progress = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    const animation = Animated.timing(progress, {
+      toValue: 1,
+      duration: 480,
+      delay,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [delay, progress]);
+
+  return (
+    <Animated.View
+      style={[
+        style,
+        {
+          opacity: progress,
+          transform: [
+            { translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [16, 0] }) },
+          ],
+        },
+      ]}
+    >
+      {children}
+    </Animated.View>
+  );
+}
+
 export function CherryAvatar({
   uri,
   initials,
@@ -243,8 +285,15 @@ export function IosSwitch({
   );
 }
 
-export function TopHeader({ transparentOverlay = false }: { transparentOverlay?: boolean }) {
+export function TopHeader({
+  transparentOverlay = false,
+  scrolled = false,
+}: {
+  transparentOverlay?: boolean;
+  scrolled?: boolean;
+}) {
   const insets = useSafeAreaInsets();
+  const glassProgress = useRef(new Animated.Value(scrolled ? 1 : 0)).current;
   const {
     activeRole,
     userAccount,
@@ -263,6 +312,15 @@ export function TopHeader({ transparentOverlay = false }: { transparentOverlay?:
   const notifBadge = activeRole === 'provider' ? unreadProviderNotifications : unreadClientNotifications;
   const firstName = userAccount?.displayName?.split(' ')[0] || 'Member';
 
+  useEffect(() => {
+    Animated.timing(glassProgress, {
+      toValue: scrolled ? 1 : 0,
+      duration: 220,
+      easing: Easing.out(Easing.quad),
+      useNativeDriver: true,
+    }).start();
+  }, [glassProgress, scrolled]);
+
   const handleBrandPress = () => {
     triggerSelectionHaptic();
     if (activeRole === 'admin') navigateAdmin('overview');
@@ -278,12 +336,18 @@ export function TopHeader({ transparentOverlay = false }: { transparentOverlay?:
       ]}
     >
       {transparentOverlay && (
-        <LinearGradient
-          colors={['rgba(24, 9, 17, 0.56)', 'rgba(24, 9, 17, 0.22)', 'rgba(24, 9, 17, 0)']}
-          locations={[0, 0.65, 1]}
-          style={StyleSheet.absoluteFill}
-          pointerEvents="none"
-        />
+        <>
+          <LinearGradient
+            colors={['rgba(24, 9, 17, 0.56)', 'rgba(24, 9, 17, 0.22)', 'rgba(24, 9, 17, 0)']}
+            locations={[0, 0.65, 1]}
+            style={StyleSheet.absoluteFill}
+            pointerEvents="none"
+          />
+          <Animated.View
+            pointerEvents="none"
+            style={[styles.scrolledGlassHeader, { opacity: glassProgress }]}
+          />
+        </>
       )}
 
       <View style={styles.topHeaderInner}>
@@ -766,6 +830,16 @@ const styles = StyleSheet.create({
     right: 0,
     zIndex: 30,
     backgroundColor: 'transparent',
+  },
+  scrolledGlassHeader: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(48,20,34,0.78)',
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: 'rgba(255,255,255,0.24)',
   },
   topHeaderInner: {
     height: 58,
