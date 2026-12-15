@@ -174,7 +174,7 @@ export function ClientHomeScreen({
             </View>
           </View>
 
-          <View style={styles.heroCopy}>
+          <View style={styles.heroGlassCard}>
             <Text style={styles.greetingLabel}>
               {greeting.toUpperCase()}, {firstName.toUpperCase()}
             </Text>
@@ -198,8 +198,8 @@ export function ClientHomeScreen({
                 style={styles.searchInput}
               />
             </View>
-            <Pressable onPress={handleSearchSubmit} style={styles.exploreSubmitBtn}>
-              <Text style={styles.exploreSubmitText}>Explore</Text>
+            <Pressable onPress={handleSearchSubmit} style={styles.exploreSubmitBtn} accessibilityLabel="Search">
+              <ArrowRight size={18} color="#FFFFFF" />
             </Pressable>
           </View>
         </View>
@@ -399,8 +399,16 @@ export function ClientHomeScreen({
 
 const styles = StyleSheet.create({
   scroll: { flex: 1, backgroundColor: C.bg },
-  content: { paddingBottom: 112, gap: 20 },
-  belowHeroSections: { paddingHorizontal: 14, gap: 20 },
+  content: { paddingBottom: 112, gap: 0 },
+  belowHeroSections: {
+    backgroundColor: '#FFF9FA',
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    marginTop: -22,
+    paddingTop: 24,
+    paddingHorizontal: 14,
+    gap: 20,
+  },
   heroCard: {
     width: '100%',
     borderRadius: 0,
@@ -417,7 +425,7 @@ const styles = StyleSheet.create({
   },
   heroInner: {
     padding: 16,
-    paddingBottom: 22,
+    paddingBottom: 38,
     gap: 16,
   },
   heroTopPills: {
@@ -464,7 +472,12 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     fontWeight: '600',
   },
-  heroCopy: {
+  heroGlassCard: {
+    backgroundColor: 'rgba(255,255,255,0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.22)',
+    borderRadius: 24,
+    padding: 18,
     gap: 6,
   },
   greetingLabel: {
@@ -474,46 +487,51 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   heroTitle: {
-    fontSize: 32,
-    lineHeight: 35,
+    fontSize: 30,
+    lineHeight: 34,
     fontWeight: '700',
     color: '#FFFFFF',
     letterSpacing: -0.8,
   },
   heroSub: {
-    fontSize: 13.5,
-    lineHeight: 19,
-    color: 'rgba(255,255,255,0.84)',
+    fontSize: 13,
+    lineHeight: 18,
+    color: 'rgba(255,255,255,0.88)',
   },
   searchCapsule: {
-    backgroundColor: 'rgba(255,255,255,0.96)',
-    borderRadius: 20,
-    padding: 7,
-    gap: 8,
-  },
-  searchField: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 9,
-    paddingHorizontal: 10,
-    height: 40,
+    backgroundColor: 'rgba(255,255,255,0.88)',
+    borderRadius: 99,
+    paddingLeft: 14,
+    paddingRight: 6,
+    paddingVertical: 5,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.95)',
+    shadowColor: '#000',
+    shadowOpacity: 0.1,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 3,
+  },
+  searchField: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   searchInput: {
     flex: 1,
-    fontSize: 13.5,
+    fontSize: 13,
     color: '#25131F',
   },
   exploreSubmitBtn: {
-    height: 44,
-    borderRadius: 15,
-    backgroundColor: C.roseButton,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: '#9F3154',
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  exploreSubmitText: {
-    color: '#FFFFFF',
-    fontSize: 14,
-    fontWeight: '700',
   },
   bookingAlertCard: {
     backgroundColor: '#FFFFFF',

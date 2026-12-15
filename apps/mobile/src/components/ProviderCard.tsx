@@ -48,6 +48,80 @@ export function ProviderCard({ provider, compact = false }: ProviderCardProps) {
     .slice(0, 2)
     .join(' · ');
 
+  if (compact) {
+    return (
+      <View style={[styles.card, styles.cardCompact]}>
+        <Pressable
+          onPress={() => {
+            triggerSelectionHaptic();
+            viewProviderProfile(provider.id);
+          }}
+          style={styles.portraitWrapCompact}
+        >
+          {primaryPhoto ? (
+            <Image source={{ uri: primaryPhoto }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+          ) : (
+            <LinearGradient colors={['#2E1624', '#4B2138']} style={styles.noPhotoFill}>
+              <Text style={styles.noPhotoInitials}>{initials}</Text>
+            </LinearGradient>
+          )}
+
+          <LinearGradient
+            colors={['rgba(0,0,0,0.06)', 'rgba(0,0,0,0.32)', 'rgba(0,0,0,0.88)']}
+            locations={[0, 0.45, 1]}
+            style={StyleSheet.absoluteFill}
+          />
+
+          {/* Top badges */}
+          <View style={styles.topOverlay}>
+            {provider.isOnline ? (
+              <View style={styles.onlinePill}>
+                <View style={styles.onlineDot} />
+                <Text style={styles.onlineText}>Online</Text>
+              </View>
+            ) : (
+              <View />
+            )}
+
+            <Pressable
+              onPress={() => {
+                triggerSelectionHaptic();
+                void toggleSaveProvider(provider.id);
+              }}
+              style={styles.heartBtn}
+              hitSlop={6}
+              accessibilityLabel={isSaved ? 'Remove favorite' : 'Save favorite'}
+            >
+              <Heart
+                size={14}
+                color={isSaved ? '#F42E85' : '#FFFFFF'}
+                fill={isSaved ? '#F42E85' : 'transparent'}
+              />
+            </Pressable>
+          </View>
+
+          {/* Bottom Identity Scrim */}
+          <View style={styles.bottomOverlayCompact}>
+            <View style={styles.nameRow}>
+              <Text style={styles.nameTextCompact} numberOfLines={1}>
+                {provider.displayName}
+                {provider.age ? `, ${provider.age}` : ''}
+              </Text>
+              {provider.verificationStatus === 'verified' && <VerifiedCheck size={14} />}
+            </View>
+
+            <View style={styles.locRow}>
+              <MapPin size={11} color="#FF7DA8" />
+              <Text style={styles.locTextCompact} numberOfLines={1}>
+                {provider.neighborhood || 'Nairobi'} · {distanceKm}km
+              </Text>
+            </View>
+          </View>
+        </Pressable>
+      </View>
+    );
+  }
+
   return (
     <View style={styles.card}>
       {/* Portrait Area */}
@@ -200,6 +274,41 @@ const styles = StyleSheet.create({
     shadowRadius: 10,
     shadowOffset: { width: 0, height: 3 },
     elevation: 2,
+  },
+  cardCompact: {
+    borderRadius: 22,
+    borderWidth: 0,
+    elevation: 4,
+    shadowColor: '#1A0814',
+    shadowOpacity: 0.12,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+  },
+  portraitWrapCompact: {
+    width: '100%',
+    aspectRatio: 1,
+    backgroundColor: '#2E1624',
+    borderRadius: 22,
+    overflow: 'hidden',
+    position: 'relative',
+    justifyContent: 'space-between',
+  },
+  bottomOverlayCompact: {
+    paddingHorizontal: 12,
+    paddingBottom: 12,
+    gap: 3,
+  },
+  nameTextCompact: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#FFFFFF',
+    flexShrink: 1,
+  },
+  locTextCompact: {
+    fontSize: 11.5,
+    color: 'rgba(255,255,255,0.9)',
+    flexShrink: 1,
+    fontWeight: '500',
   },
   portraitWrap: {
     width: '100%',

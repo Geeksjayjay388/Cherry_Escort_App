@@ -769,11 +769,7 @@ export function MessagesScreen() {
   // ACTIVE CHAT ROOM VIEW (mobileChatOpen === true)
   // ------------------------------------------------------------------
   return (
-    <KeyboardAvoidingView
-      style={styles.chatScreen}
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      keyboardVerticalOffset={Platform.OS === 'ios' ? insets.top + 56 : 0}
-    >
+    <View style={styles.chatScreen}>
       {/* iOS Glass Chat Header */}
       <View style={styles.chatHeader}>
         <View style={styles.chatHeaderLeft}>
@@ -984,8 +980,13 @@ export function MessagesScreen() {
         </View>
       )}
 
-      {/* Chat Stream */}
-      <View style={styles.streamContainer}>
+      <KeyboardAvoidingView
+        style={styles.keyboardAvoidingStage}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? insets.top + 54 : 0}
+      >
+        {/* Chat Stream */}
+        <View style={styles.streamContainer}>
         {/* Full Cherry Vector Doodle Wallpaper */}
         <CherryDoodleBackdrop variant="chat" />
 
@@ -1405,6 +1406,7 @@ export function MessagesScreen() {
           </View>
         </View>
       )}
+      </KeyboardAvoidingView>
 
       {/* Pre-Send Image / Video Preview & Caption Modal */}
       <Modal
@@ -1980,6 +1982,9 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#F4ECEF',
   },
+  keyboardAvoidingStage: {
+    flex: 1,
+  },
   chatHeader: {
     minHeight: 68,
     paddingHorizontal: 10,
@@ -2266,27 +2271,26 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-start',
   },
   bubble: {
-    maxWidth: '82%',
-    paddingHorizontal: 15,
-    paddingVertical: 10,
-    borderRadius: 22,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.72)',
-    shadowColor: '#6D3048',
-    shadowOpacity: 0.1,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 2,
+    maxWidth: '80%',
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: 18,
+    shadowColor: '#000',
+    shadowOpacity: 0.04,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 1 },
+    elevation: 1,
   },
   bubbleMine: {
-    backgroundColor: 'rgba(185,54,97,0.88)',
-    borderColor: 'rgba(255,232,239,0.55)',
-    borderBottomRightRadius: 7,
+    backgroundColor: '#C13F69',
+    borderWidth: 0,
+    borderBottomRightRadius: 4,
   },
   bubbleOther: {
-    backgroundColor: 'rgba(255,255,255,0.78)',
-    borderColor: 'rgba(255,255,255,0.92)',
-    borderBottomLeftRadius: 7,
+    backgroundColor: '#EFEAEF',
+    borderWidth: 1,
+    borderColor: '#E2D8DD',
+    borderBottomLeftRadius: 4,
   },
   bookingRefLabel: {
     fontSize: 10,
@@ -2597,9 +2601,9 @@ const styles = StyleSheet.create({
     color: C.roseDark,
   },
   composerContainer: {
-    backgroundColor: 'rgba(255,255,255,0.86)',
+    backgroundColor: '#F9F6F7',
     borderTopWidth: 1,
-    borderTopColor: 'rgba(255,255,255,0.94)',
+    borderTopColor: '#E6DCDE',
     paddingHorizontal: 12,
     paddingTop: 10,
     gap: 8,
@@ -2646,23 +2650,23 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: C.border,
+    borderColor: '#E2D8DD',
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 2,
   },
   messageInput: {
     flex: 1,
-    minHeight: 42,
+    minHeight: 38,
     maxHeight: 110,
-    borderRadius: 22,
-    backgroundColor: 'rgba(255,255,255,0.72)',
+    borderRadius: 20,
+    backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.92)',
+    borderColor: '#D8CBD1',
     paddingHorizontal: 14,
-    paddingVertical: 9,
-    fontSize: 14,
-    color: '#271E22',
+    paddingVertical: 8,
+    fontSize: 15,
+    color: '#1C1619',
   },
   sendCircleBtn: {
     width: 40,

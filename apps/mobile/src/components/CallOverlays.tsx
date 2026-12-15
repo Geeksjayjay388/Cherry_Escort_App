@@ -6,6 +6,7 @@ import {
   Pressable,
   StyleSheet,
   Text,
+  Vibration,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -44,8 +45,10 @@ export function GlobalIncomingCallSheet() {
   useEffect(() => {
     if (!incomingCall) {
       setJoining(false);
+      Vibration.cancel();
       return;
     }
+    Vibration.vibrate([0, 500, 500, 500], true);
     const loop = Animated.loop(
       Animated.sequence([
         Animated.timing(breathAnim, { toValue: 1.045, duration: 950, useNativeDriver: true }),
@@ -53,7 +56,10 @@ export function GlobalIncomingCallSheet() {
       ])
     );
     loop.start();
-    return () => loop.stop();
+    return () => {
+      loop.stop();
+      Vibration.cancel();
+    };
   }, [incomingCall, breathAnim]);
 
   if (!incomingCall) return null;

@@ -126,6 +126,10 @@ function CherryRootRouter() {
     goBack,
   ]);
 
+  useEffect(() => {
+    setHomeScrolled(false);
+  }, [activeRole, clientRoute, providerRoute]);
+
   if (!supabaseConfigured) {
     return (
       <SafeAreaView style={styles.configScreen}>
@@ -247,9 +251,7 @@ function CherryRootRouter() {
     (activeRole === 'client' && clientRoute === 'home') ||
     (activeRole === 'provider' && providerRoute === 'dashboard');
 
-  useEffect(() => {
-    setHomeScrolled(false);
-  }, [activeRole, clientRoute, providerRoute]);
+
 
   return (
     <View style={styles.shell}>

@@ -19,7 +19,7 @@
     },
     "android": {
       "package": "com.cherrykenya.app",
-      "googleServicesFile": "./src/google-services.json",
+      "googleServicesFile": "./google-services.json",
       "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
         "foregroundImage": "./assets/app-icon.png",

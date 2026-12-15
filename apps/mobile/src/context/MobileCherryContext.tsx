@@ -58,17 +58,12 @@ import {
 import { recordMissedCallInChat } from '../utils/missedCallLog';
 
 Notifications.setNotificationHandler({
-  handleNotification: async () => {
-    const isForeground = AppState.currentState === 'active';
-    return {
-      // Suppress notification banners while the user is actively inside Cherry;
-      // only show system notifications in the top shade when out of the app.
-      shouldShowBanner: !isForeground,
-      shouldShowList: !isForeground,
-      shouldPlaySound: !isForeground,
-      shouldSetBadge: !isForeground,
-    };
-  },
+  handleNotification: async () => ({
+    shouldShowBanner: true,
+    shouldShowList: true,
+    shouldPlaySound: true,
+    shouldSetBadge: true,
+  }),
 });
 
 type NativeGoogleSignin = typeof import('@react-native-google-signin/google-signin').GoogleSignin;
@@ -660,6 +655,8 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
   const initialNotifBootedRef = useRef(false);
   const seenNotifIdsRef = useRef<Record<string, boolean>>({});
   const scheduledLocalNotifIdsRef = useRef<Record<string, boolean>>({});
+  const scheduledCallNotifRef = useRef<Record<string, boolean>>({});
+  const activeCallNotifIdRef = useRef<string | null>(null);
   const expoPushTokenRef = useRef<string | null>(null);
   const markingReadRef = useRef<Record<string, boolean>>({});
   const markingReadCooldownRef = useRef<Record<string, number>>({});
@@ -1146,8 +1143,15 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
     }
 
     let active = true;
-    void sb.auth.getSession().then(({ data }) => {
-      if (active) void hydrateUserSession(data.session?.user ?? null);
+    void sb.auth.getSession().then(({ data, error }) => {
+      if (error) {
+        // Clear stale/invalid refresh token from local storage
+        void sb.auth.signOut().catch(() => {});
+      }
+      if (active) void hydrateUserSession(data?.session?.user ?? null);
+    }).catch(() => {
+      void sb.auth.signOut().catch(() => {});
+      if (active) void hydrateUserSession(null);
     });
 
     const { data: sub } = sb.auth.onAuthStateChange((_event, session) => {
@@ -1447,7 +1451,6 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
               content: {
                 title: newlyArrived.title || 'Cherry',
                 body: newlyArrived.body,
-                sound: 'default',
                 data: {
                   type: newlyArrived.type,
                   conversationId: newlyArrived.relatedConversationId ?? undefined,
@@ -1692,7 +1695,34 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
         const createdMs = Date.parse(String(row.created_at || ''));
         return Number.isNaN(createdMs) || now - createdMs < 65_000;
       });
-      setIncomingCall(freshRinging ? mapCallInviteRow(freshRinging) : null);
+
+      if (freshRinging) {
+        const ringingInvite = mapCallInviteRow(freshRinging);
+        setIncomingCall(ringingInvite);
+        if (!scheduledCallNotifRef.current[freshRinging.id]) {
+          scheduledCallNotifRef.current[freshRinging.id] = true;
+          void Notifications.scheduleNotificationAsync({
+            content: {
+              title: `Incoming ${freshRinging.mode === 'video' ? 'Video' : 'Voice'} Call`,
+              body: `${freshRinging.caller_name || 'Companion'} is calling you on Cherry...`,
+              data: { type: 'call', conversationId: freshRinging.conversation_id },
+              sound: true,
+              priority: Notifications.AndroidNotificationPriority.MAX,
+              ...(Platform.OS === 'android' ? { channelId: 'calls' } : {}),
+            },
+            trigger: null,
+          }).then((notifId) => {
+            activeCallNotifIdRef.current = notifId;
+          }).catch(() => {});
+        }
+      } else {
+        setIncomingCall(null);
+        if (activeCallNotifIdRef.current) {
+          const notifId = activeCallNotifIdRef.current;
+          activeCallNotifIdRef.current = null;
+          void Notifications.dismissNotificationAsync(notifId).catch(() => {});
+        }
+      }
 
       const currentActive = (data || []).find(
         (row) =>
@@ -1903,8 +1933,8 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
             name: 'Messages',
             importance: Notifications.AndroidImportance.MAX,
             vibrationPattern: [0, 220, 120, 220],
+            enableVibration: true,
             lightColor: '#C13F69',
-            sound: 'default',
             showBadge: true,
             lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
           });
@@ -1912,14 +1942,14 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
             name: 'Calls',
             importance: Notifications.AndroidImportance.MAX,
             vibrationPattern: [0, 350, 200, 350],
+            enableVibration: true,
             lightColor: '#F42E85',
-            sound: 'default',
             lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
           });
           await Notifications.setNotificationChannelAsync('bookings', {
             name: 'Bookings & Updates',
             importance: Notifications.AndroidImportance.HIGH,
-            sound: 'default',
+            enableVibration: true,
             showBadge: true,
           });
         }
@@ -3600,6 +3630,11 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
 
   const acceptIncomingCall = useCallback(async () => {
     if (!sb || !incomingCall || !firebaseUser?.uid || callAcceptLockRef.current) return;
+    if (activeCallNotifIdRef.current) {
+      const notifId = activeCallNotifIdRef.current;
+      activeCallNotifIdRef.current = null;
+      void Notifications.dismissNotificationAsync(notifId).catch(() => {});
+    }
     callAcceptLockRef.current = true;
     clearOutgoingTimeout();
     try {
@@ -3671,6 +3706,11 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
 
   const declineIncomingCall = useCallback(async () => {
     if (!sb || !incomingCall || !firebaseUser?.uid) return;
+    if (activeCallNotifIdRef.current) {
+      const notifId = activeCallNotifIdRef.current;
+      activeCallNotifIdRef.current = null;
+      void Notifications.dismissNotificationAsync(notifId).catch(() => {});
+    }
     const declined = incomingCall;
     await sb
       .from('calls')

@@ -275,7 +275,7 @@ export function ProviderDashboardScreen({
             </Pressable>
           </View>
 
-          <View style={styles.heroHeadlineBlock}>
+          <View style={styles.heroGlassCard}>
             <Text style={styles.eyebrowLight}>{greeting.toUpperCase()} · COMPANION STUDIO</Text>
             <Text style={styles.heroTitle}>Welcome back, {firstName}.</Text>
             <Text style={styles.heroDesc}>
@@ -724,8 +724,16 @@ export function ProviderDashboardScreen({
 
 const styles = StyleSheet.create({
   scroll: { flex: 1, backgroundColor: C.bg },
-  content: { paddingBottom: 112, gap: 20 },
-  belowHeroSections: { paddingHorizontal: 14, gap: 20 },
+  content: { paddingBottom: 112, gap: 0 },
+  belowHeroSections: {
+    backgroundColor: '#FFF9FA',
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    marginTop: -22,
+    paddingTop: 24,
+    paddingHorizontal: 14,
+    gap: 20,
+  },
   loadingCard: {
     margin: 16,
     backgroundColor: '#FFFFFF',
@@ -777,7 +785,14 @@ const styles = StyleSheet.create({
   },
   statusDot: { width: 8, height: 8, borderRadius: 4 },
   onlineToggleText: { color: '#FFFFFF', fontSize: 12.5, fontWeight: '700' },
-  heroHeadlineBlock: { gap: 6 },
+  heroGlassCard: {
+    backgroundColor: 'rgba(255,255,255,0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.22)',
+    borderRadius: 24,
+    padding: 18,
+    gap: 6,
+  },
   eyebrowLight: { fontSize: 10.5, letterSpacing: 1.9, color: '#FFD1DE', fontWeight: '700' },
   heroTitle: { fontSize: 29, lineHeight: 33, fontWeight: '700', color: '#FFFFFF', letterSpacing: -0.6 },
   heroDesc: { fontSize: 13.5, lineHeight: 19, color: 'rgba(255,255,255,0.82)' },

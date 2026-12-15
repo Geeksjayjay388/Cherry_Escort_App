@@ -12,7 +12,16 @@
           "package_name": "com.cherrykenya.app"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "540002740514-tstkridrikun2sommhfj41p1grm6ai9l.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.cherrykenya.app",
+            "certificate_hash": "5e8f16062ea3cd2c4a0d547876baa6f38cabf625"
+          }
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyCQFV_TUz3UHQveK84K51hVPsTy3b_WDy0"
