@@ -210,13 +210,13 @@ export function ProviderDashboardScreen({
       <FadeInUp>
       <View style={styles.heroCard}>
         <Image
-          source={require('../../assets/companion-hero.jpg')}
+          source={require('../../assets/hero-sunset.webp')}
           style={StyleSheet.absoluteFill}
           resizeMode="cover"
         />
         <LinearGradient
-          colors={['rgba(24,9,17,0.48)', 'rgba(35,16,27,0.78)', 'rgba(22,10,16,0.96)']}
-          locations={[0, 0.5, 1]}
+          colors={['rgba(24,9,17,0.28)', 'rgba(35,16,27,0.55)', 'rgba(22,10,16,0.82)']}
+          locations={[0, 0.52, 1]}
           style={StyleSheet.absoluteFill}
         />
 
@@ -730,7 +730,7 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
     marginTop: -22,
-    paddingTop: 24,
+    paddingTop: 44,
     paddingHorizontal: 14,
     gap: 20,
   },
@@ -821,6 +821,7 @@ const styles = StyleSheet.create({
   glassBar: {
     flexDirection: 'row',
     alignItems: 'center',
+    marginBottom: 14,
     backgroundColor: 'rgba(0,0,0,0.34)',
     borderRadius: 18,
     borderWidth: 1,

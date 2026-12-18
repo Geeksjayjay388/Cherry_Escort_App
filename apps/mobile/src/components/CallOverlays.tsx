@@ -49,6 +49,7 @@ export function GlobalIncomingCallSheet() {
       return;
     }
     Vibration.vibrate([0, 500, 500, 500], true);
+    void setAudioModeAsync({ playsInSilentMode: true, interruptionMode: 'duckOthers' }).catch(() => {});
     const loop = Animated.loop(
       Animated.sequence([
         Animated.timing(breathAnim, { toValue: 1.045, duration: 950, useNativeDriver: true }),

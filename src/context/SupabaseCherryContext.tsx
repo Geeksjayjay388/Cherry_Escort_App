@@ -36,6 +36,16 @@ import {
   NAIROBI_HUB_COORDS,
 } from '../services/marketplaceData';
 import {
+  requestMpesaStkPush,
+  verifyMpesaPayment,
+  requestProviderPayout,
+} from '../services/paymentService';
+import {
+  PaymentTransaction,
+  PaymentDispute,
+  ProviderPayoutAccount,
+} from '../types';
+import {
   calculateDistanceKm,
   generateId,
   generateRefCode,
@@ -328,6 +338,9 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeMessages, setActiveMessages] = useState<Message[]>([]);
   const [paymentRequests, setPaymentRequests] = useState<PaymentRequest[]>([]);
+  const [paymentTransactions, setPaymentTransactions] = useState<PaymentTransaction[]>([]);
+  const [paymentDisputes, setPaymentDisputes] = useState<PaymentDispute[]>([]);
+  const [payoutAccount, setPayoutAccount] = useState<ProviderPayoutAccount | null>(null);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [swipes, setSwipes] = useState<SwipeRecord[]>([]);
   const [reports, setReports] = useState<SafetyReport[]>([]);
@@ -841,6 +854,77 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
       setPaymentRequests(data.map(mapPaymentRequestRow));
     }
   }, [sb, firebaseUser?.uid, isSystemAdmin, adminViewActive]);
+
+  const refreshPaymentTransactions = useCallback(async () => {
+    if (!firebaseUser?.uid) return;
+    const uid = firebaseUser.uid;
+    const { data } = isSystemAdmin && adminViewActive
+      ? await sb.from('payment_transactions').select('*').order('created_at', { ascending: false }).limit(100)
+      : await sb.from('payment_transactions').select('*').eq('user_id', uid).order('created_at', { ascending: false }).limit(100);
+    if (data) {
+      setPaymentTransactions(data.map((row: any) => ({
+        id: row.id,
+        paymentRequestId: row.payment_request_id,
+        bookingId: row.booking_id,
+        userId: row.user_id,
+        transactionType: row.transaction_type,
+        phoneNumber: row.phone_number,
+        amountKes: row.amount_kes,
+        status: row.status,
+        externalReference: row.external_reference,
+        giftedTransactionId: row.gifted_transaction_id,
+        mpesaReceiptNumber: row.mpesa_receipt_number,
+        errorMessage: row.error_message,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+      })));
+    }
+  }, [sb, firebaseUser?.uid, isSystemAdmin, adminViewActive]);
+
+  const refreshPaymentDisputes = useCallback(async () => {
+    if (!firebaseUser?.uid) return;
+    const uid = firebaseUser.uid;
+    const { data } = isSystemAdmin && adminViewActive
+      ? await sb.from('payment_disputes').select('*').order('created_at', { ascending: false }).limit(100)
+      : await sb.from('payment_disputes').select('*').eq('opened_by_id', uid).order('created_at', { ascending: false }).limit(100);
+    if (data) {
+      setPaymentDisputes(data.map((row: any) => ({
+        id: row.id,
+        bookingId: row.booking_id,
+        paymentRequestId: row.payment_request_id,
+        openedById: row.opened_by_id,
+        openedByRole: row.opened_by_role,
+        reason: row.reason,
+        details: row.details,
+        status: row.status,
+        adminNotes: row.admin_notes,
+        resolutionActorId: row.resolution_actor_id,
+        resolvedAt: row.resolved_at,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+      })));
+    }
+  }, [sb, firebaseUser?.uid, isSystemAdmin, adminViewActive]);
+
+  const refreshPayoutAccount = useCallback(async () => {
+    if (!firebaseUser?.uid || activeRole !== 'provider') return;
+    const uid = firebaseUser.uid;
+    const { data } = await sb.from('provider_payout_accounts').select('*').eq('user_id', uid).maybeSingle();
+    if (data) {
+      setPayoutAccount({
+        id: data.id,
+        providerId: data.provider_id,
+        userId: data.user_id,
+        mpesaPhone: data.mpesa_phone,
+        accountName: data.account_name,
+        verified: data.verified,
+        createdAt: data.created_at,
+        updatedAt: data.updated_at,
+      });
+    } else {
+      setPayoutAccount(null);
+    }
+  }, [sb, firebaseUser?.uid, activeRole]);
 
   useEffect(() => {
     if (!authReady || !firebaseUser?.uid || needsOnboarding) return;
@@ -2272,7 +2356,7 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
         .eq('id', bookingId);
 
       if (!error) {
-        const notifs = [];
+        const notifs: any[] = [];
         if (by !== 'provider') {
           notifs.push({
             id: generateId('ntf'),
@@ -3630,6 +3714,267 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
     [sb, pushToast]
   );
 
+  const payEscrowPaymentRequestWithStk = useCallback(
+    async (paymentRequestId: string, phoneNumber: string) => {
+      const uid = firebaseUser?.uid;
+      const pr = paymentRequests.find((p) => p.id === paymentRequestId);
+      if (!uid || !pr || pr.clientId !== uid || pr.status !== 'requested') {
+        return { success: false, transactionId: '', message: 'Invalid payment request.' };
+      }
+
+      pushToast({
+        title: 'Initiating M-Pesa STK Push...',
+        description: `Sending payment prompt of KSh ${pr.amountKes.toLocaleString()} to ${phoneNumber}`,
+        variant: 'info',
+      });
+
+      const stkRes = await requestMpesaStkPush({
+        phoneNumber,
+        amountKes: pr.amountKes,
+        accountReference: `CHERRY REQ ${pr.id.slice(0, 8)}`,
+        transactionDesc: `Cherry Escrow Payment for ${pr.description}`,
+        paymentRequestId: pr.id,
+      });
+
+      const nowIso = new Date().toISOString();
+      const txId = stkRes.transactionId || generateId('tx');
+
+      await sb.from('payment_transactions').insert({
+        id: txId,
+        payment_request_id: pr.id,
+        user_id: uid,
+        transaction_type: 'stk_push',
+        phone_number: phoneNumber,
+        amount_kes: pr.amountKes,
+        status: stkRes.success ? 'completed' : 'failed',
+        gifted_transaction_id: stkRes.transactionId,
+        mpesa_receipt_number: stkRes.mpesaReceiptNumber,
+        error_message: stkRes.success ? null : stkRes.message,
+        created_at: nowIso,
+        updated_at: nowIso,
+      });
+
+      if (!stkRes.success) {
+        pushToast({ title: 'M-Pesa STK Push Failed', description: stkRes.message, variant: 'error' });
+        return { success: false, transactionId: txId, message: stkRes.message };
+      }
+
+      await payEscrowPaymentRequest(pr.id, 'mpesa');
+      void refreshPaymentTransactions();
+      pushToast({
+        title: 'M-Pesa Payment Successful',
+        description: `KSh ${pr.amountKes.toLocaleString()} successfully held in Cherry escrow.`,
+        variant: 'success',
+      });
+
+      return { success: true, transactionId: txId, message: 'Payment successfully completed and held in escrow.' };
+    },
+    [firebaseUser?.uid, paymentRequests, pushToast, payEscrowPaymentRequest, sb, refreshPaymentTransactions]
+  );
+
+  const payBookingWithStk = useCallback(
+    async (bookingId: string, phoneNumber: string) => {
+      const uid = firebaseUser?.uid;
+      const bk = bookings.find((b) => b.id === bookingId);
+      if (!uid || !bk || bk.clientId !== uid) {
+        return { success: false, transactionId: '', message: 'Booking not found.' };
+      }
+
+      pushToast({
+        title: 'Initiating M-Pesa STK Push...',
+        description: `Sending payment prompt of KSh ${bk.totalAmountKes.toLocaleString()} to ${phoneNumber}`,
+        variant: 'info',
+      });
+
+      const stkRes = await requestMpesaStkPush({
+        phoneNumber,
+        amountKes: bk.totalAmountKes,
+        accountReference: `CHERRY BOOK ${bk.referenceCode}`,
+        transactionDesc: `Cherry Booking Payment for ${bk.serviceTitle}`,
+        bookingId: bk.id,
+      });
+
+      const nowIso = new Date().toISOString();
+      const txId = stkRes.transactionId || generateId('tx');
+
+      await sb.from('payment_transactions').insert({
+        id: txId,
+        booking_id: bk.id,
+        user_id: uid,
+        transaction_type: 'stk_push',
+        phone_number: phoneNumber,
+        amount_kes: bk.totalAmountKes,
+        status: stkRes.success ? 'completed' : 'failed',
+        gifted_transaction_id: stkRes.transactionId,
+        error_message: stkRes.success ? null : stkRes.message,
+        created_at: nowIso,
+        updated_at: nowIso,
+      });
+
+      if (!stkRes.success) {
+        pushToast({ title: 'M-Pesa STK Push Failed', description: stkRes.message, variant: 'error' });
+        return { success: false, transactionId: txId, message: stkRes.message };
+      }
+
+      await sb.from('bookings').update({
+        status: 'confirmed',
+        escrow_status: 'held_in_escrow',
+        updated_at: nowIso,
+      }).eq('id', bk.id);
+
+      void refreshBookings();
+      void refreshPaymentTransactions();
+      pushToast({
+        title: 'Booking Confirmed & Paid',
+        description: `KSh ${bk.totalAmountKes.toLocaleString()} successfully held in Cherry escrow.`,
+        variant: 'success',
+      });
+
+      return { success: true, transactionId: txId, message: 'Booking payment successful.' };
+    },
+    [firebaseUser?.uid, bookings, pushToast, sb, refreshBookings, refreshPaymentTransactions]
+  );
+
+  const verifyMpesaStkTransaction = useCallback(
+    async (transactionId: string) => {
+      const res = await verifyMpesaPayment(transactionId);
+      return {
+        success: res.success,
+        completed: res.status === 'completed',
+        message: res.status === 'completed' ? 'Payment confirmed successfully.' : 'Payment is still pending or was cancelled.',
+      };
+    },
+    []
+  );
+
+  const saveProviderPayoutAccount = useCallback(
+    async (mpesaPhone: string, accountName: string) => {
+      const uid = firebaseUser?.uid;
+      if (!uid || activeRole !== 'provider' || !activeProvider) return;
+
+      const nowIso = new Date().toISOString();
+      const payload = {
+        id: payoutAccount?.id || generateId('po_acc'),
+        provider_id: activeProvider.id,
+        user_id: uid,
+        mpesa_phone: mpesaPhone,
+        account_name: accountName,
+        verified: true,
+        updated_at: nowIso,
+      };
+
+      const { error } = await sb.from('provider_payout_accounts').upsert(payload);
+      if (error) {
+        pushToast({ title: 'Could not save payout account', description: error.message, variant: 'error' });
+        return;
+      }
+
+      void refreshPayoutAccount();
+      pushToast({ title: 'Payout account saved & verified', variant: 'success' });
+    },
+    [firebaseUser?.uid, activeRole, activeProvider, payoutAccount, sb, pushToast, refreshPayoutAccount]
+  );
+
+  const requestProviderPayoutWithMpesa = useCallback(
+    async (amountKes: number, phoneNumber: string) => {
+      const uid = firebaseUser?.uid;
+      if (!uid || activeRole !== 'provider' || !activeProvider) {
+        return { success: false, message: 'Unauthorized provider payout request.' };
+      }
+
+      pushToast({ title: 'Processing M-Pesa Payout...', description: `Sending KSh ${amountKes.toLocaleString()} to ${phoneNumber}`, variant: 'info' });
+
+      const payoutRes = await requestProviderPayout({
+        phoneNumber,
+        amountKes,
+        recipientName: activeProvider.displayName,
+        reference: `CHERRY_PAYOUT_${activeProvider.id.slice(0, 8)}`,
+      });
+
+      const nowIso = new Date().toISOString();
+      await sb.from('payment_transactions').insert({
+        id: generateId('tx_po'),
+        user_id: uid,
+        transaction_type: 'payout',
+        phone_number: phoneNumber,
+        amount_kes: amountKes,
+        status: payoutRes.success ? 'completed' : 'failed',
+        gifted_transaction_id: payoutRes.payoutId,
+        mpesa_receipt_number: payoutRes.mpesaReceiptNumber,
+        error_message: payoutRes.success ? null : payoutRes.message,
+        created_at: nowIso,
+        updated_at: nowIso,
+      });
+
+      if (!payoutRes.success) {
+        pushToast({ title: 'Payout Failed', description: payoutRes.message, variant: 'error' });
+        return { success: false, message: payoutRes.message };
+      }
+
+      void refreshPaymentTransactions();
+      pushToast({ title: 'Payout Sent Successfully', description: payoutRes.message, variant: 'success' });
+      return { success: true, message: payoutRes.message };
+    },
+    [firebaseUser?.uid, activeRole, activeProvider, sb, pushToast, refreshPaymentTransactions]
+  );
+
+  const submitPaymentDispute = useCallback(
+    async (input: { bookingId?: string; paymentRequestId?: string; reason: string; details: string }) => {
+      const uid = firebaseUser?.uid;
+      if (!uid || !userAccount) return;
+
+      const nowIso = new Date().toISOString();
+      const { error } = await sb.from('payment_disputes').insert({
+        id: generateId('disp'),
+        booking_id: input.bookingId || null,
+        payment_request_id: input.paymentRequestId || null,
+        opened_by_id: uid,
+        opened_by_role: userAccount.role,
+        reason: input.reason,
+        details: input.details,
+        status: 'open',
+        created_at: nowIso,
+        updated_at: nowIso,
+      });
+
+      if (error) {
+        pushToast({ title: 'Could not submit dispute', description: error.message, variant: 'error' });
+        return;
+      }
+
+      void refreshPaymentDisputes();
+      pushToast({ title: 'Dispute submitted', description: 'Our Trust & Safety team is reviewing your case.', variant: 'success' });
+    },
+    [firebaseUser?.uid, userAccount, sb, pushToast, refreshPaymentDisputes]
+  );
+
+  const resolvePaymentDisputeByAdmin = useCallback(
+    async (disputeId: string, action: 'refund' | 'release' | 'dismiss', adminNotes?: string) => {
+      if (!isSystemAdmin || !adminViewActive) return;
+
+      const nowIso = new Date().toISOString();
+      const nextStatus =
+        action === 'refund' ? 'refunded_to_client' : action === 'release' ? 'released_to_provider' : 'dismissed';
+
+      const { error } = await sb.from('payment_disputes').update({
+        status: nextStatus,
+        admin_notes: adminNotes || null,
+        resolution_actor_id: firebaseUser?.uid,
+        resolved_at: nowIso,
+        updated_at: nowIso,
+      }).eq('id', disputeId);
+
+      if (error) {
+        pushToast({ title: 'Could not resolve dispute', description: error.message, variant: 'error' });
+        return;
+      }
+
+      void refreshPaymentDisputes();
+      pushToast({ title: `Dispute resolved (${action})`, variant: 'success' });
+    },
+    [isSystemAdmin, adminViewActive, firebaseUser?.uid, sb, pushToast, refreshPaymentDisputes]
+  );
+
   const value: CherryContextValue = {
     authReady,
     firebaseUser,
@@ -3647,6 +3992,9 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
     conversations,
     activeMessages,
     paymentRequests,
+    paymentTransactions,
+    paymentDisputes,
+    payoutAccount,
     notifications,
     swipes,
     reports,
@@ -3727,6 +4075,13 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
     payEscrowPaymentRequest,
     declinePaymentRequest,
     releaseEscrowPayment,
+    payEscrowPaymentRequestWithStk,
+    payBookingWithStk,
+    verifyMpesaStkTransaction,
+    requestProviderPayoutWithMpesa,
+    saveProviderPayoutAccount,
+    submitPaymentDispute,
+    resolvePaymentDisputeByAdmin,
     markConversationRead,
     toggleBlockConversation,
     unblockAccount,

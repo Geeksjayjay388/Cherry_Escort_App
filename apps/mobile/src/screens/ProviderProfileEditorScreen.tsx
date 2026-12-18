@@ -35,6 +35,7 @@ import {
   X,
 } from 'lucide-react-native';
 import { useCherry } from '../context/MobileCherryContext';
+import { CherryDoodleBackdrop } from '../components/CherryDoodleBackdrop';
 import { uploadMobileImageToBucket } from '../lib/chatMedia';
 import {
   getKenyaCityLabel,
@@ -370,6 +371,8 @@ export function ProviderProfileEditorScreen() {
         automaticallyAdjustKeyboardInsets
       >
       {/* Cover-Photo Profile Header */}
+      <View style={styles.profileHeroFrame}>
+      <CherryDoodleBackdrop variant="call" />
       <View style={styles.coverCard}>
         <Image
           source={require('../../assets/companion-hero.jpg')}
@@ -481,6 +484,7 @@ export function ProviderProfileEditorScreen() {
             </View>
           </View>
         </View>
+      </View>
       </View>
 
       {/* Editor Tabs */}
@@ -1098,6 +1102,13 @@ export function ProviderProfileEditorScreen() {
 const styles = StyleSheet.create({
   scroll: { flex: 1, backgroundColor: C.bg },
   content: { padding: 14, paddingBottom: 112, gap: 15 },
+  profileHeroFrame: {
+    position: 'relative',
+    borderRadius: 30,
+    padding: 6,
+    overflow: 'hidden',
+    backgroundColor: '#260F1D',
+  },
   loadingCard: {
     margin: 16,
     backgroundColor: '#FFFFFF',

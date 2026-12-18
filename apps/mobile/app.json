@@ -59,7 +59,12 @@
           "locationWhenInUsePermission": "Allow Cherry to find nearby companions across Kenya."
         }
       ],
-      "expo-notifications"
+      [
+        "expo-notifications",
+        {
+          "sounds": ["./assets/cherry_ringtone.wav"]
+        }
+      ]
     ],
     "extra": {
       "eas": {

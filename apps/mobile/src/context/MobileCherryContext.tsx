@@ -4,6 +4,7 @@ import type { RealtimeChannel, User as SupabaseUser } from '@supabase/supabase-j
 import * as Linking from 'expo-linking';
 import * as Location from 'expo-location';
 import * as Notifications from 'expo-notifications';
+import * as BackgroundFetch from 'expo-background-fetch';
 import type {
   MediaStream as NativeMediaStream,
   MediaStreamTrack as NativeMediaStreamTrack,
@@ -58,13 +59,32 @@ import {
 import { recordMissedCallInChat } from '../utils/missedCallLog';
 
 Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowBanner: true,
-    shouldShowList: true,
-    shouldPlaySound: true,
-    shouldSetBadge: true,
-  }),
+  handleNotification: async (notification) => {
+    const foregroundCall =
+      AppState.currentState === 'active' &&
+      ['call', 'call_status'].includes(String(notification.request.content.data?.type || ''));
+    return {
+      shouldShowBanner: !foregroundCall,
+      shouldShowList: !foregroundCall,
+      shouldPlaySound: !foregroundCall,
+      shouldSetBadge: true,
+    };
+  },
 });
+
+// Android notification channels must be created once
+if (Platform.OS === 'android') {
+  void Notifications.setNotificationChannelAsync('calls_v4', {
+    name: 'Incoming Calls',
+    importance: Notifications.AndroidImportance.HIGH,
+    vibrationPattern: [0, 250, 250, 250],
+  });
+  void Notifications.setNotificationChannelAsync('messages', {
+    name: 'New Messages',
+    importance: Notifications.AndroidImportance.HIGH,
+    vibrationPattern: [0, 250, 250, 250],
+  });
+}
 
 type NativeGoogleSignin = typeof import('@react-native-google-signin/google-signin').GoogleSignin;
 let googleSignin: NativeGoogleSignin | null = null;
@@ -117,6 +137,7 @@ export interface CherryContextValue {
   bookings: Booking[];
   conversations: Conversation[];
   activeMessages: Message[];
+  activeMessagesLoaded: boolean;
   chatLastSeenMap: Record<string, string | null>;
   paymentRequests: PaymentRequest[];
   notifications: AppNotification[];
@@ -600,6 +621,8 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeMessages, setActiveMessages] = useState<Message[]>([]);
+  const [activeMessagesLoaded, setActiveMessagesLoaded] = useState(false);
+  const activeMessageCacheRef = useRef<Record<string, Message[]>>({});
   const [chatLastSeenMap, setChatLastSeenMap] = useState<Record<string, string | null>>({});
   const [paymentRequests, setPaymentRequests] = useState<PaymentRequest[]>([]);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
@@ -1353,6 +1376,7 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
   const refreshActiveMessages = useCallback(async () => {
     if (!sb || !activeConversationId) {
       setActiveMessages([]);
+      setActiveMessagesLoaded(false);
       return;
     }
     const { data, error } = await sb
@@ -1361,14 +1385,23 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
       .eq('conversation_id', activeConversationId)
       .order('created_at', { ascending: true })
       .limit(120);
-    if (!error && data) setActiveMessages(data.map(mapMessageRow));
+    if (!error && data) {
+      const messages = data.map(mapMessageRow);
+      activeMessageCacheRef.current[activeConversationId] = messages;
+      setActiveMessages(messages);
+      setActiveMessagesLoaded(true);
+    }
   }, [sb, activeConversationId]);
 
   useEffect(() => {
     if (!sb || !authReady || !firebaseUser?.uid || needsOnboarding || !activeConversationId) {
       setActiveMessages([]);
+      setActiveMessagesLoaded(false);
       return;
     }
+    const cachedMessages = activeMessageCacheRef.current[activeConversationId];
+    setActiveMessages(cachedMessages ?? []);
+    setActiveMessagesLoaded(Boolean(cachedMessages));
     void refreshActiveMessages();
     const channel = sb
       .channel(`sb-mob-msgs-${activeConversationId}`)
@@ -1461,7 +1494,7 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
                         newlyArrived.type === 'message'
                           ? 'messages'
                           : (newlyArrived.type as string) === 'call'
-                          ? 'calls'
+                          ? 'calls_v4'
                           : 'bookings',
                     }
                   : {}),
@@ -1699,16 +1732,19 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
       if (freshRinging) {
         const ringingInvite = mapCallInviteRow(freshRinging);
         setIncomingCall(ringingInvite);
-        if (!scheduledCallNotifRef.current[freshRinging.id]) {
+        if (
+          appStateRef.current !== 'active' &&
+          !scheduledCallNotifRef.current[freshRinging.id]
+        ) {
           scheduledCallNotifRef.current[freshRinging.id] = true;
           void Notifications.scheduleNotificationAsync({
             content: {
               title: `Incoming ${freshRinging.mode === 'video' ? 'Video' : 'Voice'} Call`,
               body: `${freshRinging.caller_name || 'Companion'} is calling you on Cherry...`,
               data: { type: 'call', conversationId: freshRinging.conversation_id },
-              sound: true,
+              sound: 'cherry_ringtone.wav',
               priority: Notifications.AndroidNotificationPriority.MAX,
-              ...(Platform.OS === 'android' ? { channelId: 'calls' } : {}),
+              ...(Platform.OS === 'android' ? { channelId: 'calls_v4' } : {}),
             },
             trigger: null,
           }).then((notifId) => {
@@ -1925,31 +1961,35 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
   useEffect(() => {
     if (Platform.OS === 'web' || !sb || !authReady || !firebaseUser?.uid || needsOnboarding) return;
     let cancelled = false;
+    let registering = false;
 
-    void (async () => {
+    const registerPushToken = async () => {
+      if (cancelled || registering) return;
+      registering = true;
       try {
         if (Platform.OS === 'android') {
           await Notifications.setNotificationChannelAsync('messages', {
             name: 'Messages',
             importance: Notifications.AndroidImportance.MAX,
             vibrationPattern: [0, 220, 120, 220],
-            enableVibration: true,
+            enableVibrate: true,
             lightColor: '#C13F69',
             showBadge: true,
             lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
           });
-          await Notifications.setNotificationChannelAsync('calls', {
+          await Notifications.setNotificationChannelAsync('calls_v4', {
             name: 'Calls',
             importance: Notifications.AndroidImportance.MAX,
             vibrationPattern: [0, 350, 200, 350],
-            enableVibration: true,
+            enableVibrate: true,
+            sound: 'cherry_ringtone.wav',
             lightColor: '#F42E85',
             lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
           });
           await Notifications.setNotificationChannelAsync('bookings', {
             name: 'Bookings & Updates',
             importance: Notifications.AndroidImportance.HIGH,
-            enableVibration: true,
+            enableVibrate: true,
             showBadge: true,
           });
         }
@@ -1983,11 +2023,34 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
         if (error) console.warn('Could not register Cherry push notifications:', error.message);
       } catch (error) {
         console.warn('Could not set up Cherry push notifications:', error);
+      } finally {
+        registering = false;
+      }
+    };
+
+    void registerPushToken();
+    // Register background fetch to keep app alive for incoming calls
+    void (async () => {
+      try {
+        await BackgroundFetch.registerTaskAsync('cherry-call-fetch', {
+          minimumInterval: 15,
+          stopOnTerminate: false,
+          startOnBoot: true,
+        });
+      } catch (error) {
+        console.warn('Background fetch registration error:', error);
       }
     })();
 
+    const appStateSubscription = AppState.addEventListener('change', (nextState) => {
+      // Users can grant notification permission in system Settings while Cherry
+      // is backgrounded. Retry token registration when they return.
+      if (nextState === 'active') void registerPushToken();
+    });
+
     return () => {
       cancelled = true;
+      appStateSubscription.remove();
     };
   }, [sb, authReady, firebaseUser?.uid, needsOnboarding]);
 
@@ -2925,6 +2988,14 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
       }
 
       if (existingConv) {
+        const currentClientPhoto = userAccount.avatarUrl?.trim();
+        if (currentClientPhoto && existingConv.clientPhoto !== currentClientPhoto) {
+          const { error: photoError } = await sb
+            .from('conversations')
+            .update({ client_photo: currentClientPhoto.slice(0, 200000) })
+            .eq('id', existingConv.id);
+          if (!photoError) void refreshConversations();
+        }
         navigateClient('messages', { conversationId: existingConv.id });
         if (initialPrompt?.trim() && !existingConv.isBlocked) {
           const text = initialPrompt.trim().slice(0, 1200);
@@ -4143,6 +4214,7 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
     bookings,
     conversations,
     activeMessages,
+    activeMessagesLoaded,
     chatLastSeenMap,
     paymentRequests,
     notifications,

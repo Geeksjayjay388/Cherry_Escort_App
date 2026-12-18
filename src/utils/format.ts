@@ -187,7 +187,7 @@ export function getUpcomingDates(daysCount = 14): Array<{
   dayNum: string;
   monthShort: string;
 }> {
-  const result = [];
+  const result: any[] = [];
   const base = new Date();
   for (let i = 0; i < daysCount; i++) {
     const d = new Date(base);

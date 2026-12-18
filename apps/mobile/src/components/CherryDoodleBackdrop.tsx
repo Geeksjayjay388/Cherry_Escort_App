@@ -12,8 +12,8 @@ const ROWS = 6;
 
 export function CherryDoodleBackdrop({ variant = 'chat' }: CherryDoodleBackdropProps) {
   const isCall = variant === 'call';
-  const strokeColor = isCall ? '#FFB3CA' : '#8F294E';
-  const strokeOpacity = isCall ? 0.115 : 0.19;
+  const strokeColor = isCall ? '#FFB3CA' : '#9A3B60';
+  const strokeOpacity = isCall ? 0.115 : 0.205;
 
   return (
     <View style={[styles.container, !isCall && styles.chatBg]} pointerEvents="none">
@@ -84,6 +84,14 @@ export function CherryDoodleBackdrop({ variant = 'chat' }: CherryDoodleBackdropP
 
               {/* Small Heart */}
               <Path d="M214 226c-3-4-9-3-11 2-1 6 6 11 11 15 5-4 12-9 11-15-2-5-8-6-11-2z" />
+
+              {/* Extra Cherry Chat Doodles */}
+              <Path d="M155 66c-3-4-9-3-10 2-2 5 5 10 10 13 5-3 11-8 10-13-1-5-7-6-10-2z" />
+              <Path d="M150 138h22a6 6 0 0 1 6 6v9a6 6 0 0 1-6 6h-12l-7 6v-6h-3a6 6 0 0 1-6-6v-9a6 6 0 0 1 6-6z" />
+              <Path d="M75 202l4 8 8 1-6 5 2 8-8-4-7 5 1-9-7-4 8-2z" />
+              <Path d="M151 202l2 5 5 1-4 3 1 5-4-3-4 3 1-5-4-3 5-1z" />
+              <Circle cx={171} cy={112} r={2} fill={strokeColor} />
+              <Circle cx={181} cy={112} r={1.4} fill={strokeColor} />
             </G>
           ))
         )}
@@ -102,6 +110,6 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   chatBg: {
-    backgroundColor: '#F4ECEF',
+    backgroundColor: '#F8EEF3',
   },
 });

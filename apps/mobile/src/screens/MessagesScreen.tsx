@@ -227,6 +227,7 @@ export function MessagesScreen() {
     providers,
     conversations,
     activeMessages,
+    activeMessagesLoaded,
     chatLastSeenMap,
     paymentRequests,
     activeConversationId,
@@ -370,7 +371,7 @@ export function MessagesScreen() {
   }, [mobileChatOpen, activeMessages.length, otherPartyTyping]);
 
   useEffect(() => {
-    const showEvt = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const showEvt = Platform.OS === 'ios' ? 'keyboardWillChangeFrame' : 'keyboardDidShow';
     const hideEvt = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
     const subShow = Keyboard.addListener(showEvt, () => {
       setKeyboardVisible(true);
@@ -691,7 +692,7 @@ export function MessagesScreen() {
                       triggerSelectionHaptic();
                       openConversation(conv.id);
                     }}
-                    style={styles.convRow}
+                    style={({ pressed }) => [styles.convRow, pressed && styles.rowPressed]}
                   >
                     <View style={styles.convAvatarWrap}>
                       <CherryAvatar
@@ -769,16 +770,24 @@ export function MessagesScreen() {
   // ACTIVE CHAT ROOM VIEW (mobileChatOpen === true)
   // ------------------------------------------------------------------
   return (
-    <View style={styles.chatScreen}>
+    <>
+    <KeyboardAvoidingView
+      style={styles.chatScreen}
+      // Android already resizes the app window (softwareKeyboardLayoutMode: "resize").
+      // Applying KAV padding there as well can leave the composer behind the keyboard.
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      // This view includes the chat header, so its keyboard offset is zero.
+      keyboardVerticalOffset={0}
+    >
       {/* iOS Glass Chat Header */}
       <View style={styles.chatHeader}>
         <View style={styles.chatHeaderLeft}>
-          <Pressable
+              <Pressable
             onPress={() => {
               setChatActionsOpen(false);
               closeMobileChat();
             }}
-            style={styles.backBtn}
+            style={({ pressed }) => [styles.backBtn, pressed && styles.controlPressed]}
             accessibilityLabel="Back to chats"
           >
             <ArrowLeft size={20} color="#9F3154" />
@@ -835,7 +844,7 @@ export function MessagesScreen() {
                   triggerImpactHaptic();
                   void startCallInvite(currentConv.id, 'audio');
                 }}
-                style={styles.callCircleBtn}
+                style={({ pressed }) => [styles.callCircleBtn, pressed && styles.controlPressed]}
                 accessibilityLabel="Start voice call"
               >
                 <Phone size={16} color="#9F3154" />
@@ -845,7 +854,7 @@ export function MessagesScreen() {
                   triggerImpactHaptic();
                   void startCallInvite(currentConv.id, 'video');
                 }}
-                style={styles.callCircleBtn}
+                style={({ pressed }) => [styles.callCircleBtn, pressed && styles.controlPressed]}
                 accessibilityLabel="Start video call"
               >
                 <Video size={16} color="#9F3154" />
@@ -876,7 +885,7 @@ export function MessagesScreen() {
           <View style={{ position: 'relative' }}>
             <Pressable
               onPress={() => setChatActionsOpen((v) => !v)}
-              style={styles.moreBtn}
+              style={({ pressed }) => [styles.moreBtn, pressed && styles.controlPressed]}
               accessibilityLabel="Chat options"
             >
               <MoreVertical size={17} color="#6B5362" />
@@ -980,11 +989,6 @@ export function MessagesScreen() {
         </View>
       )}
 
-      <KeyboardAvoidingView
-        style={styles.keyboardAvoidingStage}
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        keyboardVerticalOffset={Platform.OS === 'ios' ? insets.top + 54 : 0}
-      >
         {/* Chat Stream */}
         <View style={styles.streamContainer}>
         {/* Full Cherry Vector Doodle Wallpaper */}
@@ -1012,9 +1016,13 @@ export function MessagesScreen() {
           </View>
 
           {activeMessages.length === 0 ? (
-            <Text style={styles.emptyStreamHint}>
-              Send a friendly message to start chatting.
-            </Text>
+            <View style={styles.emptyStreamWrap}>
+              {activeMessagesLoaded ? (
+                <Text style={styles.emptyStreamHint}>Send a friendly message to start chatting.</Text>
+              ) : (
+                <ActivityIndicator size="small" color={C.roseButton} />
+              )}
+            </View>
           ) : (
             activeMessages.map((msg) => {
               if (msg.messageType === 'system') {
@@ -1310,7 +1318,9 @@ export function MessagesScreen() {
         <View
           style={[
             styles.composerContainer,
-            { paddingBottom: keyboardVisible ? 8 : Math.max(insets.bottom, 10) },
+            {
+              paddingBottom: keyboardVisible ? 8 : Math.max(insets.bottom, 10),
+            },
           ]}
         >
           {uploadingMediaLabel && (
@@ -1340,7 +1350,7 @@ export function MessagesScreen() {
             <Pressable
               disabled={Boolean(uploadingMediaLabel)}
               onPress={() => void handlePickPhoto()}
-              style={styles.mediaCircleBtn}
+              style={({ pressed }) => [styles.mediaCircleBtn, pressed && styles.controlPressed]}
               accessibilityLabel="Send photo"
             >
               <ImagePlus size={17} color={C.roseDark} />
@@ -1349,7 +1359,7 @@ export function MessagesScreen() {
             <Pressable
               disabled={Boolean(uploadingMediaLabel)}
               onPress={() => void handlePickVideo()}
-              style={styles.mediaCircleBtn}
+              style={({ pressed }) => [styles.mediaCircleBtn, pressed && styles.controlPressed]}
               accessibilityLabel="Send video"
             >
               <Film size={17} color={C.roseDark} />
@@ -1358,7 +1368,7 @@ export function MessagesScreen() {
             <Pressable
               disabled={Boolean(uploadingMediaLabel)}
               onPress={() => void handleRecordVideoNote()}
-              style={styles.mediaCircleBtn}
+              style={({ pressed }) => [styles.mediaCircleBtn, pressed && styles.controlPressed]}
               accessibilityLabel="Record video note"
             >
               <Video size={17} color={C.roseDark} />
@@ -1367,7 +1377,7 @@ export function MessagesScreen() {
             {isProvider && (
               <Pressable
                 onPress={openRequestPaymentModal}
-                style={styles.mediaCircleBtn}
+                style={({ pressed }) => [styles.mediaCircleBtn, pressed && styles.controlPressed]}
                 accessibilityLabel="Request payment"
               >
                 <Wallet size={17} color={C.roseDark} />
@@ -1395,9 +1405,10 @@ export function MessagesScreen() {
             <Pressable
               disabled={!draft.trim() || sendingText}
               onPress={() => void handleSendText()}
-              style={[
+              style={({ pressed }) => [
                 styles.sendCircleBtn,
                 (!draft.trim() || sendingText) && { opacity: 0.45 },
+                pressed && styles.sendButtonPressed,
               ]}
               accessibilityLabel="Send message"
             >
@@ -1406,7 +1417,7 @@ export function MessagesScreen() {
           </View>
         </View>
       )}
-      </KeyboardAvoidingView>
+    </KeyboardAvoidingView>
 
       {/* Pre-Send Image / Video Preview & Caption Modal */}
       <Modal
@@ -1790,7 +1801,7 @@ export function MessagesScreen() {
           </View>
         </KeyboardAvoidingView>
       </Modal>
-    </KeyboardAvoidingView>
+    </>
   );
 }
 
@@ -1901,6 +1912,18 @@ const styles = StyleSheet.create({
     paddingVertical: 13,
     borderBottomWidth: 1,
     borderBottomColor: '#F5EFF2',
+  },
+  rowPressed: {
+    backgroundColor: '#FCE7EF',
+    opacity: 0.86,
+  },
+  controlPressed: {
+    opacity: 0.68,
+    transform: [{ scale: 0.94 }],
+  },
+  sendButtonPressed: {
+    opacity: 0.78,
+    transform: [{ scale: 0.92 }],
   },
   convAvatarWrap: {
     position: 'relative',
@@ -2192,6 +2215,11 @@ const styles = StyleSheet.create({
     paddingVertical: 16,
     gap: 10,
     backgroundColor: 'transparent',
+  },
+  emptyStreamWrap: {
+    minHeight: 120,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   encryptionNoticeWrap: {
     alignItems: 'center',
@@ -2657,15 +2685,15 @@ const styles = StyleSheet.create({
   },
   messageInput: {
     flex: 1,
-    minHeight: 38,
-    maxHeight: 110,
-    borderRadius: 20,
+    minHeight: 34,
+    maxHeight: 88,
+    borderRadius: 18,
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
     borderColor: '#D8CBD1',
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    fontSize: 15,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    fontSize: 14,
     color: '#1C1619',
   },
   sendCircleBtn: {

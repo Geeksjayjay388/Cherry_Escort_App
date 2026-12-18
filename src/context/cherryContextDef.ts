@@ -26,6 +26,9 @@ import {
   ToastItem,
   UserRole,
   VerificationStatus,
+  PaymentTransaction,
+  PaymentDispute,
+  ProviderPayoutAccount,
 } from '../types';
 
 export interface CherryAuthUser {
@@ -71,6 +74,9 @@ export interface CherryContextValue {
   conversations: Conversation[];
   activeMessages: Message[];
   paymentRequests: PaymentRequest[];
+  paymentTransactions: PaymentTransaction[];
+  paymentDisputes: PaymentDispute[];
+  payoutAccount: ProviderPayoutAccount | null;
   notifications: AppNotification[];
   swipes: SwipeRecord[];
   reports: SafetyReport[];
@@ -181,6 +187,13 @@ export interface CherryContextValue {
   ) => Promise<void>;
   declinePaymentRequest: (paymentRequestId: string) => Promise<void>;
   releaseEscrowPayment: (paymentRequestId: string) => Promise<void>;
+  payEscrowPaymentRequestWithStk: (paymentRequestId: string, phoneNumber: string) => Promise<{ success: boolean; transactionId: string; message: string }>;
+  payBookingWithStk: (bookingId: string, phoneNumber: string) => Promise<{ success: boolean; transactionId: string; message: string }>;
+  verifyMpesaStkTransaction: (transactionId: string) => Promise<{ success: boolean; completed: boolean; message: string }>;
+  requestProviderPayoutWithMpesa: (amountKes: number, phoneNumber: string) => Promise<{ success: boolean; message: string }>;
+  saveProviderPayoutAccount: (mpesaPhone: string, accountName: string) => Promise<void>;
+  submitPaymentDispute: (input: { bookingId?: string; paymentRequestId?: string; reason: string; details: string }) => Promise<void>;
+  resolvePaymentDisputeByAdmin: (disputeId: string, action: 'refund' | 'release' | 'dismiss', adminNotes?: string) => Promise<void>;
   markConversationRead: (conversationId: string) => Promise<void>;
   toggleBlockConversation: (conversationId: string) => Promise<void>;
   unblockAccount: (targetId: string) => Promise<void>;

@@ -33,6 +33,7 @@ import {
   X,
 } from 'lucide-react-native';
 import { useCherry } from '../context/MobileCherryContext';
+import { CherryDoodleBackdrop } from '../components/CherryDoodleBackdrop';
 import { uploadMobileImageToBucket } from '../lib/chatMedia';
 import {
   getKenyaCityLabel,
@@ -213,6 +214,8 @@ export function ClientProfileScreen() {
         automaticallyAdjustKeyboardInsets
       >
       {/* iOS Profile Hero Card */}
+      <View style={styles.profileHeroFrame}>
+      <CherryDoodleBackdrop variant="call" />
       <View style={styles.heroCard}>
         <LinearGradient
           colors={['#351923', '#6D223D', '#9F3154']}
@@ -304,6 +307,7 @@ export function ClientProfileScreen() {
             </Pressable>
           </View>
         </View>
+      </View>
       </View>
 
       {/* Segmented Section Switcher */}
@@ -730,6 +734,13 @@ export function ClientProfileScreen() {
 const styles = StyleSheet.create({
   scroll: { flex: 1, backgroundColor: C.bg },
   content: { padding: 14, paddingBottom: 112, gap: 16 },
+  profileHeroFrame: {
+    position: 'relative',
+    borderRadius: 34,
+    padding: 6,
+    overflow: 'hidden',
+    backgroundColor: '#260F1D',
+  },
   heroCard: {
     borderRadius: 28,
     backgroundColor: '#FFFFFF',

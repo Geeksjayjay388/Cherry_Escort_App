@@ -345,3 +345,47 @@ export interface ToastItem {
   description?: string;
   variant: 'success' | 'info' | 'warning' | 'error';
 }
+
+export interface PaymentTransaction {
+  id: string;
+  paymentRequestId?: string;
+  bookingId?: string;
+  userId: string;
+  transactionType: 'stk_push' | 'payout' | 'refund';
+  phoneNumber: string;
+  amountKes: number;
+  status: 'pending' | 'completed' | 'failed' | 'cancelled';
+  externalReference?: string;
+  giftedTransactionId?: string;
+  mpesaReceiptNumber?: string;
+  errorMessage?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PaymentDispute {
+  id: string;
+  bookingId?: string;
+  paymentRequestId?: string;
+  openedById: string;
+  openedByRole: 'client' | 'provider';
+  reason: string;
+  details: string;
+  status: 'open' | 'under_review' | 'refunded_to_client' | 'released_to_provider' | 'dismissed';
+  adminNotes?: string;
+  resolutionActorId?: string;
+  resolvedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ProviderPayoutAccount {
+  id: string;
+  providerId: string;
+  userId: string;
+  mpesaPhone: string;
+  accountName: string;
+  verified: boolean;
+  createdAt: string;
+  updatedAt: string;
+}

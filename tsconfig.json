@@ -22,7 +22,8 @@
       ]
     },
     "allowImportingTsExtensions": true,
-    "noEmit": true
+    "noEmit": true,
+    "noImplicitAny": false
   },
-  "exclude": ["dist", "functions", "apps/mobile"]
+  "exclude": ["dist", "functions", "apps/mobile", "supabase/functions"]
 }

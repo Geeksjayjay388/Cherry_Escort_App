@@ -106,15 +106,16 @@ On Android and iOS, Cherry uses Google’s native account picker and sends the r
 
 The mobile app uses the same Supabase data as the website. Keep row-level security enabled and validate each mobile query under the signed-in user role. Do not add broad policies just to make a screen load.
 
-### Mobile permissions and message notifications
+### Mobile permissions and text and call notifications
 
 Cherry requests access when the feature needs it: location when the user asks for live location, microphone when starting or answering an audio call, and microphone plus camera for video calls. Photo uploads use the system photo picker. The OS prompts are native on iOS and Android, and a denied permission can be changed later in the device's Settings.
 
-The app requests notification permission after sign-in/onboarding. New chat messages are sent as native push alerts with the sender name and a message preview; tapping an alert opens that conversation. To enable delivery:
+The app requests notification permission after sign-in/onboarding. New chat messages are sent as native push alerts with the sender name and a message preview; tapping an alert opens that conversation. Incoming calls and call status changes are sent as native push alerts, and incoming call alerts include the conversation so the app can show its call controls. To enable delivery:
 
-1. Apply [`supabase/migrations/20261214_mobile_push_notifications.sql`](supabase/migrations/20261214_mobile_push_notifications.sql) to the Supabase project after the base Cherry schema. It creates the RLS-protected device-token table and the message-insert push trigger.
-2. Configure Android FCM v1 and Apple APNs credentials for the EAS project (`eas credentials`). Expo's push service needs those platform credentials to deliver messages to installed builds.
-3. Build and install a new Cherry development or preview build. Native notification config and push notifications are not available from Expo Go; a physical phone is recommended for end-to-end push testing.
+1. Apply [`supabase/migrations/20261214_mobile_push_notifications.sql`](supabase/migrations/20261214_mobile_push_notifications.sql) to the Supabase project after the base Cherry schema. It creates the RLS-protected device-token table and the text-message push trigger.
+2. Apply [`supabase/migrations/20261217_mobile_call_push_notifications.sql`](supabase/migrations/20261217_mobile_call_push_notifications.sql) after the push-token migration. It adds push alerts for incoming calls and call status changes.
+3. Configure Android FCM v1 and Apple APNs credentials for the EAS project (`eas credentials`). Expo's push service needs those platform credentials to deliver alerts to installed builds.
+4. Build and install a new Cherry development or preview build. Native notification config and push notifications are not available from Expo Go; a physical phone is recommended for end-to-end push testing.
 
 The notification preview is visible on the device lock screen, like a typical messaging app. Users can turn notifications off in the operating system's Cherry notification settings.
 
