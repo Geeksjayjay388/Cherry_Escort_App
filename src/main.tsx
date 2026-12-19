@@ -5,7 +5,19 @@ import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import { CHERRY_AUTH_CHANNEL, extractHashParams, type CherryOAuthMessage } from './lib/supabase.ts';
 import './index.css';
 
-registerSW({ immediate: true });
+if (import.meta.env.PROD) {
+  registerSW({
+    immediate: true,
+    onNeedRefresh() {},
+    onNeedReload() {},
+  });
+} else if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+  void navigator.serviceWorker.getRegistrations().then((regs) => {
+    regs.forEach((reg) => {
+      void reg.unregister();
+    });
+  });
+}
 
 // Check if this window was opened as an OAuth popup callback
 const hash = typeof window !== 'undefined' ? window.location.hash || '' : '';

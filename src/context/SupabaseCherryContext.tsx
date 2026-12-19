@@ -318,8 +318,90 @@ function mapSuspensionAppealRow(row: Record<string, any>): SuspensionAppeal {
   };
 }
 
+const NAV_STORAGE_KEY = 'cherry_nav_state_v1';
+const VALID_CLIENT_ROUTES: ClientRoute[] = [
+  'home',
+  'explore',
+  'provider-detail',
+  'bookings',
+  'messages',
+  'notifications',
+  'profile',
+];
+const VALID_PROVIDER_ROUTES: ProviderRoute[] = [
+  'dashboard',
+  'requests',
+  'bookings',
+  'earnings',
+  'profile',
+  'messages',
+  'notifications',
+];
+const VALID_ADMIN_ROUTES: AdminRoute[] = [
+  'overview',
+  'providers',
+  'users',
+  'bookings',
+  'revenue',
+  'reports',
+  'appeals',
+  'admins',
+];
+
+type PersistedNavState = {
+  uid: string;
+  clientRoute: ClientRoute;
+  providerRoute: ProviderRoute;
+  adminRoute: AdminRoute;
+  selectedProviderId: string | null;
+  activeConversationId: string | null;
+  mobileChatOpen: boolean;
+  adminViewActive: boolean;
+};
+
+function readPersistedNavState(): PersistedNavState | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.sessionStorage.getItem(NAV_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PersistedNavState>;
+    if (!parsed || typeof parsed.uid !== 'string' || !parsed.uid) return null;
+    const clientRoute = VALID_CLIENT_ROUTES.includes(parsed.clientRoute as ClientRoute)
+      ? (parsed.clientRoute as ClientRoute)
+      : 'home';
+    const providerRoute = VALID_PROVIDER_ROUTES.includes(parsed.providerRoute as ProviderRoute)
+      ? (parsed.providerRoute as ProviderRoute)
+      : 'dashboard';
+    const adminRoute = VALID_ADMIN_ROUTES.includes(parsed.adminRoute as AdminRoute)
+      ? (parsed.adminRoute as AdminRoute)
+      : 'overview';
+    return {
+      uid: parsed.uid,
+      clientRoute,
+      providerRoute,
+      adminRoute,
+      selectedProviderId: typeof parsed.selectedProviderId === 'string' ? parsed.selectedProviderId : null,
+      activeConversationId: typeof parsed.activeConversationId === 'string' ? parsed.activeConversationId : null,
+      mobileChatOpen: Boolean(parsed.mobileChatOpen),
+      adminViewActive: Boolean(parsed.adminViewActive),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function clearPersistedNavState(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.removeItem(NAV_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 export function SupabaseCherryProvider({ children }: { children: React.ReactNode }) {
   const sb = supabase!;
+  const initialNav = useMemo(() => readPersistedNavState(), []);
   const [authReady, setAuthReady] = useState(false);
   const [firebaseUser, setFirebaseUser] = useState<CherryAuthUser | null>(null);
   const [userAccount, setUserAccount] = useState<ClientProfile | null>(null);
@@ -347,12 +429,12 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
   const [suspensionAppeals, setSuspensionAppeals] = useState<SuspensionAppeal[]>([]);
   const [providerReviews, setProviderReviews] = useState<ProviderReview[]>([]);
 
-  const [clientRoute, setClientRoute] = useState<ClientRoute>('home');
-  const [providerRoute, setProviderRoute] = useState<ProviderRoute>('dashboard');
-  const [adminRoute, setAdminRoute] = useState<AdminRoute>('overview');
-  const [selectedProviderId, setSelectedProviderId] = useState<string | null>(null);
-  const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
-  const [mobileChatOpen, setMobileChatOpen] = useState(false);
+  const [clientRoute, setClientRoute] = useState<ClientRoute>(initialNav?.clientRoute ?? 'home');
+  const [providerRoute, setProviderRoute] = useState<ProviderRoute>(initialNav?.providerRoute ?? 'dashboard');
+  const [adminRoute, setAdminRoute] = useState<AdminRoute>(initialNav?.adminRoute ?? 'overview');
+  const [selectedProviderId, setSelectedProviderId] = useState<string | null>(initialNav?.selectedProviderId ?? null);
+  const [activeConversationId, setActiveConversationId] = useState<string | null>(initialNav?.activeConversationId ?? null);
+  const [mobileChatOpen, setMobileChatOpen] = useState<boolean>(initialNav?.mobileChatOpen ?? false);
   const [exploreSearchQuery, setExploreSearchQuery] = useState('');
   const [exploreCategoryFilter, setExploreCategoryFilter] = useState('All');
   const [bookingModalProviderId, setBookingModalProviderId] = useState<string | null>(null);
@@ -369,6 +451,9 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
   const seenNotifIdsRef = useRef<Record<string, boolean>>({});
   const markingReadRef = useRef<Record<string, boolean>>({});
   const markingReadCooldownRef = useRef<Record<string, number>>({});
+  const hydratedUidRef = useRef<string | null>(null);
+  const userAccountRef = useRef<ClientProfile | null>(null);
+  userAccountRef.current = userAccount;
 
   const pushToast = useCallback((toast: Omit<ToastItem, 'id'>) => {
     const id = generateId('toast');
@@ -396,6 +481,7 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
     setFirebaseUser(mappedAuth);
 
     if (!authUser || !mappedAuth) {
+      hydratedUidRef.current = null;
       setUserAccount(null);
       setNeedsOnboarding(false);
       setIsSystemAdmin(false);
@@ -414,6 +500,18 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
       seenNotifIdsRef.current = {};
       setAuthReady(true);
       return;
+    }
+
+    const storedNav = readPersistedNavState();
+    if (storedNav && storedNav.uid !== authUser.id) {
+      clearPersistedNavState();
+      setClientRoute('home');
+      setProviderRoute('dashboard');
+      setAdminRoute('overview');
+      setSelectedProviderId(null);
+      setActiveConversationId(null);
+      setMobileChatOpen(false);
+      setAdminViewActive(false);
     }
 
     try {
@@ -453,8 +551,12 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
         }
       }
       setIsSystemAdmin(adminExists);
+      if (adminExists && storedNav && storedNav.uid === authUser.id && storedNav.adminViewActive && hydratedUidRef.current !== authUser.id) {
+        setAdminViewActive(true);
+      }
 
       let userRow: Record<string, any> | null = null;
+      let userQueryFailed = false;
       try {
         const { data, error: userErr } = await sb
           .from('users')
@@ -463,6 +565,7 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
           .maybeSingle();
 
         if (userErr) {
+          userQueryFailed = true;
           console.warn('Supabase users query warning:', userErr.message);
           if (userErr.code === '42501') {
             pushToast({
@@ -475,21 +578,28 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
           userRow = data;
         }
       } catch (err) {
+        userQueryFailed = true;
         console.warn('Could not query users table:', err);
       }
 
       if (userRow) {
         const profile = mapUserRow(userRow);
+        hydratedUidRef.current = authUser.id;
         setUserAccount(profile);
         setCurrencyState(profile.preferredCurrency);
         setNeedsOnboarding(false);
+      } else if (userQueryFailed && userAccountRef.current?.id === authUser.id) {
+        // Keep the current loaded session intact during transient network blips.
       } else {
+        hydratedUidRef.current = null;
         setUserAccount(null);
         setNeedsOnboarding(true);
       }
     } catch (err) {
       console.error('Error during session hydration:', err);
-      setNeedsOnboarding(true);
+      if (userAccountRef.current?.id !== authUser.id) {
+        setNeedsOnboarding(true);
+      }
     } finally {
       setAuthReady(true);
     }
@@ -512,10 +622,19 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
       }
     });
 
-    const { data: sub } = sb.auth.onAuthStateChange((_event, session) => {
-      if (active) {
-        void hydrateUserSession(session?.user ?? null);
+    const { data: sub } = sb.auth.onAuthStateChange((event, session) => {
+      if (!active) return;
+      const nextUser = session?.user ?? null;
+      if (
+        event === 'TOKEN_REFRESHED' &&
+        nextUser &&
+        hydratedUidRef.current === nextUser.id &&
+        userAccountRef.current?.id === nextUser.id
+      ) {
+        setFirebaseUser(mapSupabaseAuthUser(nextUser));
+        return;
       }
+      void hydrateUserSession(nextUser);
     });
 
     // 1. BroadcastChannel sync (cross-tab/cross-popup on same origin, resilient to Brave shields)
@@ -1482,6 +1601,39 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
     return () => window.removeEventListener('popstate', onPopState);
   }, [authReady, firebaseUser, needsOnboarding, applyNavSnapshot]);
 
+  // Persist current route/chat selection per signed-in user so page refreshes
+  // or mobile tab reloads keep the user right where they were.
+  useEffect(() => {
+    if (typeof window === 'undefined' || !authReady || !firebaseUser?.uid || needsOnboarding) return;
+    try {
+      const payload: PersistedNavState = {
+        uid: firebaseUser.uid,
+        clientRoute,
+        providerRoute,
+        adminRoute,
+        selectedProviderId,
+        activeConversationId,
+        mobileChatOpen,
+        adminViewActive: isSystemAdmin && adminViewActive,
+      };
+      window.sessionStorage.setItem(NAV_STORAGE_KEY, JSON.stringify(payload));
+    } catch {
+      // Ignore storage quota or private-mode restrictions
+    }
+  }, [
+    authReady,
+    firebaseUser?.uid,
+    needsOnboarding,
+    clientRoute,
+    providerRoute,
+    adminRoute,
+    selectedProviderId,
+    activeConversationId,
+    mobileChatOpen,
+    isSystemAdmin,
+    adminViewActive,
+  ]);
+
   const navigateClient = useCallback(
     (
       route: ClientRoute,
@@ -2025,6 +2177,7 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
 
   const logout = useCallback(async () => {
     if (!supabase) return;
+    clearPersistedNavState();
     await sb.auth.signOut();
     pushToast({ title: 'Signed out', variant: 'info' });
   }, [sb, pushToast]);
