@@ -161,6 +161,16 @@ export async function getGatewayConfigStatus(): Promise<GatewayStatus> {
 export async function requestMpesaStkPush(payload: StkRequestPayload): Promise<StkRequestResponse> {
   const phone = normalizeKenyanPhoneNumber(payload.phoneNumber);
 
+
+  // Additional client validation: ensure phone is not empty and has reasonable length
+   if (!phone || phone.length < 10) {
+     return {
+       success: false,
+       transactionId: "",
+       message: "Phone number is too short. Please enter a valid Kenyan M-Pesa number (e.g. 0712345678 or 254712345678).",
+     };
+   }
+
   if (!isValidKenyanPhone(phone)) {
     return {
       success: false,
