@@ -209,25 +209,37 @@ export async function initiateStkPush(
     });
 
     const data = safeParseJson(await response.text());
+    const stkNested = data.data && typeof data.data === 'object' ? (data.data as Record<string, any>) : null;
+    const checkoutId =
+      stkNested?.checkout_request_id ||
+      stkNested?.CheckoutRequestID ||
+      stkNested?.checkout_id ||
+      data.checkout_request_id ||
+      data.CheckoutRequestID ||
+      data.checkout_id ||
+      '';
 
     if (
       response.ok &&
-      (data.success === true ||
-        data.status === 'success' ||
-        data.status === 'pending' ||
+      (Boolean(checkoutId) ||
         data.ResponseCode === '0' ||
         data.ResponseCode === 0 ||
-        Boolean(data.checkout_request_id) ||
-        Boolean(data.CheckoutRequestID))
+        stkNested?.ResponseCode === '0' ||
+        stkNested?.ResponseCode === 0 ||
+        data.success === true ||
+        data.status === 'success' ||
+        data.status === 'pending')
     ) {
-      const txId = String(
-        data.checkout_request_id || data.CheckoutRequestID || data.transaction_id || data.checkout_id || `GP_${Date.now()}`
-      );
+      const txId = String(checkoutId || stkNested?.transaction_id || data.transaction_id || `GP_${Date.now()}`);
       return {
         success: true,
         transactionId: txId,
-        checkoutRequestId: data.checkout_request_id || data.CheckoutRequestID || data.checkout_id,
-        message: data.message || data.CustomerMessage || `STK Push prompt sent to ${phone}. Enter your M-Pesa PIN to complete.`,
+        checkoutRequestId: checkoutId || undefined,
+        message:
+          data.message ||
+          data.CustomerMessage ||
+          stkNested?.message ||
+          `STK Push prompt sent to ${phone}. Enter your M-Pesa PIN to complete.`,
       };
     }
 
@@ -284,43 +296,115 @@ export async function queryTransactionStatus(
     const data = safeParseJson(await response.text());
 
     if (response.ok && data) {
-      const nested = data.data && typeof data.data === 'object' ? (data.data as Record<string, any>) : {};
-      const statusText = String(data.status || nested.status || '').toLowerCase();
-      const resultCode = nested.result_code ?? data.ResultCode ?? data.result_code ?? data.resultCode;
-      const resultDesc = String(nested.result_desc || data.ResultDesc || data.result_desc || data.message || '').trim();
-      const isComplete =
-        statusText === 'completed' ||
-        statusText === 'success' ||
-        statusText === 'paid' ||
-        resultCode === '0' ||
-        resultCode === 0;
+      const nested = data.data && typeof data.data === 'object' ? (data.data as Record<string, any>) : null;
+      const nestedStatus = String(
+        nested?.status ?? nested?.state ?? nested?.payment_status ?? nested?.transaction_status ?? ''
+      )
+        .trim()
+        .toLowerCase();
+      const topStatus = String(
+        data.payment_status ?? data.transaction_status ?? data.state ?? (nested ? '' : data.status) ?? ''
+      )
+        .trim()
+        .toLowerCase();
+      const statusText = nestedStatus || topStatus;
 
-      const isCancelled = statusText === 'cancelled' || statusText === 'canceled' || String(resultCode) === '1032';
-      const isTimeout = statusText === 'timeout' || String(resultCode) === '1037';
+      const rawResultCode =
+        nested?.result_code ??
+        nested?.ResultCode ??
+        nested?.resultCode ??
+        data.result_code ??
+        data.ResultCode ??
+        data.resultCode;
+      const hasResultCode = rawResultCode !== undefined && rawResultCode !== null && String(rawResultCode).trim() !== '';
+      const resultCodeStr = hasResultCode ? String(rawResultCode).trim() : '';
+
+      const resultDesc = String(
+        nested?.result_desc ??
+          nested?.ResultDesc ??
+          nested?.resultDesc ??
+          nested?.message ??
+          nested?.error ??
+          data.ResultDesc ??
+          data.result_desc ??
+          data.resultDesc ??
+          data.message ??
+          data.error ??
+          ''
+      ).trim();
+
+      const receiptRaw =
+        nested?.mpesa_receipt_number ??
+        nested?.MpesaReceiptNumber ??
+        nested?.receipt_number ??
+        nested?.receipt ??
+        data.mpesa_receipt_number ??
+        data.MpesaReceiptNumber ??
+        data.receipt_number ??
+        data.receipt ??
+        undefined;
+      const receipt = receiptRaw ? String(receiptRaw).trim() : undefined;
+
+      const isCancelled =
+        statusText === 'cancelled' ||
+        statusText === 'canceled' ||
+        statusText === 'user_cancelled' ||
+        resultCodeStr === '1032' ||
+        /cancel(l)?ed\s+by\s+user|request\s+cancel(l)?ed|user\s+cancel(l)?ed|payment\s+cancel(l)?ed/i.test(resultDesc);
+
+      const isTimeout =
+        statusText === 'timeout' ||
+        statusText === 'timed_out' ||
+        statusText === 'expired' ||
+        resultCodeStr === '1037' ||
+        /ds\s+timeout|timed?\s*out|unreachable/i.test(resultDesc);
+
       const isFailed =
-        statusText === 'failed' ||
-        isCancelled ||
-        isTimeout ||
-        (resultCode !== undefined && resultCode !== null && resultCode !== '' && String(resultCode) !== '0');
+        !isCancelled &&
+        !isTimeout &&
+        (statusText === 'failed' ||
+          statusText === 'declined' ||
+          statusText === 'rejected' ||
+          statusText === 'reversed' ||
+          statusText === 'error' ||
+          (hasResultCode && resultCodeStr !== '0') ||
+          /insufficient\s+(balance|funds)|wrong\s+pin|invalid\s+pin|transaction\s+failed|payment\s+failed|rejected/i.test(resultDesc));
+
+      const isPendingStatus =
+        !isCancelled &&
+        !isTimeout &&
+        !isFailed &&
+        (statusText === 'pending' ||
+          statusText === 'processing' ||
+          statusText === 'initiated' ||
+          statusText === 'queued' ||
+          statusText === 'waiting');
+
+      const hasPositiveCompletionSignal =
+        resultCodeStr === '0' ||
+        statusText === 'completed' ||
+        statusText === 'paid' ||
+        (statusText === 'success' && Boolean(receipt));
+
+      const isComplete = !isCancelled && !isTimeout && !isFailed && !isPendingStatus && hasPositiveCompletionSignal;
 
       const message = isComplete
         ? 'Payment confirmed and secured in Cherry escrow.'
         : isCancelled
-        ? resultDesc || 'M-Pesa prompt was cancelled.'
+        ? resultDesc || 'M-Pesa prompt was cancelled. No money was charged.'
         : isTimeout
-        ? resultDesc || 'M-Pesa prompt timed out. Please try again.'
+        ? resultDesc || 'M-Pesa prompt timed out. No money was charged — please try again.'
         : isFailed
-        ? resultDesc || 'M-Pesa payment was not completed.'
+        ? resultDesc || 'M-Pesa payment was not completed. No money was charged.'
         : undefined;
 
       return {
         success: true,
-        status: isComplete ? 'completed' : isCancelled ? 'cancelled' : isFailed ? 'failed' : 'pending',
+        status: isComplete ? 'completed' : isCancelled ? 'cancelled' : isFailed || isTimeout ? 'failed' : 'pending',
         transactionId,
-        mpesaReceiptNumber:
-          nested.mpesa_receipt_number || data.mpesa_receipt_number || data.MpesaReceiptNumber || data.receipt_number,
-        amountKes: nested.amount ?? data.amount ? Number(nested.amount ?? data.amount) : undefined,
-        phoneNumber: nested.phone_number || data.phone_number || data.phoneNumber,
+        mpesaReceiptNumber: receipt,
+        amountKes: (nested?.amount ?? data.amount) ? Number(nested?.amount ?? data.amount) : undefined,
+        phoneNumber: nested?.phone_number || data.phone_number || data.phoneNumber,
         message,
         rawResponse: data,
       };

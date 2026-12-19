@@ -232,18 +232,34 @@ serve(async (req) => {
       });
 
       const data = safeParseJson(await gatewayRes.text());
+      const stkNested = data.data && typeof data.data === 'object' ? (data.data as Record<string, any>) : null;
+      const checkoutId =
+        stkNested?.checkout_request_id ||
+        stkNested?.CheckoutRequestID ||
+        stkNested?.checkout_id ||
+        data.checkout_request_id ||
+        data.CheckoutRequestID ||
+        data.checkout_id ||
+        '';
+      const merchantId =
+        stkNested?.merchant_request_id ||
+        stkNested?.MerchantRequestID ||
+        data.merchant_request_id ||
+        data.MerchantRequestID ||
+        null;
       const ok =
         gatewayRes.ok &&
-        (data.success === true ||
-          data.status === 'success' ||
-          data.status === 'pending' ||
+        (Boolean(checkoutId) ||
           data.ResponseCode === '0' ||
           data.ResponseCode === 0 ||
-          Boolean(data.checkout_request_id) ||
-          Boolean(data.CheckoutRequestID));
+          stkNested?.ResponseCode === '0' ||
+          stkNested?.ResponseCode === 0 ||
+          data.success === true ||
+          data.status === 'success' ||
+          data.status === 'pending');
 
       const gatewayTxId = ok
-        ? String(data.checkout_request_id || data.CheckoutRequestID || data.transaction_id || data.checkout_id || '')
+        ? String(checkoutId || stkNested?.transaction_id || data.transaction_id || '')
         : '';
 
       const rawErrorMsg = String(data.detail || data.message || data.error || data.errorMessage || `HTTP ${gatewayRes.status}`);
@@ -268,8 +284,8 @@ serve(async (req) => {
         error_message: ok ? null : errorMessage,
         metadata: {
           callback_token_hash: useCustomCallback ? callbackTokenHash : null,
-          checkout_request_id: data.checkout_request_id || data.CheckoutRequestID || null,
-          merchant_request_id: data.merchant_request_id || data.MerchantRequestID || null,
+          checkout_request_id: checkoutId || null,
+          merchant_request_id: merchantId,
         },
         created_at: nowIso,
         updated_at: nowIso,
@@ -322,6 +338,13 @@ serve(async (req) => {
           transactionId: tx.id,
           mpesaReceiptNumber: tx.mpesa_receipt_number || undefined,
           amountKes: tx.amount_kes,
+          message:
+            tx.status === 'completed'
+              ? 'Payment confirmed and secured in Cherry escrow.'
+              : tx.error_message ||
+                (tx.status === 'cancelled'
+                  ? 'M-Pesa prompt was cancelled. No money was charged.'
+                  : 'M-Pesa payment was not completed.'),
         });
       }
 
@@ -340,40 +363,156 @@ serve(async (req) => {
         }),
       });
       const data = safeParseJson(await gatewayRes.text());
-      const nested = data.data && typeof data.data === 'object' ? (data.data as Record<string, any>) : {};
-      const statusText = String(data.status || nested.status || '').toLowerCase();
-      const resultCode = nested.result_code ?? data.ResultCode ?? data.result_code ?? data.resultCode;
-      const resultDesc = String(nested.result_desc || data.ResultDesc || data.result_desc || data.message || '').trim();
+      const nested = data.data && typeof data.data === 'object' ? (data.data as Record<string, any>) : null;
+
+      // IMPORTANT: Read the INNER transaction status first. GiftedPay wraps HTTP responses in
+      // { status: "success", data: { status: "cancelled", result_code: "1032", ... } }.
+      // Never treat the outer API wrapper's "success" as a completed M-Pesa payment.
+      const nestedStatus = String(
+        nested?.status ?? nested?.state ?? nested?.payment_status ?? nested?.transaction_status ?? ''
+      )
+        .trim()
+        .toLowerCase();
+      const topStatus = String(
+        data.payment_status ?? data.transaction_status ?? data.state ?? (nested ? '' : data.status) ?? ''
+      )
+        .trim()
+        .toLowerCase();
+      const statusText = nestedStatus || topStatus;
+
+      const rawResultCode =
+        nested?.result_code ??
+        nested?.ResultCode ??
+        nested?.resultCode ??
+        data.result_code ??
+        data.ResultCode ??
+        data.resultCode;
+      const hasResultCode = rawResultCode !== undefined && rawResultCode !== null && String(rawResultCode).trim() !== '';
+      const resultCodeStr = hasResultCode ? String(rawResultCode).trim() : '';
+
+      const resultDesc = String(
+        nested?.result_desc ??
+          nested?.ResultDesc ??
+          nested?.resultDesc ??
+          nested?.message ??
+          nested?.error ??
+          data.ResultDesc ??
+          data.result_desc ??
+          data.resultDesc ??
+          data.message ??
+          data.error ??
+          ''
+      ).trim();
+
+      const receiptRaw =
+        nested?.mpesa_receipt_number ??
+        nested?.MpesaReceiptNumber ??
+        nested?.receipt_number ??
+        nested?.receipt ??
+        data.mpesa_receipt_number ??
+        data.MpesaReceiptNumber ??
+        data.receipt_number ??
+        data.receipt ??
+        null;
+      const receipt = receiptRaw ? String(receiptRaw).trim() : null;
+
+      const paidAmountRaw = nested?.amount ?? nested?.Amount ?? data.amount ?? data.Amount;
+      const paidAmount =
+        paidAmountRaw !== undefined && paidAmountRaw !== null && Number.isFinite(Number(paidAmountRaw))
+          ? Number(paidAmountRaw)
+          : null;
+
+      const isCancelled =
+        statusText === 'cancelled' ||
+        statusText === 'canceled' ||
+        statusText === 'user_cancelled' ||
+        resultCodeStr === '1032' ||
+        /cancel(l)?ed\s+by\s+user|request\s+cancel(l)?ed|user\s+cancel(l)?ed|payment\s+cancel(l)?ed/i.test(resultDesc);
+
+      const isTimeout =
+        statusText === 'timeout' ||
+        statusText === 'timed_out' ||
+        statusText === 'expired' ||
+        resultCodeStr === '1037' ||
+        /ds\s+timeout|timed?\s*out|unreachable/i.test(resultDesc);
+
+      const isFailed =
+        !isCancelled &&
+        !isTimeout &&
+        (statusText === 'failed' ||
+          statusText === 'declined' ||
+          statusText === 'rejected' ||
+          statusText === 'reversed' ||
+          statusText === 'error' ||
+          (hasResultCode && resultCodeStr !== '0') ||
+          /insufficient\s+(balance|funds)|wrong\s+pin|invalid\s+pin|transaction\s+failed|payment\s+failed|rejected/i.test(resultDesc));
+
+      const isPendingStatus =
+        !isCancelled &&
+        !isTimeout &&
+        !isFailed &&
+        (statusText === 'pending' ||
+          statusText === 'processing' ||
+          statusText === 'initiated' ||
+          statusText === 'queued' ||
+          statusText === 'waiting');
+
+      const hasPositiveCompletionSignal =
+        resultCodeStr === '0' ||
+        statusText === 'completed' ||
+        statusText === 'paid' ||
+        (statusText === 'success' && Boolean(receipt));
 
       const isComplete =
         gatewayRes.ok &&
-        (statusText === 'completed' ||
-          statusText === 'success' ||
-          statusText === 'paid' ||
-          resultCode === '0' ||
-          resultCode === 0);
-      const isCancelled = statusText === 'cancelled' || statusText === 'canceled' || String(resultCode) === '1032';
-      const isTimeout = statusText === 'timeout' || String(resultCode) === '1037';
-      const isFailed =
-        statusText === 'failed' ||
-        isCancelled ||
-        isTimeout ||
-        (resultCode !== undefined && resultCode !== null && resultCode !== '' && String(resultCode) !== '0');
-
-      const receipt =
-        nested.mpesa_receipt_number ||
-        data.mpesa_receipt_number ||
-        data.MpesaReceiptNumber ||
-        data.receipt_number ||
-        null;
+        !isCancelled &&
+        !isTimeout &&
+        !isFailed &&
+        !isPendingStatus &&
+        hasPositiveCompletionSignal;
 
       if (isComplete) {
         const nowIso = new Date().toISOString();
-        await admin
+        if (paidAmount !== null && Math.round(paidAmount) < Number(tx.amount_kes)) {
+          const mismatchMsg = `Paid amount (KSh ${Math.round(paidAmount)}) is less than required amount (KSh ${tx.amount_kes}). Escrow was not funded.`;
+          await admin
+            .from('payment_transactions')
+            .update({ status: 'failed', error_message: mismatchMsg, updated_at: nowIso })
+            .eq('id', tx.id)
+            .eq('status', 'pending');
+          return json({ success: true, status: 'failed', transactionId: tx.id, message: mismatchMsg });
+        }
+
+        const { data: transitioned } = await admin
           .from('payment_transactions')
           .update({ status: 'completed', mpesa_receipt_number: receipt, updated_at: nowIso })
           .eq('id', tx.id)
-          .eq('status', 'pending');
+          .eq('status', 'pending')
+          .select('id')
+          .maybeSingle();
+
+        if (!transitioned) {
+          const { data: latest } = await admin
+            .from('payment_transactions')
+            .select('status, mpesa_receipt_number, error_message, amount_kes')
+            .eq('id', tx.id)
+            .maybeSingle();
+          const actualStatus = latest?.status || tx.status;
+          return json({
+            success: true,
+            status: actualStatus,
+            transactionId: tx.id,
+            mpesaReceiptNumber: latest?.mpesa_receipt_number || undefined,
+            amountKes: latest?.amount_kes ?? tx.amount_kes,
+            message:
+              actualStatus === 'completed'
+                ? 'Payment confirmed and secured in Cherry escrow.'
+                : latest?.error_message ||
+                  (actualStatus === 'cancelled'
+                    ? 'M-Pesa prompt was cancelled. No money was charged.'
+                    : 'M-Pesa payment was not completed. No money was charged.'),
+          });
+        }
 
         if (tx.payment_request_id) {
           const { data: pr } = await admin
@@ -383,7 +522,7 @@ serve(async (req) => {
             .maybeSingle();
 
           if (pr && pr.status === 'requested') {
-            await admin
+            const { data: updatedPr } = await admin
               .from('payment_requests')
               .update({
                 status: 'held_in_escrow',
@@ -393,55 +532,59 @@ serve(async (req) => {
                 updated_at: nowIso,
               })
               .eq('id', pr.id)
-              .eq('status', 'requested');
-
-            if (pr.booking_id) {
-              await admin
-                .from('bookings')
-                .update({ escrow_status: 'held_in_escrow', updated_at: nowIso })
-                .eq('id', pr.booking_id);
-            }
-
-            const systemText = `Payment of KSh ${Number(pr.amount_kes).toLocaleString()} via M-Pesa${receipt ? ` (${receipt})` : ''} received. Cherry is holding these funds safely in escrow and will release payout after the service is completed.`;
-            await admin.from('messages').insert({
-              id: `msg_${Date.now()}_${randomHex(3)}`,
-              conversation_id: pr.conversation_id,
-              sender_id: pr.client_id,
-              sender_role: 'system',
-              message_type: 'system',
-              payment_request_id: pr.id,
-              text: systemText,
-              read: false,
-              created_at: nowIso,
-            });
-            const { data: conv } = await admin
-              .from('conversations')
-              .select('unread_by_provider')
-              .eq('id', pr.conversation_id)
+              .eq('status', 'requested')
+              .select('id')
               .maybeSingle();
-            await admin
-              .from('conversations')
-              .update({
-                last_message_text: systemText.slice(0, 600),
-                last_message_sender_id: pr.client_id,
-                unread_by_provider: Number(conv?.unread_by_provider || 0) + 1,
+
+            if (updatedPr) {
+              if (pr.booking_id) {
+                await admin
+                  .from('bookings')
+                  .update({ escrow_status: 'held_in_escrow', updated_at: nowIso })
+                  .eq('id', pr.booking_id);
+              }
+
+              const systemText = `Payment of KSh ${Number(pr.amount_kes).toLocaleString()} via M-Pesa${receipt ? ` (${receipt})` : ''} received. Cherry is holding these funds safely in escrow and will release payout after the service is completed.`;
+              await admin.from('messages').insert({
+                id: `msg_${Date.now()}_${randomHex(3)}`,
+                conversation_id: pr.conversation_id,
+                sender_id: pr.client_id,
+                sender_role: 'system',
+                message_type: 'system',
+                payment_request_id: pr.id,
+                text: systemText,
+                read: false,
+                created_at: nowIso,
+              });
+              const { data: conv } = await admin
+                .from('conversations')
+                .select('unread_by_provider')
+                .eq('id', pr.conversation_id)
+                .maybeSingle();
+              await admin
+                .from('conversations')
+                .update({
+                  last_message_text: systemText.slice(0, 600),
+                  last_message_sender_id: pr.client_id,
+                  unread_by_provider: Number(conv?.unread_by_provider || 0) + 1,
+                  updated_at: nowIso,
+                })
+                .eq('id', pr.conversation_id);
+              await admin.from('notifications').insert({
+                id: `ntf_${Date.now()}_${randomHex(3)}`,
+                sender_id: pr.client_id,
+                recipient_id: pr.provider_owner_uid,
+                recipient_role: 'provider',
+                type: 'payment',
+                title: 'Payment held in Cherry escrow',
+                body: `${pr.client_name} paid KSh ${Number(pr.amount_kes).toLocaleString()} via M-Pesa. Funds release after service completion.`,
+                read: false,
+                related_conversation_id: pr.conversation_id,
+                related_booking_id: pr.booking_id ?? null,
+                created_at: nowIso,
                 updated_at: nowIso,
-              })
-              .eq('id', pr.conversation_id);
-            await admin.from('notifications').insert({
-              id: `ntf_${Date.now()}_${randomHex(3)}`,
-              sender_id: pr.client_id,
-              recipient_id: pr.provider_owner_uid,
-              recipient_role: 'provider',
-              type: 'payment',
-              title: 'Payment held in Cherry escrow',
-              body: `${pr.client_name} paid KSh ${Number(pr.amount_kes).toLocaleString()} via M-Pesa. Funds release after service completion.`,
-              read: false,
-              related_conversation_id: pr.conversation_id,
-              related_booking_id: pr.booking_id ?? null,
-              created_at: nowIso,
-              updated_at: nowIso,
-            });
+              });
+            }
           }
         } else if (tx.booking_id) {
           await admin
@@ -456,18 +599,19 @@ serve(async (req) => {
           transactionId: tx.id,
           mpesaReceiptNumber: receipt || undefined,
           amountKes: tx.amount_kes,
+          message: 'Payment confirmed and secured in Cherry escrow.',
         });
       }
 
-      if (isFailed) {
+      if (isCancelled || isTimeout || isFailed) {
         const finalStatus = isCancelled ? 'cancelled' : 'failed';
         const failMessage =
           resultDesc ||
           (isCancelled
-            ? 'M-Pesa prompt was cancelled.'
+            ? 'M-Pesa prompt was cancelled. No money was charged.'
             : isTimeout
-            ? 'M-Pesa prompt timed out. Please try again.'
-            : 'M-Pesa payment was not completed.');
+            ? 'M-Pesa prompt timed out. No money was charged — please try again.'
+            : 'M-Pesa payment was not completed. No money was charged.');
         await admin
           .from('payment_transactions')
           .update({

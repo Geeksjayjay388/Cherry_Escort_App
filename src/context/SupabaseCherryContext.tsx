@@ -3935,14 +3935,16 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
         void refreshActiveMessages();
         void refreshConversations();
         void refreshPaymentTransactions();
+      } else if (res.status === 'cancelled' || res.status === 'failed') {
+        void refreshPaymentTransactions();
       }
       const message =
         res.status === 'completed'
           ? 'Payment confirmed and secured in Cherry escrow.'
           : res.status === 'cancelled'
-          ? res.message || 'M-Pesa prompt was cancelled.'
+          ? res.message || 'M-Pesa payment was cancelled. No money was charged.'
           : res.status === 'failed'
-          ? res.message || 'M-Pesa payment failed. Please try again.'
+          ? res.message || 'M-Pesa payment failed. No money was charged — please try again.'
           : 'Waiting for you to enter your M-Pesa PIN...';
       return {
         success: res.success,

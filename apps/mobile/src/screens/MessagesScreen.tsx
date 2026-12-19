@@ -47,6 +47,7 @@ import {
   X,
 } from 'lucide-react-native';
 import { useCherry } from '../context/MobileCherryContext';
+import { supabase } from '../lib/supabase';
 import { loadChatMediaAttachmentUrl, type MobileMediaAsset } from '../lib/chatMedia';
 import type { PaymentRequest } from '../types';
 import { isValidKenyanPhone } from '../utils/mpesa';
@@ -279,8 +280,12 @@ export function MessagesScreen() {
   const [processingPayment, setProcessingPayment] = useState(false);
   const [pendingStkTxId, setPendingStkTxId] = useState<string | null>(null);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
+  const [checkoutErrorStatus, setCheckoutErrorStatus] = useState<'cancelled' | 'failed' | null>(null);
   const [checkingStkStatus, setCheckingStkStatus] = useState(false);
   const [releasingId, setReleasingId] = useState<string | null>(null);
+  const [latestAttemptByPrId, setLatestAttemptByPrId] = useState<
+    Record<string, { status: 'pending' | 'completed' | 'failed' | 'cancelled'; message?: string; updatedAt: string }>
+  >({});
   const [keyboardVisible, setKeyboardVisible] = useState(false);
   const [androidKeyboardInset, setAndroidKeyboardInset] = useState(0);
   const [attachmentsOpen, setAttachmentsOpen] = useState(false);
@@ -636,8 +641,48 @@ export function MessagesScreen() {
     setCheckoutTarget(null);
     setPendingStkTxId(null);
     setCheckoutError(null);
+    setCheckoutErrorStatus(null);
     setCheckingStkStatus(false);
   };
+
+  useEffect(() => {
+    if (!supabase || !currentConv || !mobileChatOpen) return;
+    const reqIds = paymentRequests
+      .filter((pr) => pr.conversationId === currentConv.id && pr.status === 'requested')
+      .map((pr) => pr.id);
+    if (reqIds.length === 0) return;
+    let active = true;
+    void supabase
+      .from('payment_transactions')
+      .select('payment_request_id, status, error_message, updated_at')
+      .in('payment_request_id', reqIds)
+      .eq('transaction_type', 'stk_push')
+      .order('updated_at', { ascending: false })
+      .then(({ data }) => {
+        if (!active || !data) return;
+        const nextMap: Record<
+          string,
+          { status: 'pending' | 'completed' | 'failed' | 'cancelled'; message?: string; updatedAt: string }
+        > = {};
+        for (const row of data as Array<{
+          payment_request_id: string | null;
+          status: 'pending' | 'completed' | 'failed' | 'cancelled';
+          error_message: string | null;
+          updated_at: string;
+        }>) {
+          if (!row.payment_request_id || nextMap[row.payment_request_id]) continue;
+          nextMap[row.payment_request_id] = {
+            status: row.status,
+            message: row.error_message || undefined,
+            updatedAt: row.updated_at,
+          };
+        }
+        setLatestAttemptByPrId((prev) => ({ ...prev, ...nextMap }));
+      });
+    return () => {
+      active = false;
+    };
+  }, [currentConv?.id, mobileChatOpen, paymentRequests]);
 
   useEffect(() => {
     if (!checkoutTarget) return;
@@ -650,6 +695,7 @@ export function MessagesScreen() {
   useEffect(() => {
     if (!pendingStkTxId || !checkoutTarget) return;
     let cancelled = false;
+    const targetPrId = checkoutTarget.id;
     const timer = setInterval(() => {
       void verifyMpesaStkTransaction(pendingStkTxId).then((res) => {
         if (cancelled) return;
@@ -657,8 +703,14 @@ export function MessagesScreen() {
           pushToast({ title: 'Payment confirmed', description: res.message, variant: 'success' });
           resetCheckoutModal();
         } else if (res.status === 'cancelled' || res.status === 'failed') {
+          const finalStatus = res.status === 'cancelled' ? 'cancelled' : 'failed';
           setPendingStkTxId(null);
+          setCheckoutErrorStatus(finalStatus);
           setCheckoutError(res.message);
+          setLatestAttemptByPrId((prev) => ({
+            ...prev,
+            [targetPrId]: { status: finalStatus, message: res.message, updatedAt: new Date().toISOString() },
+          }));
         }
       });
     }, 4000);
@@ -671,6 +723,7 @@ export function MessagesScreen() {
   const handleConfirmEscrowPayment = async () => {
     if (!checkoutTarget || processingPayment) return;
     setCheckoutError(null);
+    setCheckoutErrorStatus(null);
 
     if (!isValidKenyanPhone(mpesaPhone)) {
       setCheckoutError('Enter a valid Kenyan M-Pesa phone number (e.g. 0712345678 or 254712345678).');
@@ -681,9 +734,16 @@ export function MessagesScreen() {
     try {
       const res = await payEscrowPaymentRequestWithStk(checkoutTarget.id, mpesaPhone.trim());
       if (!res.success) {
+        setCheckoutErrorStatus('failed');
         setCheckoutError(res.message || 'Could not initiate M-Pesa STK Push.');
         return;
       }
+      setLatestAttemptByPrId((prev) => {
+        if (!prev[checkoutTarget.id]) return prev;
+        const next = { ...prev };
+        delete next[checkoutTarget.id];
+        return next;
+      });
       setPendingStkTxId(res.transactionId);
     } finally {
       setProcessingPayment(false);
@@ -692,16 +752,26 @@ export function MessagesScreen() {
 
   const handleManualVerifyStk = async () => {
     if (!pendingStkTxId || checkingStkStatus) return;
+    const targetPrId = checkoutTarget?.id;
     setCheckingStkStatus(true);
     setCheckoutError(null);
+    setCheckoutErrorStatus(null);
     try {
       const res = await verifyMpesaStkTransaction(pendingStkTxId);
       if (res.status === 'completed') {
         pushToast({ title: 'Payment confirmed', description: res.message, variant: 'success' });
         resetCheckoutModal();
       } else if (res.status === 'cancelled' || res.status === 'failed') {
+        const finalStatus = res.status === 'cancelled' ? 'cancelled' : 'failed';
         setPendingStkTxId(null);
+        setCheckoutErrorStatus(finalStatus);
         setCheckoutError(res.message);
+        if (targetPrId) {
+          setLatestAttemptByPrId((prev) => ({
+            ...prev,
+            [targetPrId]: { status: finalStatus, message: res.message, updatedAt: new Date().toISOString() },
+          }));
+        }
       } else {
         setCheckoutError('Still waiting for M-Pesa PIN confirmation. Enter your PIN on your phone and check again.');
       }
@@ -1182,6 +1252,9 @@ export function MessagesScreen() {
               // Interactive Cherry Escrow Bubble
               if (msg.messageType === 'payment_request' && msg.paymentRequestId) {
                 const pr = paymentRequests.find((p) => p.id === msg.paymentRequestId);
+                const latestAttempt = pr ? latestAttemptByPrId[pr.id] : undefined;
+                const wasCancelled = pr?.status === 'requested' && latestAttempt?.status === 'cancelled';
+                const wasFailed = pr?.status === 'requested' && latestAttempt?.status === 'failed';
                 const isMine = msg.senderId === uid;
                 return (
                   <View
@@ -1206,8 +1279,8 @@ export function MessagesScreen() {
                               ? { backgroundColor: 'rgba(251,191,36,0.2)', borderColor: 'rgba(252,211,77,0.35)' }
                               : pr?.status === 'released'
                               ? { backgroundColor: 'rgba(52,211,153,0.2)', borderColor: 'rgba(110,231,183,0.35)' }
-                              : pr?.status === 'declined'
-                              ? { backgroundColor: 'rgba(244,63,94,0.2)', borderColor: 'rgba(253,164,175,0.35)' }
+                              : pr?.status === 'declined' || wasCancelled || wasFailed
+                              ? { backgroundColor: 'rgba(244,63,94,0.28)', borderColor: 'rgba(253,164,175,0.48)' }
                               : { backgroundColor: 'rgba(244,46,133,0.28)', borderColor: 'rgba(244,46,133,0.45)' },
                           ]}
                         >
@@ -1220,6 +1293,10 @@ export function MessagesScreen() {
                               ? 'Released'
                               : pr.status === 'declined'
                               ? 'Declined'
+                              : wasCancelled
+                              ? 'Cancelled'
+                              : wasFailed
+                              ? 'Failed'
                               : 'Awaiting payment'}
                           </Text>
                         </View>
@@ -1243,24 +1320,52 @@ export function MessagesScreen() {
 
                             {pr.status === 'requested' && (
                               <>
-                                <View style={styles.escrowGuaranteeRow}>
-                                  <ShieldCheck size={13} color="#FF8DB7" style={{ marginTop: 2 }} />
-                                  <Text style={styles.escrowGuaranteeText}>
-                                    Money paid is held safely by Cherry and released only after the service is completed.
-                                  </Text>
-                                </View>
+                                {wasCancelled || wasFailed ? (
+                                  <View
+                                    style={{
+                                      borderRadius: 12,
+                                      backgroundColor: 'rgba(244,63,94,0.2)',
+                                      borderWidth: 1,
+                                      borderColor: 'rgba(253,164,175,0.42)',
+                                      padding: 10,
+                                      gap: 3,
+                                    }}
+                                  >
+                                    <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#FFE4E6' }}>
+                                      {wasCancelled ? 'Payment cancelled' : 'Payment not completed'}
+                                    </Text>
+                                    <Text style={{ fontSize: 11, color: '#FECDD3', lineHeight: 16 }}>
+                                      {latestAttempt?.message ||
+                                        (wasCancelled
+                                          ? 'M-Pesa prompt was cancelled. No money was charged or held in Cherry escrow.'
+                                          : 'M-Pesa payment failed. No money was charged or held in Cherry escrow.')}
+                                    </Text>
+                                  </View>
+                                ) : (
+                                  <View style={styles.escrowGuaranteeRow}>
+                                    <ShieldCheck size={13} color="#FF8DB7" style={{ marginTop: 2 }} />
+                                    <Text style={styles.escrowGuaranteeText}>
+                                      Money paid is held safely by Cherry and released only after the service is completed.
+                                    </Text>
+                                  </View>
+                                )}
                                 {pr.clientId === uid ? (
                                   <View style={styles.escrowBtnRow}>
                                     <Pressable
                                       onPress={() => {
                                         setCheckoutError(null);
+                                        setCheckoutErrorStatus(null);
                                         setPendingStkTxId(null);
                                         setMpesaPhone((prev) => prev || userAccount?.phone || '');
                                         setCheckoutTarget(pr);
                                       }}
                                       style={styles.escrowPayBtn}
                                     >
-                                      <Text style={styles.escrowPayBtnText}>Pay &amp; Hold in Escrow</Text>
+                                      <Text style={styles.escrowPayBtnText}>
+                                        {wasCancelled || wasFailed
+                                          ? 'Retry M-Pesa Payment'
+                                          : 'Pay & Hold in Escrow'}
+                                      </Text>
                                     </Pressable>
                                     <Pressable
                                       onPress={() => void declinePaymentRequest(pr.id)}
@@ -1271,7 +1376,11 @@ export function MessagesScreen() {
                                   </View>
                                 ) : (
                                   <Text style={styles.escrowWaitText}>
-                                    Waiting for {pr.clientName} to pay into Cherry escrow...
+                                    {wasCancelled
+                                      ? `${pr.clientName} cancelled the M-Pesa prompt. No funds are held in escrow yet.`
+                                      : wasFailed
+                                      ? `Payment from ${pr.clientName} did not go through. No funds are held in escrow yet.`
+                                      : `Waiting for ${pr.clientName} to pay into Cherry escrow...`}
                                   </Text>
                                 )}
                               </>
@@ -2002,8 +2111,19 @@ export function MessagesScreen() {
                         backgroundColor: '#FFF1F2',
                         paddingHorizontal: 12,
                         paddingVertical: 10,
+                        gap: 2,
                       }}
                     >
+                      {checkoutErrorStatus === 'cancelled' && (
+                        <Text style={{ fontSize: 12.5, fontWeight: '700', color: '#881337' }}>
+                          Payment Cancelled
+                        </Text>
+                      )}
+                      {checkoutErrorStatus === 'failed' && (
+                        <Text style={{ fontSize: 12.5, fontWeight: '700', color: '#881337' }}>
+                          Payment Not Completed
+                        </Text>
+                      )}
                       <Text style={{ fontSize: 12, color: '#9F1239', lineHeight: 17 }}>{checkoutError}</Text>
                     </View>
                   )}

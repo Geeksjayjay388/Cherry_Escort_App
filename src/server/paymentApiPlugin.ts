@@ -277,7 +277,7 @@ export function paymentApiPlugin(options: PaymentApiPluginOptions = {}): Plugin 
             if (supabaseAdmin) {
               const { data: tx } = await supabaseAdmin
                 .from('payment_transactions')
-                .select('id, user_id, status, gifted_transaction_id, mpesa_receipt_number, amount_kes, phone_number')
+                .select('id, user_id, status, gifted_transaction_id, mpesa_receipt_number, amount_kes, phone_number, error_message')
                 .eq('id', transactionId)
                 .maybeSingle();
 
@@ -292,6 +292,7 @@ export function paymentApiPlugin(options: PaymentApiPluginOptions = {}): Plugin 
                     transactionId: tx.id,
                     mpesaReceiptNumber: tx.mpesa_receipt_number || undefined,
                     amountKes: tx.amount_kes,
+                    message: 'Payment confirmed and secured in Cherry escrow.',
                   });
                 }
                 if (tx.status === 'failed' || tx.status === 'cancelled') {
@@ -299,6 +300,11 @@ export function paymentApiPlugin(options: PaymentApiPluginOptions = {}): Plugin 
                     success: true,
                     status: tx.status,
                     transactionId: tx.id,
+                    message:
+                      tx.error_message ||
+                      (tx.status === 'cancelled'
+                        ? 'M-Pesa prompt was cancelled. No money was charged.'
+                        : 'M-Pesa payment was not completed. No money was charged.'),
                   });
                 }
                 if (tx.gifted_transaction_id) {
