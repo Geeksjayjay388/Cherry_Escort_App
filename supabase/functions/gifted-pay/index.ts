@@ -311,7 +311,7 @@ serve(async (req) => {
 
       if (!tx) return json({ success: false, status: 'pending', transactionId: txId, message: 'Transaction not found.' }, 404);
       if (tx.user_id !== user.id) {
-        const { data: adminRow } = await admin.from('admins').select('id').eq('id', user.id).maybeSingle();
+        const { data: adminRow } = await admin.from('admins').select('user_id').eq('user_id', user.id).maybeSingle();
         if (!adminRow) return json({ success: false, status: 'pending', message: 'Forbidden.' }, 403);
       }
 
@@ -529,7 +529,7 @@ serve(async (req) => {
         return json({ success: false, code: 'PAYMENT_GATEWAY_NOT_CONFIGURED', message: 'M-Pesa payment gateway is not configured.' }, 503);
       }
 
-      const { data: adminRow } = await admin.from('admins').select('id').eq('id', user.id).maybeSingle();
+      const { data: adminRow } = await admin.from('admins').select('user_id').eq('user_id', user.id).maybeSingle();
       if (!adminRow) {
         return json({ success: false, message: 'Admin privileges required for refunds.' }, 403);
       }

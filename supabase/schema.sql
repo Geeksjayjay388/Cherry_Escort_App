@@ -398,7 +398,7 @@ create policy "admins_manage" on public.admins for all using (public.is_admin())
 
 create policy "users_select_own_or_admin" on public.users for select using (auth.uid() = id or public.is_admin());
 create policy "users_insert_self" on public.users for insert with check (auth.uid() = id and is_verified = false and account_status = 'active');
-create policy "users_update_self_or_admin" on public.users for update using (auth.uid() = id or public.is_admin());
+create policy "users_update_self_or_admin" on public.users for update using (auth.uid() = id or public.is_admin()) with check (auth.uid() = id or public.is_admin());
 create policy "users_delete_admin" on public.users for delete using (public.is_admin());
 
 create policy "providers_read_active" on public.providers for select using (auth.role() = 'authenticated' and (account_status = 'active' or owner_uid = auth.uid() or public.is_admin()));

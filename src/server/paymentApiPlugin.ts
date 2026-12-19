@@ -371,8 +371,8 @@ export function paymentApiPlugin(options: PaymentApiPluginOptions = {}): Plugin 
 
             const { data: adminRow } = await supabaseAdmin
               .from('admins')
-              .select('id')
-              .eq('id', user.id)
+              .select('user_id')
+              .eq('user_id', user.id)
               .maybeSingle();
             if (!adminRow) {
               return sendJsonResponse(res, 403, { success: false, message: 'Admin privileges required for refunds.' });

@@ -2254,9 +2254,16 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
       phone?: string;
     }) => {
       if (!sb) return;
-      const { data: sessionRes } = await sb.auth.getUser();
+      const { data: sessionRes, error: authUserErr } = await sb.auth.getUser();
       const user = sessionRes.user;
-      if (!user) return;
+      if (authUserErr || !user) {
+        pushToast({
+          title: 'Session expired',
+          description: authUserErr?.message || 'Please sign in again to finish creating your account.',
+          variant: 'error',
+        });
+        return;
+      }
 
       setOnboardingSaving(true);
       try {
@@ -2278,43 +2285,73 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
             ? user.user_metadata.picture
             : null;
 
-        const { error: userInsertErr } = await sb.from('users').upsert(
-          {
-            id: user.id,
-            role: payload.role,
-            display_name: cleanName,
-            email: (user.email || '').slice(0, 160),
-            phone: (payload.phone || '').slice(0, 40),
-            initials,
-            avatar_url: avatarMeta ? avatarMeta.slice(0, 500) : null,
-            neighborhood: payload.neighborhood,
-            city: getKenyaCityLabel(payload.neighborhood),
-            bio: (payload.bio || '').trim().slice(0, 600),
-            age_confirmed: true,
-            is_verified: false,
-            account_status: 'active',
-            preferred_currency: currency,
-            saved_provider_ids: [],
-            recently_viewed_ids: [],
-            blocked_ids: [],
-            privacy: {
-              discreetBillingDescriptor: true,
-              hideLastSeen: false,
-              requireMutualLocationConsent: true,
-              allowProfilePreviewToProviders: true,
-            },
-            security: {
-              twoFactorEnabled: false,
-              loginAlerts: true,
-              autoLockMinutes: 30,
-            },
-            trusted_contact: { name: '', phone: '' },
-            created_at: nowIso,
-            updated_at: nowIso,
-          },
-          { onConflict: 'id' }
-        );
+        const { data: existingUser, error: existingUserErr } = await sb
+          .from('users')
+          .select('id')
+          .eq('id', user.id)
+          .maybeSingle();
 
+        if (existingUserErr) {
+          pushToast({
+            title: 'Could not verify account',
+            description: existingUserErr.message,
+            variant: 'error',
+          });
+          return;
+        }
+
+        const userWriteRes = existingUser
+          ? await sb
+              .from('users')
+              .update({
+                role: payload.role,
+                display_name: cleanName,
+                email: (user.email || '').slice(0, 160),
+                phone: (payload.phone || '').slice(0, 40),
+                initials,
+                avatar_url: avatarMeta ? avatarMeta.slice(0, 500) : null,
+                neighborhood: payload.neighborhood,
+                city: getKenyaCityLabel(payload.neighborhood),
+                bio: (payload.bio || '').trim().slice(0, 600),
+                preferred_currency: currency,
+                updated_at: nowIso,
+              })
+              .eq('id', user.id)
+          : await sb.from('users').insert({
+              id: user.id,
+              role: payload.role,
+              display_name: cleanName,
+              email: (user.email || '').slice(0, 160),
+              phone: (payload.phone || '').slice(0, 40),
+              initials,
+              avatar_url: avatarMeta ? avatarMeta.slice(0, 500) : null,
+              neighborhood: payload.neighborhood,
+              city: getKenyaCityLabel(payload.neighborhood),
+              bio: (payload.bio || '').trim().slice(0, 600),
+              age_confirmed: true,
+              is_verified: false,
+              account_status: 'active',
+              preferred_currency: currency,
+              saved_provider_ids: [],
+              recently_viewed_ids: [],
+              blocked_ids: [],
+              privacy: {
+                discreetBillingDescriptor: true,
+                hideLastSeen: false,
+                requireMutualLocationConsent: true,
+                allowProfilePreviewToProviders: true,
+              },
+              security: {
+                twoFactorEnabled: false,
+                loginAlerts: true,
+                autoLockMinutes: 30,
+              },
+              trusted_contact: { name: '', phone: '' },
+              created_at: nowIso,
+              updated_at: nowIso,
+            });
+
+        const userInsertErr = userWriteRes.error;
         if (userInsertErr) {
           pushToast({
             title: 'Could not save account',
@@ -2325,45 +2362,75 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
         }
 
         if (payload.role === 'provider') {
-          const { error: provInsertErr } = await sb.from('providers').upsert(
-            {
-              id: user.id,
-              owner_uid: user.id,
-              display_name: cleanName,
-              age: Math.max(18, Math.min(99, payload.age)),
-              headline: cleanName,
-              short_bio: (payload.bio?.trim() || '').slice(0, 320),
-              full_bio: (payload.bio?.trim() || '').slice(0, 2000),
-              neighborhood: payload.neighborhood,
-              city: getKenyaCityLabel(payload.neighborhood),
-              lat: coords.lat,
-              lng: coords.lng,
-              starting_price_kes: 0,
-              rating: 0,
-              review_count: 0,
-              profile_views: 0,
-              is_online: false,
-              availability_label: 'Not available',
-              is_featured: false,
-              is_discreet_portfolio: false,
-              verification_status: 'pending',
-              account_status: 'active',
-              joined_date: new Date().toLocaleDateString('en-US', { month: 'short', year: 'numeric' }),
-              response_time: 'New member',
-              languages: [],
-              service_areas: [payload.neighborhood],
-              durations: [],
-              boundaries: [],
-              categories: [],
-              photos: [],
-              services: [],
-              availability: [],
-              cancellation_policy: '',
-              created_at: nowIso,
-              updated_at: nowIso,
-            },
-            { onConflict: 'id' }
-          );
+          const { data: existingProvider, error: existingProviderErr } = await sb
+            .from('providers')
+            .select('id')
+            .eq('id', user.id)
+            .maybeSingle();
+
+          if (existingProviderErr) {
+            pushToast({
+              title: 'Could not verify companion profile',
+              description: existingProviderErr.message,
+              variant: 'error',
+            });
+            return;
+          }
+
+          const provWriteRes = existingProvider
+            ? await sb
+                .from('providers')
+                .update({
+                  display_name: cleanName,
+                  age: Math.max(18, Math.min(99, payload.age)),
+                  headline: cleanName,
+                  short_bio: (payload.bio?.trim() || '').slice(0, 320),
+                  full_bio: (payload.bio?.trim() || '').slice(0, 2000),
+                  neighborhood: payload.neighborhood,
+                  city: getKenyaCityLabel(payload.neighborhood),
+                  lat: coords.lat,
+                  lng: coords.lng,
+                  updated_at: nowIso,
+                })
+                .eq('id', user.id)
+            : await sb.from('providers').insert({
+                id: user.id,
+                owner_uid: user.id,
+                display_name: cleanName,
+                age: Math.max(18, Math.min(99, payload.age)),
+                headline: cleanName,
+                short_bio: (payload.bio?.trim() || '').slice(0, 320),
+                full_bio: (payload.bio?.trim() || '').slice(0, 2000),
+                neighborhood: payload.neighborhood,
+                city: getKenyaCityLabel(payload.neighborhood),
+                lat: coords.lat,
+                lng: coords.lng,
+                starting_price_kes: 0,
+                rating: 0,
+                review_count: 0,
+                profile_views: 0,
+                is_online: false,
+                availability_label: 'Not available',
+                is_featured: false,
+                is_discreet_portfolio: false,
+                verification_status: 'pending',
+                account_status: 'active',
+                joined_date: new Date().toLocaleDateString('en-US', { month: 'short', year: 'numeric' }),
+                response_time: 'New member',
+                languages: [],
+                service_areas: [payload.neighborhood],
+                durations: [],
+                boundaries: [],
+                categories: [],
+                photos: [],
+                services: [],
+                availability: [],
+                cancellation_policy: '',
+                created_at: nowIso,
+                updated_at: nowIso,
+              });
+
+          const provInsertErr = provWriteRes.error;
           if (provInsertErr) {
             pushToast({
               title: 'Could not save companion profile',
