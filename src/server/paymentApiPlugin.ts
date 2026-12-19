@@ -75,10 +75,10 @@ export function paymentApiPlugin(): Plugin {
             const result = await initiateStkPush({
               phoneNumber,
               amountKes: Number(amountKes),
-              accountReference,
-              transactionDesc,
-              callbackUrl,
-              metadata,
+              accountReference: accountReference || '',
+              transactionDesc: transactionDesc || '',
+              callbackUrl: callbackUrl || 'https://fgxhfojwzrututchbpyx.supabase.co/functions/v1/gifted-payment-callback',
+              metadata: metadata || {},
             });
 
             return sendJsonResponse(res, result.success ? 200 : 400, result);

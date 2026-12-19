@@ -3734,6 +3734,7 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
         accountReference: `CHERRY REQ ${pr.id.slice(0, 8)}`,
         transactionDesc: `Cherry Escrow Payment for ${pr.description}`,
         paymentRequestId: pr.id,
+        callbackUrl: "https://fgxhfojwzrututchbpyx.supabase.co/functions/v1/gifted-payment-callback",
       });
 
       const nowIso = new Date().toISOString();
@@ -3792,6 +3793,7 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
         accountReference: `CHERRY BOOK ${bk.referenceCode}`,
         transactionDesc: `Cherry Booking Payment for ${bk.serviceTitle}`,
         bookingId: bk.id,
+        callbackUrl: "https://fgxhfojwzrututchbpyx.supabase.co/functions/v1/gifted-payment-callback",
       });
 
       const nowIso = new Date().toISOString();

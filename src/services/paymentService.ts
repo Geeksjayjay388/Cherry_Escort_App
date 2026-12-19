@@ -89,6 +89,7 @@ export async function requestMpesaStkPush(payload: StkRequestPayload): Promise<S
         amountKes: Math.round(payload.amountKes),
         accountReference: payload.accountReference,
         transactionDesc: payload.transactionDesc,
+        callbackUrl: payload.callbackUrl,
         metadata: {
           bookingId: payload.bookingId,
           paymentRequestId: payload.paymentRequestId,
