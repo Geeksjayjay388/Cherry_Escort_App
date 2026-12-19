@@ -65,7 +65,7 @@ function getSupabaseAnonKey(): string {
   return (import.meta.env.VITE_SUPABASE_ANON_KEY || '').trim();
 }
 
-async function getAuthHeaders(): Promise<Record<string, string>> {
+async function getAuthHeaders(forceRefresh = false): Promise<Record<string, string>> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
   };
@@ -74,8 +74,21 @@ async function getAuthHeaders(): Promise<Record<string, string>> {
     headers.apikey = anonKey;
   }
   if (supabase) {
-    const { data } = await supabase.auth.getSession();
-    const token = data.session?.access_token;
+    let token: string | undefined;
+    if (forceRefresh) {
+      const { data: refreshed } = await supabase.auth.refreshSession();
+      token = refreshed.session?.access_token;
+    } else {
+      const { data } = await supabase.auth.getSession();
+      const session = data.session;
+      const nowSec = Math.floor(Date.now() / 1000);
+      if (session?.access_token && (!session.expires_at || session.expires_at > nowSec + 60)) {
+        token = session.access_token;
+      } else {
+        const { data: refreshed } = await supabase.auth.refreshSession();
+        token = refreshed.session?.access_token || session?.access_token;
+      }
+    }
     if (token) {
       headers.Authorization = `Bearer ${token}`;
     }
@@ -108,7 +121,13 @@ async function callPaymentEndpoint(
 
   for (const endpoint of candidates) {
     try {
-      const res = await fetch(endpoint, init);
+      let res = await fetch(endpoint, init);
+      if (res.status === 401 && supabase) {
+        const refreshedHeaders = await getAuthHeaders(true);
+        if (refreshedHeaders.Authorization) {
+          res = await fetch(endpoint, { ...init, headers: refreshedHeaders });
+        }
+      }
       const text = await res.text();
       let parsed: Record<string, any> = {};
       try {

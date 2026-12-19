@@ -127,17 +127,24 @@ serve(async (req) => {
     }
 
     const authHeader = req.headers.get('Authorization') || '';
-    if (!authHeader.startsWith('Bearer ') || !supabaseUrl || !supabaseAnonKey || !supabaseServiceRoleKey) {
+    const accessToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    if (!accessToken || !supabaseUrl || !supabaseAnonKey || !supabaseServiceRoleKey) {
       return json({ success: false, message: 'Authentication required.' }, 401);
     }
 
     const userClient = createClient(supabaseUrl, supabaseAnonKey, {
-      global: { headers: { Authorization: authHeader } },
+      global: { headers: { Authorization: `Bearer ${accessToken}` } },
       auth: { persistSession: false, autoRefreshToken: false },
     });
-    const { data: authData, error: authError } = await userClient.auth.getUser();
+    const { data: authData, error: authError } = await userClient.auth.getUser(accessToken);
     if (authError || !authData?.user) {
-      return json({ success: false, message: 'Invalid or expired session.' }, 401);
+      return json(
+        {
+          success: false,
+          message: authError?.message ? `Session invalid or expired (${authError.message}). Please sign in again.` : 'Invalid or expired session.',
+        },
+        401
+      );
     }
     const user = authData.user;
 
