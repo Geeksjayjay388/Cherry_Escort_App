@@ -15,8 +15,20 @@ function json(body: Record<string, unknown>, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: corsHeaders });
 }
 
-function isPlaceholder(value: string): boolean {
+function stripWrappingQuotes(value: string): string {
   const trimmed = value.trim();
+  if (
+    trimmed.length >= 2 &&
+    ((trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+      (trimmed.startsWith("'") && trimmed.endsWith("'")))
+  ) {
+    return trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+}
+
+function isPlaceholder(value: string): boolean {
+  const trimmed = stripWrappingQuotes(value);
   return !trimmed || trimmed === 'YOUR_GIFTED_API_KEY' || trimmed === 'YOUR_WEBHOOK_SECRET';
 }
 
@@ -33,7 +45,7 @@ function isValidKenyanPhone(phone: string): boolean {
 }
 
 function normalizeEndpointPath(raw: string | undefined, fallback: string): string {
-  const value = (raw || fallback).trim();
+  const value = stripWrappingQuotes(raw || fallback);
   if (!value) return fallback;
   const withLeadingSlash = value.startsWith('/') ? value : `/${value}`;
   return withLeadingSlash.replace(/\/+$/, '') || fallback;
@@ -92,14 +104,14 @@ serve(async (req) => {
     const url = new URL(req.url);
     const path = url.pathname.replace(/\/+$/, '');
 
-    const rawBaseUrl = (Deno.env.get('GIFTED_API_BASE_URL') || DEFAULT_GIFTED_API_BASE_URL).trim();
+    const rawBaseUrl = stripWrappingQuotes(Deno.env.get('GIFTED_API_BASE_URL') || DEFAULT_GIFTED_API_BASE_URL);
     const baseUrl = rawBaseUrl.replace(/\/+$/, '');
     const stkPushPath = normalizeEndpointPath(Deno.env.get('GIFTED_STK_PUSH_PATH'), '/payments/process');
     const queryPath = normalizeEndpointPath(Deno.env.get('GIFTED_QUERY_PATH'), '/payments/verify');
     const payoutPath = normalizeEndpointPath(Deno.env.get('GIFTED_PAYOUT_PATH'), '/b2c/payout');
     const refundPath = normalizeEndpointPath(Deno.env.get('GIFTED_REFUND_PATH'), '/refund');
-    const useCustomCallback = (Deno.env.get('GIFTED_USE_CUSTOM_CALLBACK') || '').trim().toLowerCase() === 'true';
-    const apiKey = (Deno.env.get('GIFTED_API_KEY') || '').trim();
+    const useCustomCallback = stripWrappingQuotes(Deno.env.get('GIFTED_USE_CUSTOM_CALLBACK') || '').toLowerCase() === 'true';
+    const apiKey = stripWrappingQuotes(Deno.env.get('GIFTED_API_KEY') || '');
     const isConfigured = !isPlaceholder(apiKey);
 
     const supabaseUrl = (Deno.env.get('SUPABASE_URL') || '').trim();
@@ -234,9 +246,11 @@ serve(async (req) => {
         ? String(data.checkout_request_id || data.CheckoutRequestID || data.transaction_id || data.checkout_id || '')
         : '';
 
-      const rawErrorMsg = String(data.message || data.error || data.errorMessage || `HTTP ${gatewayRes.status}`);
+      const rawErrorMsg = String(data.detail || data.message || data.error || data.errorMessage || `HTTP ${gatewayRes.status}`);
       const errorMessage = !ok && /cannot\s+post/i.test(rawErrorMsg)
         ? `GiftedPay STK Push endpoint (${stkPushPath}) was not found on ${baseUrl}. Confirm the exact endpoint path in your GiftedPay API Docs and set GIFTED_STK_PUSH_PATH in Supabase secrets.`
+        : !ok && gatewayRes.status === 401
+        ? `GiftedPay rejected the API key (${rawErrorMsg}). Verify GIFTED_API_KEY in Supabase Edge Function secrets matches your app key with no extra quotes or spaces.`
         : rawErrorMsg;
 
       const nowIso = new Date().toISOString();
@@ -504,7 +518,7 @@ serve(async (req) => {
           success: ok,
           payoutId: String(data.payout_id || data.transaction_id || ''),
           mpesaReceiptNumber: data.mpesa_receipt_number || data.MpesaReceiptNumber,
-          message: String(data.message || data.error || (ok ? `Payout sent to ${phone}.` : 'Payout failed.')),
+          message: String(data.detail || data.message || data.error || (ok ? `Payout sent to ${phone}.` : 'Payout failed.')),
         },
         ok ? 200 : 400
       );
@@ -546,7 +560,7 @@ serve(async (req) => {
         {
           success: ok,
           refundId: String(data.refund_id || ''),
-          message: String(data.message || data.error || (ok ? 'Refund issued.' : 'Refund failed.')),
+          message: String(data.detail || data.message || data.error || (ok ? 'Refund issued.' : 'Refund failed.')),
         },
         ok ? 200 : 400
       );

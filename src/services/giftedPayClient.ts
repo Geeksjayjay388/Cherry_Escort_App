@@ -79,13 +79,25 @@ export interface GiftedPayServerConfig {
 
 const DEFAULT_GIFTED_API_BASE_URL = 'https://mpesa.gifted.co.ke/api';
 
+function stripWrappingQuotes(value: string): string {
+  const trimmed = value.trim();
+  if (
+    trimmed.length >= 2 &&
+    ((trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+      (trimmed.startsWith("'") && trimmed.endsWith("'")))
+  ) {
+    return trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+}
+
 function isPlaceholderValue(val: string): boolean {
-  const trimmed = val.trim();
+  const trimmed = stripWrappingQuotes(val);
   return !trimmed || trimmed === 'YOUR_GIFTED_API_KEY' || trimmed === 'YOUR_WEBHOOK_SECRET';
 }
 
 function normalizeEndpointPath(raw: string | undefined, fallback: string): string {
-  const value = (raw || fallback).trim();
+  const value = stripWrappingQuotes(raw || fallback);
   if (!value) return fallback;
   const withLeadingSlash = value.startsWith('/') ? value : `/${value}`;
   return withLeadingSlash.replace(/\/+$/, '') || fallback;
@@ -118,14 +130,14 @@ function extractReadableErrorText(text: string): string {
  * Helper to retrieve GiftedPay credentials from explicit server config or process.env.
  */
 export function getGiftedPayConfig(overrides?: GiftedPayServerConfig) {
-  const rawBaseUrl = (overrides?.baseUrl || process.env.GIFTED_API_BASE_URL || DEFAULT_GIFTED_API_BASE_URL).trim();
+  const rawBaseUrl = stripWrappingQuotes(overrides?.baseUrl || process.env.GIFTED_API_BASE_URL || DEFAULT_GIFTED_API_BASE_URL);
   const baseUrl = rawBaseUrl.replace(/\/+$/, '');
   const stkPushPath = normalizeEndpointPath(overrides?.stkPushPath || process.env.GIFTED_STK_PUSH_PATH, '/payments/process');
   const queryPath = normalizeEndpointPath(overrides?.queryPath || process.env.GIFTED_QUERY_PATH, '/payments/verify');
   const payoutPath = normalizeEndpointPath(overrides?.payoutPath || process.env.GIFTED_PAYOUT_PATH, '/b2c/payout');
   const refundPath = normalizeEndpointPath(overrides?.refundPath || process.env.GIFTED_REFUND_PATH, '/refund');
-  const apiKey = (overrides?.apiKey || process.env.GIFTED_API_KEY || '').trim();
-  const rawWebhookSecret = (overrides?.webhookSecret || process.env.GIFTED_WEBHOOK_SECRET || '').trim();
+  const apiKey = stripWrappingQuotes(overrides?.apiKey || process.env.GIFTED_API_KEY || '');
+  const rawWebhookSecret = stripWrappingQuotes(overrides?.webhookSecret || process.env.GIFTED_WEBHOOK_SECRET || '');
   const webhookSecret = isPlaceholderValue(rawWebhookSecret) ? '' : rawWebhookSecret;
   const isConfigured = !isPlaceholderValue(apiKey);
 
@@ -219,9 +231,11 @@ export async function initiateStkPush(
       };
     }
 
-    const rawMsg = String(data.message || data.error || data.errorMessage || `GiftedPay M-Pesa STK Push failed (HTTP ${response.status}).`);
+    const rawMsg = String(data.detail || data.message || data.error || data.errorMessage || `GiftedPay M-Pesa STK Push failed (HTTP ${response.status}).`);
     const friendlyMsg = /cannot\s+post/i.test(rawMsg)
       ? `GiftedPay STK Push endpoint (${stkPushPath}) was not found on ${baseUrl}. Confirm the exact endpoint path in your GiftedPay API Docs and set GIFTED_STK_PUSH_PATH.`
+      : response.status === 401
+      ? `GiftedPay rejected the API key (${rawMsg}). Verify GIFTED_API_KEY matches your app key with no extra quotes or spaces.`
       : rawMsg;
 
     return {
@@ -383,7 +397,7 @@ export async function initiatePayout(
     return {
       success: false,
       payoutId: '',
-      message: data.message || data.error || data.errorMessage || `GiftedPay payout failed (HTTP ${response.status}).`,
+      message: data.detail || data.message || data.error || data.errorMessage || `GiftedPay payout failed (HTTP ${response.status}).`,
     };
   } catch (error) {
     return {
@@ -449,7 +463,7 @@ export async function initiateRefund(
     return {
       success: false,
       refundId: '',
-      message: data.message || data.error || 'Refund could not be issued.',
+      message: data.detail || data.message || data.error || 'Refund could not be issued.',
     };
   } catch (error) {
     return {
