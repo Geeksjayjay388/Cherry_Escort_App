@@ -3760,17 +3760,20 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
         return { success: false, transactionId: txId, message: stkRes.message };
       }
 
-      await payEscrowPaymentRequest(pr.id, 'mpesa');
-      void refreshPaymentTransactions();
+      // ✅ STK Push initiated successfully - wait for GiftedPay callback
+      // DO NOT immediately mark as held_in_escrow
+      // The callback from GiftedPay will update the status after user completes payment
+      // For now, just show that payment is pending
       pushToast({
-        title: 'M-Pesa Payment Successful',
-        description: `KSh ${pr.amountKes.toLocaleString()} successfully held in Cherry escrow.`,
-        variant: 'success',
+        title: 'M-Pesa Payment Pending',
+        description: `Payment prompt sent to ${phoneNumber}. User completing payment on their phone.`,
+        variant: 'info',
       });
 
-      return { success: true, transactionId: txId, message: 'Payment successfully completed and held in escrow.' };
+      // Return success but indicate callback awaited - caller should handle pending state
+      return { success: true, transactionId: txId, message: 'Payment initiated. Waiting for M-Pesa completion.', pending: true };
     },
-    [firebaseUser?.uid, paymentRequests, pushToast, payEscrowPaymentRequest, sb, refreshPaymentTransactions]
+    [firebaseUser?.uid, paymentRequests, pushToast, requestMpesaStkPush, sb]
   );
 
   const payBookingWithStk = useCallback(
@@ -3818,23 +3821,19 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
         return { success: false, transactionId: txId, message: stkRes.message };
       }
 
-      await sb.from('bookings').update({
-        status: 'confirmed',
-        escrow_status: 'held_in_escrow',
-        updated_at: nowIso,
-      }).eq('id', bk.id);
-
-      void refreshBookings();
-      void refreshPaymentTransactions();
+      // ✅ STK Push initiated successfully - wait for GiftedPay callback
+      // DO NOT immediately mark booking as confirmed/held_in_escrow
+      // The callback from GiftedPay will update the status after user completes payment
       pushToast({
-        title: 'Booking Confirmed & Paid',
-        description: `KSh ${bk.totalAmountKes.toLocaleString()} successfully held in Cherry escrow.`,
-        variant: 'success',
+        title: 'M-Pesa Payment Pending',
+        description: `Payment prompt sent to ${phoneNumber}. User completing payment on their phone. Booking pending confirmation.`,
+        variant: 'info',
       });
 
-      return { success: true, transactionId: txId, message: 'Booking payment successful.' };
+      // Return success but indicate callback awaited
+      return { success: true, transactionId: txId, message: 'Payment initiated. Waiting for M-Pesa completion.', pending: true };
     },
-    [firebaseUser?.uid, bookings, pushToast, sb, refreshBookings, refreshPaymentTransactions]
+    [firebaseUser?.uid, bookings, pushToast, requestMpesaStkPush, sb]
   );
 
   const verifyMpesaStkTransaction = useCallback(
