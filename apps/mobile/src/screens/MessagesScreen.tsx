@@ -25,7 +25,6 @@ import {
   CalendarPlus,
   Check,
   CheckCheck,
-  CreditCard,
   Film,
   Flag,
   ImagePlus,
@@ -47,7 +46,8 @@ import {
 } from 'lucide-react-native';
 import { useCherry } from '../context/MobileCherryContext';
 import { loadChatMediaAttachmentUrl, type MobileMediaAsset } from '../lib/chatMedia';
-import type { EscrowPaymentMethod, PaymentRequest } from '../types';
+import type { PaymentRequest } from '../types';
+import { isValidKenyanPhone } from '../utils/mpesa';
 import {
   formatCurrency,
   formatCurrencyDual,
@@ -238,7 +238,8 @@ export function MessagesScreen() {
     sendChatMedia,
     setTypingStatus,
     requestChatPayment,
-    payEscrowPaymentRequest,
+    payEscrowPaymentRequestWithStk,
+    verifyMpesaStkTransaction,
     declinePaymentRequest,
     releaseEscrowPayment,
     toggleLocationConsent,
@@ -272,9 +273,11 @@ export function MessagesScreen() {
   const [sendingPayReq, setSendingPayReq] = useState(false);
 
   const [checkoutTarget, setCheckoutTarget] = useState<PaymentRequest | null>(null);
-  const [checkoutMethod, setCheckoutMethod] = useState<EscrowPaymentMethod>('mpesa');
-  const [mpesaPhone, setMpesaPhone] = useState(userAccount?.phone || '+254 712 345 678');
+  const [mpesaPhone, setMpesaPhone] = useState(userAccount?.phone || '');
   const [processingPayment, setProcessingPayment] = useState(false);
+  const [pendingStkTxId, setPendingStkTxId] = useState<string | null>(null);
+  const [checkoutError, setCheckoutError] = useState<string | null>(null);
+  const [checkingStkStatus, setCheckingStkStatus] = useState(false);
   const [releasingId, setReleasingId] = useState<string | null>(null);
   const [keyboardVisible, setKeyboardVisible] = useState(false);
 
@@ -584,14 +587,81 @@ export function MessagesScreen() {
     }
   };
 
+  const resetCheckoutModal = () => {
+    setCheckoutTarget(null);
+    setPendingStkTxId(null);
+    setCheckoutError(null);
+    setCheckingStkStatus(false);
+  };
+
+  useEffect(() => {
+    if (!checkoutTarget) return;
+    const live = paymentRequests.find((p) => p.id === checkoutTarget.id);
+    if (live && live.status === 'held_in_escrow') {
+      resetCheckoutModal();
+    }
+  }, [checkoutTarget, paymentRequests]);
+
+  useEffect(() => {
+    if (!pendingStkTxId || !checkoutTarget) return;
+    let cancelled = false;
+    const timer = setInterval(() => {
+      void verifyMpesaStkTransaction(pendingStkTxId).then((res) => {
+        if (cancelled) return;
+        if (res.status === 'completed') {
+          pushToast({ title: 'Payment confirmed', description: res.message, variant: 'success' });
+          resetCheckoutModal();
+        } else if (res.status === 'cancelled' || res.status === 'failed') {
+          setPendingStkTxId(null);
+          setCheckoutError(res.message);
+        }
+      });
+    }, 4000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [pendingStkTxId, checkoutTarget, verifyMpesaStkTransaction, pushToast]);
+
   const handleConfirmEscrowPayment = async () => {
     if (!checkoutTarget || processingPayment) return;
+    setCheckoutError(null);
+
+    if (!isValidKenyanPhone(mpesaPhone)) {
+      setCheckoutError('Enter a valid Kenyan M-Pesa phone number (e.g. 0712345678 or 254712345678).');
+      return;
+    }
+
     setProcessingPayment(true);
     try {
-      await payEscrowPaymentRequest(checkoutTarget.id, checkoutMethod);
-      setCheckoutTarget(null);
+      const res = await payEscrowPaymentRequestWithStk(checkoutTarget.id, mpesaPhone.trim());
+      if (!res.success) {
+        setCheckoutError(res.message || 'Could not initiate M-Pesa STK Push.');
+        return;
+      }
+      setPendingStkTxId(res.transactionId);
     } finally {
       setProcessingPayment(false);
+    }
+  };
+
+  const handleManualVerifyStk = async () => {
+    if (!pendingStkTxId || checkingStkStatus) return;
+    setCheckingStkStatus(true);
+    setCheckoutError(null);
+    try {
+      const res = await verifyMpesaStkTransaction(pendingStkTxId);
+      if (res.status === 'completed') {
+        pushToast({ title: 'Payment confirmed', description: res.message, variant: 'success' });
+        resetCheckoutModal();
+      } else if (res.status === 'cancelled' || res.status === 'failed') {
+        setPendingStkTxId(null);
+        setCheckoutError(res.message);
+      } else {
+        setCheckoutError('Still waiting for M-Pesa PIN confirmation. Enter your PIN on your phone and check again.');
+      }
+    } finally {
+      setCheckingStkStatus(false);
     }
   };
 
@@ -1130,7 +1200,9 @@ export function MessagesScreen() {
                                   <View style={styles.escrowBtnRow}>
                                     <Pressable
                                       onPress={() => {
-                                        setCheckoutMethod('mpesa');
+                                        setCheckoutError(null);
+                                        setPendingStkTxId(null);
+                                        setMpesaPhone((prev) => prev || userAccount?.phone || '');
                                         setCheckoutTarget(pr);
                                       }}
                                       style={styles.escrowPayBtn}
@@ -1699,7 +1771,7 @@ export function MessagesScreen() {
         transparent
         animationType="slide"
         statusBarTranslucent
-        onRequestClose={() => setCheckoutTarget(null)}
+        onRequestClose={resetCheckoutModal}
       >
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
@@ -1716,7 +1788,7 @@ export function MessagesScreen() {
                   </Text>
                 </View>
               </View>
-              <Pressable onPress={() => setCheckoutTarget(null)} style={styles.payReqCloseBtn}>
+              <Pressable onPress={resetCheckoutModal} style={styles.payReqCloseBtn}>
                 <X size={18} color="#FFFFFF" />
               </Pressable>
             </View>
@@ -1734,40 +1806,92 @@ export function MessagesScreen() {
                     </Text>
                   </View>
 
-                  <Text style={styles.methodLabel}>Select payment method</Text>
-                  <View style={styles.methodGrid}>
-                    {[
-                      { id: 'mpesa' as const, label: 'M-Pesa', icon: Smartphone },
-                      { id: 'card' as const, label: 'Card', icon: CreditCard },
-                      { id: 'wallet' as const, label: 'Wallet', icon: Wallet },
-                    ].map((opt) => {
-                      const Icon = opt.icon;
-                      const active = checkoutMethod === opt.id;
-                      return (
-                        <Pressable
-                          key={opt.id}
-                          onPress={() => setCheckoutMethod(opt.id)}
-                          style={[styles.methodBtn, active && styles.methodBtnActive]}
-                        >
-                          <Icon size={17} color={active ? C.roseDark : C.inkDark} />
-                          <Text style={[styles.methodBtnText, active && { color: C.roseDark, fontWeight: '700' }]}>
-                            {opt.label}
-                          </Text>
-                        </Pressable>
-                      );
-                    })}
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      borderWidth: 1,
+                      borderColor: 'rgba(244,46,133,0.35)',
+                      backgroundColor: 'rgba(252,231,239,0.55)',
+                      borderRadius: 14,
+                      paddingHorizontal: 14,
+                      paddingVertical: 10,
+                    }}
+                  >
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                      <View
+                        style={{
+                          width: 34,
+                          height: 34,
+                          borderRadius: 10,
+                          backgroundColor: C.roseDark,
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                      >
+                        <Smartphone size={17} color="#FFFFFF" />
+                      </View>
+                      <View>
+                        <Text style={{ fontSize: 13, fontWeight: '700', color: C.inkDark }}>M-Pesa STK Push</Text>
+                        <Text style={{ fontSize: 11, color: '#6B5362' }}>Instant Safaricom mobile prompt</Text>
+                      </View>
+                    </View>
+                    <Text style={{ fontSize: 11, fontWeight: '700', color: '#047857' }}>Only method</Text>
                   </View>
 
-                  {checkoutMethod === 'mpesa' && (
+                  {pendingStkTxId ? (
+                    <View
+                      style={{
+                        marginTop: 12,
+                        borderRadius: 14,
+                        borderWidth: 1,
+                        borderColor: '#FCD34D',
+                        backgroundColor: '#FFFBEB',
+                        padding: 14,
+                        gap: 6,
+                      }}
+                    >
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                        <ActivityIndicator size="small" color="#B45309" />
+                        <Text style={{ fontSize: 13, fontWeight: '700', color: '#92400E' }}>
+                          Waiting for your M-Pesa PIN
+                        </Text>
+                      </View>
+                      <Text style={{ fontSize: 12, color: '#78350F', lineHeight: 17 }}>
+                        We sent an M-Pesa prompt for {formatCurrency(checkoutTarget.amountKes, currency)} to {mpesaPhone}. Enter your PIN to secure funds in Cherry escrow.
+                      </Text>
+                      <Text style={{ fontSize: 10, color: '#92400E' }}>Ref: {pendingStkTxId}</Text>
+                    </View>
+                  ) : (
                     <View style={{ marginTop: 12 }}>
                       <Text style={styles.methodLabel}>M-Pesa mobile number (Kenya)</Text>
                       <TextInput
                         value={mpesaPhone}
-                        onChangeText={setMpesaPhone}
+                        onChangeText={(text) => {
+                          setMpesaPhone(text);
+                          if (checkoutError) setCheckoutError(null);
+                        }}
                         keyboardType="phone-pad"
-                        placeholder="+254 7XX XXX XXX"
+                        placeholder="07XX XXX XXX"
                         style={styles.mpesaInput}
                       />
+                    </View>
+                  )}
+
+                  {checkoutError && (
+                    <View
+                      style={{
+                        marginTop: 10,
+                        borderRadius: 12,
+                        borderWidth: 1,
+                        borderColor: '#FECDD3',
+                        backgroundColor: '#FFF1F2',
+                        paddingHorizontal: 12,
+                        paddingVertical: 10,
+                      }}
+                    >
+                      <Text style={{ fontSize: 12, color: '#9F1239', lineHeight: 17 }}>{checkoutError}</Text>
                     </View>
                   )}
 
@@ -1775,25 +1899,41 @@ export function MessagesScreen() {
                     <Lock size={15} color="#047857" style={{ marginTop: 2 }} />
                     <Text style={styles.guaranteeText}>
                       <Text style={{ fontWeight: '700' }}>Escrow Hold Guarantee: </Text>
-                      Cherry holds your payment securely and does not release payout to {checkoutTarget.providerName} until the service is completed.
+                      Cherry holds your M-Pesa payment securely and does not release payout to {checkoutTarget.providerName} until the service is completed.
                     </Text>
                   </View>
 
                   <View style={styles.checkoutFooter}>
-                    <Pressable onPress={() => setCheckoutTarget(null)} style={styles.checkoutCancelBtn}>
-                      <Text style={styles.checkoutCancelText}>Cancel</Text>
+                    <Pressable onPress={resetCheckoutModal} style={styles.checkoutCancelBtn}>
+                      <Text style={styles.checkoutCancelText}>{pendingStkTxId ? 'Close' : 'Cancel'}</Text>
                     </Pressable>
-                    <Pressable
-                      disabled={processingPayment}
-                      onPress={() => void handleConfirmEscrowPayment()}
-                      style={[styles.checkoutSubmitBtn, processingPayment && { opacity: 0.6 }]}
-                    >
-                      <Text style={styles.checkoutSubmitText}>
-                        {processingPayment
-                          ? 'Securing in Escrow...'
-                          : `Pay & Hold ${formatCurrency(checkoutTarget.amountKes, currency)}`}
-                      </Text>
-                    </Pressable>
+                    {pendingStkTxId ? (
+                      <Pressable
+                        disabled={checkingStkStatus}
+                        onPress={() => void handleManualVerifyStk()}
+                        style={[
+                          styles.checkoutSubmitBtn,
+                          { backgroundColor: '#047857' },
+                          checkingStkStatus && { opacity: 0.6 },
+                        ]}
+                      >
+                        <Text style={styles.checkoutSubmitText}>
+                          {checkingStkStatus ? 'Checking...' : 'Check Payment Status'}
+                        </Text>
+                      </Pressable>
+                    ) : (
+                      <Pressable
+                        disabled={processingPayment}
+                        onPress={() => void handleConfirmEscrowPayment()}
+                        style={[styles.checkoutSubmitBtn, processingPayment && { opacity: 0.6 }]}
+                      >
+                        <Text style={styles.checkoutSubmitText}>
+                          {processingPayment
+                            ? 'Sending M-Pesa Prompt...'
+                            : `Pay via M-Pesa · ${formatCurrency(checkoutTarget.amountKes, currency)}`}
+                        </Text>
+                      </Pressable>
+                    )}
                   </View>
                 </>
               )}

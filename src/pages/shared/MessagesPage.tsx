@@ -6,7 +6,6 @@ import {
   CalendarPlus,
   Check,
   CheckCheck,
-  CreditCard,
   Film,
   Flag,
   ImagePlus,
@@ -41,7 +40,8 @@ import { useBackOverlay } from '../../hooks/useBackOverlay';
 import { SafeImage } from '../../components/SafeImage';
 import { ChatAttachment } from '../../components/ChatAttachment';
 import { useChatCall } from '../../hooks/useChatCall';
-import { EscrowPaymentMethod, PaymentRequest } from '../../types';
+import { PaymentRequest } from '../../types';
+import { isValidKenyanPhone } from '../../utils/mpesa';
 import {
   KES_PER_USD,
   formatCurrency,
@@ -85,7 +85,8 @@ export function MessagesPage() {
     sendChatMedia,
     pushToast,
     requestChatPayment,
-    payEscrowPaymentRequest,
+    payEscrowPaymentRequestWithStk,
+    verifyMpesaStkTransaction,
     declinePaymentRequest,
     releaseEscrowPayment,
     toggleLocationConsent,
@@ -223,11 +224,13 @@ export function MessagesPage() {
   const [reqBookingId, setReqBookingId] = useState('');
   const [sendingPayReq, setSendingPayReq] = useState(false);
 
-  // Client Escrow Checkout modal state
+  // Client Escrow Checkout modal state (M-Pesa only)
   const [checkoutTarget, setCheckoutTarget] = useState<PaymentRequest | null>(null);
-  const [checkoutMethod, setCheckoutMethod] = useState<EscrowPaymentMethod>('mpesa');
   const [mpesaPhone, setMpesaPhone] = useState('');
   const [processingPayment, setProcessingPayment] = useState(false);
+  const [pendingStkTxId, setPendingStkTxId] = useState<string | null>(null);
+  const [checkoutError, setCheckoutError] = useState<string | null>(null);
+  const [checkingStkStatus, setCheckingStkStatus] = useState(false);
   const [releasingId, setReleasingId] = useState<string | null>(null);
 
   useBackOverlay(Boolean(pendingMediaPreview), () => {
@@ -235,7 +238,11 @@ export function MessagesPage() {
     setMediaCaption('');
   });
   useBackOverlay(payReqModalOpen, () => setPayReqModalOpen(false));
-  useBackOverlay(Boolean(checkoutTarget), () => setCheckoutTarget(null));
+  useBackOverlay(Boolean(checkoutTarget), () => {
+    setCheckoutTarget(null);
+    setPendingStkTxId(null);
+    setCheckoutError(null);
+  });
   useBackOverlay(!isDesktop && chatActionsOpen, () => setChatActionsOpen(false));
 
   const scopedConversations = useMemo(() => {
@@ -780,15 +787,82 @@ export function MessagesPage() {
     }
   };
 
+  const resetCheckoutModal = () => {
+    setCheckoutTarget(null);
+    setPendingStkTxId(null);
+    setCheckoutError(null);
+    setCheckingStkStatus(false);
+  };
+
+  useEffect(() => {
+    if (!checkoutTarget) return;
+    const live = paymentRequests.find((p) => p.id === checkoutTarget.id);
+    if (live && live.status === 'held_in_escrow') {
+      resetCheckoutModal();
+    }
+  }, [checkoutTarget, paymentRequests]);
+
+  useEffect(() => {
+    if (!pendingStkTxId || !checkoutTarget) return;
+    let cancelled = false;
+    const timer = window.setInterval(async () => {
+      if (cancelled) return;
+      const res = await verifyMpesaStkTransaction(pendingStkTxId);
+      if (cancelled) return;
+      if (res.status === 'completed') {
+        pushToast({ title: 'Payment confirmed', description: res.message, variant: 'success' });
+        resetCheckoutModal();
+      } else if (res.status === 'cancelled' || res.status === 'failed') {
+        setPendingStkTxId(null);
+        setCheckoutError(res.message);
+      }
+    }, 4000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [pendingStkTxId, checkoutTarget, verifyMpesaStkTransaction, pushToast]);
+
   const handleConfirmEscrowPayment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!checkoutTarget || processingPayment) return;
+    setCheckoutError(null);
+
+    if (!isValidKenyanPhone(mpesaPhone)) {
+      setCheckoutError('Enter a valid Kenyan M-Pesa phone number (e.g. 0712345678 or 254712345678).');
+      return;
+    }
+
     setProcessingPayment(true);
     try {
-      await payEscrowPaymentRequest(checkoutTarget.id, checkoutMethod);
-      setCheckoutTarget(null);
+      const res = await payEscrowPaymentRequestWithStk(checkoutTarget.id, mpesaPhone.trim());
+      if (!res.success) {
+        setCheckoutError(res.message || 'Could not initiate M-Pesa STK Push.');
+        return;
+      }
+      setPendingStkTxId(res.transactionId);
     } finally {
       setProcessingPayment(false);
+    }
+  };
+
+  const handleManualVerifyStk = async () => {
+    if (!pendingStkTxId || checkingStkStatus) return;
+    setCheckingStkStatus(true);
+    setCheckoutError(null);
+    try {
+      const res = await verifyMpesaStkTransaction(pendingStkTxId);
+      if (res.status === 'completed') {
+        pushToast({ title: 'Payment confirmed', description: res.message, variant: 'success' });
+        resetCheckoutModal();
+      } else if (res.status === 'cancelled' || res.status === 'failed') {
+        setPendingStkTxId(null);
+        setCheckoutError(res.message);
+      } else {
+        setCheckoutError('Still waiting for M-Pesa PIN confirmation. Enter your PIN on your phone and check again.');
+      }
+    } finally {
+      setCheckingStkStatus(false);
     }
   };
 
@@ -1365,7 +1439,9 @@ export function MessagesPage() {
                                             <button
                                               type="button"
                                               onClick={() => {
-                                                setCheckoutMethod('mpesa');
+                                                setCheckoutError(null);
+                                                setPendingStkTxId(null);
+                                                setMpesaPhone((prev) => prev || userAccount?.phone || '');
                                                 setCheckoutTarget(pr);
                                               }}
                                               className="flex-1 h-10 px-3 rounded-xl bg-[#F42E85] hover:bg-[#D91F55] text-white text-xs font-semibold transition-colors shadow-md"
@@ -2291,7 +2367,7 @@ export function MessagesPage() {
               </div>
               <button
                 type="button"
-                onClick={() => setCheckoutTarget(null)}
+                onClick={resetCheckoutModal}
                 className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-white/80 hover:bg-white/10"
                 aria-label="Close"
               >
@@ -2310,36 +2386,33 @@ export function MessagesPage() {
                 </p>
               </div>
 
-              <div className="space-y-2">
-                <p className="text-xs font-semibold text-[#25131F]">Select payment method</p>
-                <div className="grid grid-cols-3 gap-2">
-                  {[
-                    { id: 'mpesa' as const, label: 'M-Pesa', icon: Smartphone },
-                    { id: 'card' as const, label: 'Card', icon: CreditCard },
-                    { id: 'wallet' as const, label: 'Wallet', icon: Wallet },
-                  ].map((opt) => {
-                    const Icon = opt.icon;
-                    const active = checkoutMethod === opt.id;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => setCheckoutMethod(opt.id)}
-                        className={`p-3 rounded-xl border text-center transition-all flex flex-col items-center gap-1.5 ${
-                          active
-                            ? 'border-[#F42E85] bg-[#FCE7EF]/55 text-[#D91F55] font-semibold'
-                            : 'border-[#EFE0E7] bg-white text-[#25131F] hover:border-[#FF8DB7]'
-                        }`}
-                      >
-                        <Icon className="w-4 h-4" />
-                        <span className="text-xs">{opt.label}</span>
-                      </button>
-                    );
-                  })}
+              <div className="rounded-xl border border-[#F42E85]/35 bg-[#FCE7EF]/45 px-3.5 py-2.5 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-lg bg-[#D91F55] text-white flex items-center justify-center shrink-0">
+                    <Smartphone className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <p className="text-xs font-semibold text-[#25131F]">M-Pesa STK Push</p>
+                    <p className="text-[11px] text-[#6B5362]">Instant Safaricom mobile prompt</p>
+                  </div>
                 </div>
+                <span className="text-[11px] font-semibold text-[#047857]">Only method</span>
               </div>
 
-              {checkoutMethod === 'mpesa' && (
+              {pendingStkTxId ? (
+                <div className="rounded-2xl bg-amber-50/80 border border-amber-200 p-4 space-y-2 text-xs text-amber-950">
+                  <p className="font-semibold flex items-center gap-2">
+                    <RefreshCw className="w-4 h-4 animate-spin text-amber-700" />
+                    Waiting for your M-Pesa PIN
+                  </p>
+                  <p className="leading-relaxed text-amber-900/90">
+                    We sent an M-Pesa prompt for <strong>{formatCurrency(checkoutTarget.amountKes, currency)}</strong> to <strong>{mpesaPhone}</strong>. Enter your PIN on your phone to secure funds in Cherry escrow.
+                  </p>
+                  <p className="font-mono text-[10px] text-amber-800/80 break-all">
+                    Ref: {pendingStkTxId}
+                  </p>
+                </div>
+              ) : (
                 <div>
                   <label className="block text-xs font-medium text-[#25131F] mb-1">
                     M-Pesa mobile number (Kenya)
@@ -2348,37 +2421,57 @@ export function MessagesPage() {
                     type="tel"
                     required
                     value={mpesaPhone}
-                    onChange={(e) => setMpesaPhone(e.target.value)}
-                    placeholder="+254 7XX XXX XXX"
-                    className="w-full h-10 px-3.5 rounded-xl border border-[#EFE0E7] text-sm focus:border-[#F42E85] focus:outline-none"
+                    onChange={(e) => {
+                      setMpesaPhone(e.target.value);
+                      if (checkoutError) setCheckoutError(null);
+                    }}
+                    placeholder="07XX XXX XXX"
+                    className="w-full h-11 px-3.5 rounded-xl border border-[#EFE0E7] text-sm focus:border-[#F42E85] focus:outline-none"
                   />
+                </div>
+              )}
+
+              {checkoutError && (
+                <div className="rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs text-rose-800 leading-relaxed">
+                  {checkoutError}
                 </div>
               )}
 
               <div className="rounded-xl bg-emerald-50/70 border border-emerald-200 p-3.5 text-xs text-emerald-950 flex items-start gap-2">
                 <Lock className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
                 <p className="leading-relaxed">
-                  <strong>Escrow Hold Guarantee:</strong> Cherry holds your payment securely and does not release payout to {checkoutTarget.providerName} until the service is completed.
+                  <strong>Escrow Hold Guarantee:</strong> Cherry holds your M-Pesa payment securely and does not release payout to {checkoutTarget.providerName} until the service is completed.
                 </p>
               </div>
 
               <div className="flex justify-end gap-2 pt-1">
                 <button
                   type="button"
-                  onClick={() => setCheckoutTarget(null)}
+                  onClick={resetCheckoutModal}
                   className="h-11 px-4 rounded-xl border border-[#EFE0E7] text-xs font-semibold text-[#25131F]"
                 >
-                  Cancel
+                  {pendingStkTxId ? 'Close' : 'Cancel'}
                 </button>
-                <button
-                  type="submit"
-                  disabled={processingPayment}
-                  className="h-11 px-5 rounded-xl bg-[#F42E85] hover:bg-[#D91F55] disabled:opacity-55 text-white text-xs font-semibold transition-colors"
-                >
-                  {processingPayment
-                    ? 'Securing in Escrow...'
-                    : `Pay & Hold ${formatCurrency(checkoutTarget.amountKes, currency)}`}
-                </button>
+                {pendingStkTxId ? (
+                  <button
+                    type="button"
+                    disabled={checkingStkStatus}
+                    onClick={() => void handleManualVerifyStk()}
+                    className="h-11 px-5 rounded-xl bg-[#047857] hover:bg-[#065F46] disabled:opacity-55 text-white text-xs font-semibold transition-colors"
+                  >
+                    {checkingStkStatus ? 'Checking...' : 'Check Payment Status'}
+                  </button>
+                ) : (
+                  <button
+                    type="submit"
+                    disabled={processingPayment}
+                    className="h-11 px-5 rounded-xl bg-[#F42E85] hover:bg-[#D91F55] disabled:opacity-55 text-white text-xs font-semibold transition-colors"
+                  >
+                    {processingPayment
+                      ? 'Sending M-Pesa Prompt...'
+                      : `Pay via M-Pesa · ${formatCurrency(checkoutTarget.amountKes, currency)}`}
+                  </button>
+                )}
               </div>
             </div>
           </form>

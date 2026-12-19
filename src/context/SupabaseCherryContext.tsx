@@ -3026,8 +3026,7 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
       const conv = conversations.find((c) => c.id === pr?.conversationId);
       if (!uid || !pr || pr.clientId !== uid || pr.status !== 'requested') return;
 
-      const methodLabel =
-        paymentMethod === 'mpesa' ? 'M-Pesa' : paymentMethod === 'card' ? 'Card' : 'Cherry Wallet';
+      const methodLabel = 'M-Pesa';
       const systemText = `Payment of KSh ${pr.amountKes.toLocaleString()} via ${methodLabel} received. Cherry is holding these funds safely in escrow and will release payout after the service is completed.`;
       const nowIso = new Date().toISOString();
 
@@ -3731,49 +3730,50 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
       const stkRes = await requestMpesaStkPush({
         phoneNumber,
         amountKes: pr.amountKes,
-        accountReference: `CHERRY REQ ${pr.id.slice(0, 8)}`,
+        accountReference: `CHERRY-${pr.id.slice(0, 10)}`,
         transactionDesc: `Cherry Escrow Payment for ${pr.description}`,
         paymentRequestId: pr.id,
-        callbackUrl: "https://fgxhfojwzrututchbpyx.supabase.co/functions/v1/gifted-payment-callback",
       });
 
       const nowIso = new Date().toISOString();
       const txId = stkRes.transactionId || generateId('tx');
 
-      await sb.from('payment_transactions').insert({
-        id: txId,
-        payment_request_id: pr.id,
-        user_id: uid,
-        transaction_type: 'stk_push',
-        phone_number: phoneNumber,
-        amount_kes: pr.amountKes,
-        status: stkRes.success ? 'completed' : 'failed',
-        gifted_transaction_id: stkRes.transactionId,
-        mpesa_receipt_number: stkRes.mpesaReceiptNumber,
-        error_message: stkRes.success ? null : stkRes.message,
-        created_at: nowIso,
-        updated_at: nowIso,
-      });
+      if (!stkRes.recordedByServer) {
+        await sb.from('payment_transactions').insert({
+          id: txId,
+          payment_request_id: pr.id,
+          user_id: uid,
+          transaction_type: 'stk_push',
+          phone_number: phoneNumber,
+          amount_kes: pr.amountKes,
+          status: stkRes.success ? 'pending' : 'failed',
+          gifted_transaction_id: stkRes.checkoutRequestId || stkRes.transactionId || null,
+          mpesa_receipt_number: stkRes.mpesaReceiptNumber || null,
+          error_message: stkRes.success ? null : stkRes.message,
+          created_at: nowIso,
+          updated_at: nowIso,
+        });
+      }
 
       if (!stkRes.success) {
-        pushToast({ title: 'M-Pesa STK Push Failed', description: stkRes.message, variant: 'error' });
+        pushToast({ title: 'M-Pesa STK Push Failed', description: stkRes.message, variant: 'warning' });
         return { success: false, transactionId: txId, message: stkRes.message };
       }
 
-      // ✅ STK Push initiated successfully - wait for GiftedPay callback
-      // DO NOT immediately mark as held_in_escrow
-      // The callback from GiftedPay will update the status after user completes payment
-      // For now, just show that payment is pending
       pushToast({
-        title: 'M-Pesa Payment Pending',
-        description: `Payment prompt sent to ${phoneNumber}. User completing payment on their phone.`,
+        title: 'Check your phone for M-Pesa prompt',
+        description: `Enter your M-Pesa PIN to confirm KSh ${pr.amountKes.toLocaleString()}.`,
         variant: 'info',
       });
 
-      // Return success but indicate callback awaited - caller should handle pending state
-      return { success: true, transactionId: txId, message: 'Payment initiated. Waiting for M-Pesa completion.', pending: true };
+      return {
+        success: true,
+        transactionId: txId,
+        message: stkRes.message || 'STK Push sent. Enter your M-Pesa PIN to complete payment.',
+        pending: true,
+      };
     },
-    [firebaseUser?.uid, paymentRequests, pushToast, requestMpesaStkPush, sb]
+    [firebaseUser?.uid, paymentRequests, pushToast, sb]
   );
 
   const payBookingWithStk = useCallback(
@@ -3793,59 +3793,77 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
       const stkRes = await requestMpesaStkPush({
         phoneNumber,
         amountKes: bk.totalAmountKes,
-        accountReference: `CHERRY BOOK ${bk.referenceCode}`,
+        accountReference: `CHERRY-${bk.referenceCode}`,
         transactionDesc: `Cherry Booking Payment for ${bk.serviceTitle}`,
         bookingId: bk.id,
-        callbackUrl: "https://fgxhfojwzrututchbpyx.supabase.co/functions/v1/gifted-payment-callback",
       });
 
       const nowIso = new Date().toISOString();
       const txId = stkRes.transactionId || generateId('tx');
 
-      await sb.from('payment_transactions').insert({
-        id: txId,
-        booking_id: bk.id,
-        user_id: uid,
-        transaction_type: 'stk_push',
-        phone_number: phoneNumber,
-        amount_kes: bk.totalAmountKes,
-        status: stkRes.success ? 'completed' : 'failed',
-        gifted_transaction_id: stkRes.transactionId,
-        error_message: stkRes.success ? null : stkRes.message,
-        created_at: nowIso,
-        updated_at: nowIso,
-      });
+      if (!stkRes.recordedByServer) {
+        await sb.from('payment_transactions').insert({
+          id: txId,
+          booking_id: bk.id,
+          user_id: uid,
+          transaction_type: 'stk_push',
+          phone_number: phoneNumber,
+          amount_kes: bk.totalAmountKes,
+          status: stkRes.success ? 'pending' : 'failed',
+          gifted_transaction_id: stkRes.checkoutRequestId || stkRes.transactionId || null,
+          error_message: stkRes.success ? null : stkRes.message,
+          created_at: nowIso,
+          updated_at: nowIso,
+        });
+      }
 
       if (!stkRes.success) {
-        pushToast({ title: 'M-Pesa STK Push Failed', description: stkRes.message, variant: 'error' });
+        pushToast({ title: 'M-Pesa STK Push Failed', description: stkRes.message, variant: 'warning' });
         return { success: false, transactionId: txId, message: stkRes.message };
       }
 
-      // ✅ STK Push initiated successfully - wait for GiftedPay callback
-      // DO NOT immediately mark booking as confirmed/held_in_escrow
-      // The callback from GiftedPay will update the status after user completes payment
       pushToast({
-        title: 'M-Pesa Payment Pending',
-        description: `Payment prompt sent to ${phoneNumber}. User completing payment on their phone. Booking pending confirmation.`,
+        title: 'Check your phone for M-Pesa prompt',
+        description: `Enter your M-Pesa PIN to confirm KSh ${bk.totalAmountKes.toLocaleString()}.`,
         variant: 'info',
       });
 
-      // Return success but indicate callback awaited
-      return { success: true, transactionId: txId, message: 'Payment initiated. Waiting for M-Pesa completion.', pending: true };
+      return {
+        success: true,
+        transactionId: txId,
+        message: stkRes.message || 'STK Push sent. Waiting for M-Pesa confirmation.',
+        pending: true,
+      };
     },
-    [firebaseUser?.uid, bookings, pushToast, requestMpesaStkPush, sb]
+    [firebaseUser?.uid, bookings, pushToast, sb]
   );
 
   const verifyMpesaStkTransaction = useCallback(
     async (transactionId: string) => {
       const res = await verifyMpesaPayment(transactionId);
+      if (res.status === 'completed') {
+        void refreshPaymentRequests();
+        void refreshBookings();
+        void refreshActiveMessages();
+        void refreshConversations();
+        void refreshPaymentTransactions();
+      }
+      const message =
+        res.status === 'completed'
+          ? 'Payment confirmed and secured in Cherry escrow.'
+          : res.status === 'cancelled'
+          ? 'M-Pesa prompt was cancelled.'
+          : res.status === 'failed'
+          ? 'M-Pesa payment failed. Please try again.'
+          : 'Waiting for you to enter your M-Pesa PIN...';
       return {
         success: res.success,
         completed: res.status === 'completed',
-        message: res.status === 'completed' ? 'Payment confirmed successfully.' : 'Payment is still pending or was cancelled.',
+        status: res.status,
+        message,
       };
     },
-    []
+    [refreshPaymentRequests, refreshBookings, refreshActiveMessages, refreshConversations, refreshPaymentTransactions]
   );
 
   const saveProviderPayoutAccount = useCallback(

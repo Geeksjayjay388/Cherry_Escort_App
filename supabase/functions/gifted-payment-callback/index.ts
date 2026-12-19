@@ -1,46 +1,270 @@
-// Follow this setup guide to integrate the Deno language server with your editor:
-// https://deno.land/manual/getting_started/setup_your_environment
-// This enables autocomplete, go to definition, etc.
+import { serve } from 'https://deno.land/std@0.177.0/http/server.ts';
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1';
 
-// Setup type definitions for built-in Supabase Runtime APIs
-import "@supabase/functions-js/edge-runtime.d.ts";
-import { withSupabase } from "@supabase/server";
-
-console.log("Hello from Functions!");
-
-// This endpoint uses 'publishable' | 'secret' access, apiKey is required.
-// Use publishable for Client-facing, key-validated endpoints
-// Use secret for Server-to-server, internal calls
-export default {
-  fetch: withSupabase({ auth: ["publishable", "secret"] }, async (req, ctx) => {
-    // Called by another service with a secret key
-    // ctx.supabaseAdmin bypasses RLS — use for privileged operations
-    /*
-    if (ctx.authMode === "secret") {
-      const { user_id } = await req.json();
-      const { data } = await ctx.supabaseAdmin.auth.admin.getUserById(user_id);
-
-      return Response.json({
-        email: data?.user?.email,
-      });
-    }
-    */
-
-    const { name } = await req.json();
-
-    return Response.json({
-      message: `Hello ${name}!`,
-    });
-  }),
+const corsHeaders = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-webhook-secret, x-gifted-signature',
+  'Content-Type': 'application/json',
+  'Cache-Control': 'no-store',
 };
 
-/* To invoke locally:
+function json(body: Record<string, unknown>, status = 200) {
+  return new Response(JSON.stringify(body), { status, headers: corsHeaders });
+}
 
-  1. Run `supabase start` (see: https://supabase.com/docs/reference/cli/supabase-start)
-  2. Make an HTTP request:
+function timingSafeEqual(a: string, b: string): boolean {
+  if (!a || !b || a.length !== b.length) return false;
+  let mismatch = 0;
+  for (let i = 0; i < a.length; i++) {
+    mismatch |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return mismatch === 0;
+}
 
-  curl -i --location --request POST 'http://127.0.0.1:54321/functions/v1/gifted-payment-callback' \
-    --header 'apiKey: sb_publishable_ACJWlzQHlZjBrEguHvfOxg_3BJgxAaH' \
-    --data '{"name":"Functions"}'
+async function sha256Hex(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+}
 
-*/
+function randomHex(byteLength: number): string {
+  const bytes = new Uint8Array(byteLength);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function isPlaceholder(val: string): boolean {
+  const trimmed = val.trim();
+  return !trimmed || trimmed === 'YOUR_WEBHOOK_SECRET';
+}
+
+function parseCallbackPayload(payload: Record<string, any>) {
+  // Daraja nested callback format: { Body: { stkCallback: { ... } } }
+  const stk = payload?.Body?.stkCallback;
+  if (stk && typeof stk === 'object') {
+    const items: Array<{ Name?: string; Value?: unknown }> = Array.isArray(stk.CallbackMetadata?.Item)
+      ? stk.CallbackMetadata.Item
+      : [];
+    const getItem = (name: string) => items.find((i) => i?.Name === name)?.Value;
+    const resultCode = stk.ResultCode;
+    return {
+      checkoutRequestId: String(stk.CheckoutRequestID || ''),
+      resultCode,
+      resultDesc: String(stk.ResultDesc || ''),
+      receipt: getItem('MpesaReceiptNumber') ? String(getItem('MpesaReceiptNumber')) : null,
+      amount: getItem('Amount') ? Number(getItem('Amount')) : null,
+      statusText: resultCode === 0 || resultCode === '0' ? 'completed' : String(resultCode) === '1032' ? 'cancelled' : 'failed',
+    };
+  }
+
+  // Flat GiftedPay webhook format
+  const rawStatus = String(payload.status || payload.state || '').toLowerCase();
+  const resultCode = payload.ResultCode ?? payload.result_code ?? payload.resultCode;
+  const isSuccess =
+    rawStatus === 'completed' ||
+    rawStatus === 'success' ||
+    rawStatus === 'paid' ||
+    resultCode === 0 ||
+    resultCode === '0' ||
+    payload.success === true;
+  const isCancelled = rawStatus === 'cancelled' || rawStatus === 'canceled' || String(resultCode) === '1032';
+
+  return {
+    checkoutRequestId: String(
+      payload.CheckoutRequestID || payload.checkout_request_id || payload.transaction_id || payload.reference || ''
+    ),
+    resultCode,
+    resultDesc: String(payload.ResultDesc || payload.result_desc || payload.message || ''),
+    receipt: payload.MpesaReceiptNumber || payload.mpesa_receipt_number || payload.receipt_number || payload.receipt || null,
+    amount: payload.amount ? Number(payload.amount) : null,
+    statusText: isSuccess ? 'completed' : isCancelled ? 'cancelled' : 'failed',
+  };
+}
+
+serve(async (req) => {
+  if (req.method === 'OPTIONS') {
+    return new Response('ok', { headers: corsHeaders });
+  }
+  if (req.method !== 'POST') {
+    return json({ ok: false, message: 'Method not allowed.' }, 405);
+  }
+
+  try {
+    const supabaseUrl = (Deno.env.get('SUPABASE_URL') || '').trim();
+    const serviceRoleKey = (Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '').trim();
+    const rawSecret = (Deno.env.get('GIFTED_WEBHOOK_SECRET') || '').trim();
+    const webhookSecret = isPlaceholder(rawSecret) ? '' : rawSecret;
+
+    if (!supabaseUrl || !serviceRoleKey) {
+      return json({ ok: false, message: 'Server configuration incomplete.' }, 500);
+    }
+
+    const admin = createClient(supabaseUrl, serviceRoleKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+
+    const url = new URL(req.url);
+    const txIdParam = (url.searchParams.get('tx') || '').trim();
+    const tokenParam = (url.searchParams.get('token') || '').trim();
+    const headerSecret = (req.headers.get('x-webhook-secret') || req.headers.get('x-gifted-signature') || '').trim();
+
+    const payload = (await req.json().catch(() => ({}))) as Record<string, any>;
+    const parsed = parseCallbackPayload(payload);
+
+    let tx: Record<string, any> | null = null;
+    if (txIdParam) {
+      const { data } = await admin.from('payment_transactions').select('*').eq('id', txIdParam).maybeSingle();
+      tx = data;
+    }
+    if (!tx && parsed.checkoutRequestId) {
+      const { data } = await admin
+        .from('payment_transactions')
+        .select('*')
+        .eq('gifted_transaction_id', parsed.checkoutRequestId)
+        .maybeSingle();
+      tx = data;
+    }
+
+    if (!tx) {
+      return json({ ok: false, message: 'Transaction not found.' }, 404);
+    }
+
+    // Verify authenticity via per-request callback token hash OR optional static webhook secret
+    const storedHash = String(tx.metadata?.callback_token_hash || '');
+    const tokenValid = Boolean(tokenParam && storedHash && timingSafeEqual(await sha256Hex(tokenParam), storedHash));
+    const secretValid = Boolean(webhookSecret && headerSecret && timingSafeEqual(headerSecret, webhookSecret));
+
+    if (!tokenValid && !secretValid) {
+      return json({ ok: false, message: 'Unauthorized callback.' }, 401);
+    }
+
+    // Idempotent exit if already finalized
+    if (tx.status === 'completed') {
+      return json({ ok: true, alreadyProcessed: true, status: 'completed' });
+    }
+
+    const nowIso = new Date().toISOString();
+
+    if (parsed.statusText === 'completed') {
+      // Optional amount sanity check when callback supplies an amount
+      if (parsed.amount !== null && Number.isFinite(parsed.amount) && Math.round(parsed.amount) < Number(tx.amount_kes)) {
+        await admin
+          .from('payment_transactions')
+          .update({
+            status: 'failed',
+            error_message: `Paid amount (KSh ${parsed.amount}) is less than required amount (KSh ${tx.amount_kes}).`,
+            updated_at: nowIso,
+          })
+          .eq('id', tx.id);
+        return json({ ok: true, status: 'failed', reason: 'amount_mismatch' });
+      }
+
+      const receipt = parsed.receipt ? String(parsed.receipt) : tx.mpesa_receipt_number || null;
+
+      await admin
+        .from('payment_transactions')
+        .update({
+          status: 'completed',
+          mpesa_receipt_number: receipt,
+          gifted_transaction_id: tx.gifted_transaction_id || parsed.checkoutRequestId || null,
+          updated_at: nowIso,
+        })
+        .eq('id', tx.id);
+
+      if (tx.payment_request_id) {
+        const { data: pr } = await admin
+          .from('payment_requests')
+          .select('*')
+          .eq('id', tx.payment_request_id)
+          .maybeSingle();
+
+        if (pr && pr.status === 'requested') {
+          await admin
+            .from('payment_requests')
+            .update({
+              status: 'held_in_escrow',
+              payment_method: 'mpesa',
+              external_reference: receipt,
+              paid_at: nowIso,
+              updated_at: nowIso,
+            })
+            .eq('id', pr.id)
+            .eq('status', 'requested');
+
+          if (pr.booking_id) {
+            await admin
+              .from('bookings')
+              .update({ escrow_status: 'held_in_escrow', updated_at: nowIso })
+              .eq('id', pr.booking_id);
+          }
+
+          const systemText = `Payment of KSh ${Number(pr.amount_kes).toLocaleString()} via M-Pesa${receipt ? ` (${receipt})` : ''} received. Cherry is holding these funds safely in escrow and will release payout after the service is completed.`;
+
+          await admin.from('messages').insert({
+            id: `msg_${Date.now()}_${randomHex(3)}`,
+            conversation_id: pr.conversation_id,
+            sender_id: pr.client_id,
+            sender_role: 'system',
+            message_type: 'system',
+            payment_request_id: pr.id,
+            text: systemText,
+            read: false,
+            created_at: nowIso,
+          });
+
+          const { data: conv } = await admin
+            .from('conversations')
+            .select('unread_by_provider')
+            .eq('id', pr.conversation_id)
+            .maybeSingle();
+
+          await admin
+            .from('conversations')
+            .update({
+              last_message_text: systemText.slice(0, 600),
+              last_message_sender_id: pr.client_id,
+              unread_by_provider: Number(conv?.unread_by_provider || 0) + 1,
+              updated_at: nowIso,
+            })
+            .eq('id', pr.conversation_id);
+
+          await admin.from('notifications').insert({
+            id: `ntf_${Date.now()}_${randomHex(3)}`,
+            sender_id: pr.client_id,
+            recipient_id: pr.provider_owner_uid,
+            recipient_role: 'provider',
+            type: 'payment',
+            title: 'Payment held in Cherry escrow',
+            body: `${pr.client_name} paid KSh ${Number(pr.amount_kes).toLocaleString()} via M-Pesa. Funds release after service completion.`,
+            read: false,
+            related_conversation_id: pr.conversation_id,
+            related_booking_id: pr.booking_id ?? null,
+            created_at: nowIso,
+            updated_at: nowIso,
+          });
+        }
+      } else if (tx.booking_id) {
+        await admin
+          .from('bookings')
+          .update({ escrow_status: 'held_in_escrow', updated_at: nowIso })
+          .eq('id', tx.booking_id);
+      }
+
+      return json({ ok: true, status: 'completed', mpesaReceiptNumber: receipt });
+    }
+
+    const finalStatus = parsed.statusText === 'cancelled' ? 'cancelled' : 'failed';
+    await admin
+      .from('payment_transactions')
+      .update({
+        status: finalStatus,
+        error_message: parsed.resultDesc || 'M-Pesa payment was not completed.',
+        updated_at: nowIso,
+      })
+      .eq('id', tx.id)
+      .eq('status', 'pending');
+
+    return json({ ok: true, status: finalStatus });
+  } catch (err: unknown) {
+    return json({ ok: false, message: err instanceof Error ? err.message : 'Callback error.' }, 500);
+  }
+});

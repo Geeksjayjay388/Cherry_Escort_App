@@ -38,7 +38,14 @@ export default defineConfig(({mode}) => {
     plugins: [
       react(),
       tailwindcss(),
-      paymentApiPlugin(),
+      paymentApiPlugin({
+        baseUrl: env.GIFTED_API_BASE_URL || process.env.GIFTED_API_BASE_URL,
+        apiKey: env.GIFTED_API_KEY || process.env.GIFTED_API_KEY,
+        webhookSecret: env.GIFTED_WEBHOOK_SECRET || process.env.GIFTED_WEBHOOK_SECRET,
+        supabaseUrl: resolvedSupabaseUrl,
+        supabaseAnonKey: resolvedSupabaseAnonKey,
+        supabaseServiceRoleKey: env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY,
+      }),
       VitePWA({
         registerType: 'autoUpdate',
         includeAssets: [

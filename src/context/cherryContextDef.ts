@@ -187,9 +187,9 @@ export interface CherryContextValue {
   ) => Promise<void>;
   declinePaymentRequest: (paymentRequestId: string) => Promise<void>;
   releaseEscrowPayment: (paymentRequestId: string) => Promise<void>;
-  payEscrowPaymentRequestWithStk: (paymentRequestId: string, phoneNumber: string) => Promise<{ success: boolean; transactionId: string; message: string }>;
-  payBookingWithStk: (bookingId: string, phoneNumber: string) => Promise<{ success: boolean; transactionId: string; message: string }>;
-  verifyMpesaStkTransaction: (transactionId: string) => Promise<{ success: boolean; completed: boolean; message: string }>;
+  payEscrowPaymentRequestWithStk: (paymentRequestId: string, phoneNumber: string) => Promise<{ success: boolean; transactionId: string; message: string; pending?: boolean }>;
+  payBookingWithStk: (bookingId: string, phoneNumber: string) => Promise<{ success: boolean; transactionId: string; message: string; pending?: boolean }>;
+  verifyMpesaStkTransaction: (transactionId: string) => Promise<{ success: boolean; completed: boolean; status: 'pending' | 'completed' | 'failed' | 'cancelled'; message: string }>;
   requestProviderPayoutWithMpesa: (amountKes: number, phoneNumber: string) => Promise<{ success: boolean; message: string }>;
   saveProviderPayoutAccount: (mpesaPhone: string, accountName: string) => Promise<void>;
   submitPaymentDispute: (input: { bookingId?: string; paymentRequestId?: string; reason: string; details: string }) => Promise<void>;

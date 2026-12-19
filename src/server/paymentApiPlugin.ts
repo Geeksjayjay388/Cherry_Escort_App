@@ -1,29 +1,42 @@
 /**
  * VITE DEV SERVER PAYMENT API PLUGIN
- * Provides secure server-side endpoints for GiftedPay API operations during web app development.
- * Never exposes API keys or secrets to the browser.
+ * Provides secure server-side endpoints for GiftedPay M-Pesa operations during local web development.
+ * Reads GIFTED_* and SUPABASE_SERVICE_ROLE_KEY strictly on the server (never exposed to browser).
  */
 
+import crypto from 'crypto';
 import type { Plugin, Connect } from 'vite';
+import { createClient } from '@supabase/supabase-js';
 import {
   initiateStkPush,
   queryTransactionStatus,
   initiatePayout,
   initiateRefund,
   getGiftedPayConfig,
+  type GiftedPayServerConfig,
 } from '../services/giftedPayClient';
 
-function parseRequestBody(req: Connect.IncomingMessage): Promise<any> {
+export interface PaymentApiPluginOptions extends GiftedPayServerConfig {
+  supabaseUrl?: string;
+  supabaseAnonKey?: string;
+  supabaseServiceRoleKey?: string;
+}
+
+function parseRequestBody(req: Connect.IncomingMessage): Promise<Record<string, any>> {
   return new Promise((resolve, reject) => {
     let body = '';
     req.on('data', (chunk) => {
       body += chunk.toString();
+      if (body.length > 100_000) {
+        reject(new Error('Request payload too large'));
+      }
     });
     req.on('end', () => {
       if (!body) return resolve({});
       try {
-        resolve(JSON.parse(body));
-      } catch (e) {
+        const parsed = JSON.parse(body);
+        resolve(parsed && typeof parsed === 'object' ? parsed : {});
+      } catch {
         reject(new Error('Invalid JSON payload'));
       }
     });
@@ -38,96 +51,328 @@ function sendJsonResponse(res: any, statusCode: number, data: any) {
   res.end(JSON.stringify(data));
 }
 
-export function paymentApiPlugin(): Plugin {
+function sha256Hex(value: string): string {
+  return crypto.createHash('sha256').update(value).digest('hex');
+}
+
+function getAllowedCallbackBase(supabaseUrl?: string): string | null {
+  if (!supabaseUrl) return null;
+  try {
+    const u = new URL(supabaseUrl);
+    if (u.protocol !== 'https:') return null;
+    return `${u.origin}/functions/v1/gifted-payment-callback`;
+  } catch {
+    return null;
+  }
+}
+
+async function verifyBearerUser(
+  req: Connect.IncomingMessage,
+  supabaseUrl?: string,
+  supabaseAnonKey?: string
+): Promise<{ id: string; email?: string } | null> {
+  const authHeader = String(req.headers.authorization || '');
+  if (!authHeader.startsWith('Bearer ') || !supabaseUrl || !supabaseAnonKey) return null;
+  const token = authHeader.slice(7).trim();
+  if (!token) return null;
+  try {
+    const res = await fetch(`${supabaseUrl.replace(/\/+$/, '')}/auth/v1/user`, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        apikey: supabaseAnonKey,
+      },
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { id?: string; email?: string };
+    return data?.id ? { id: data.id, email: data.email } : null;
+  } catch {
+    return null;
+  }
+}
+
+export function paymentApiPlugin(options: PaymentApiPluginOptions = {}): Plugin {
+  const giftedConfig: GiftedPayServerConfig = {
+    baseUrl: options.baseUrl,
+    apiKey: options.apiKey,
+    webhookSecret: options.webhookSecret,
+  };
+  const supabaseUrl = (options.supabaseUrl || process.env.VITE_SUPABASE_URL || '').trim();
+  const supabaseAnonKey = (options.supabaseAnonKey || process.env.VITE_SUPABASE_ANON_KEY || '').trim();
+  const supabaseServiceRoleKey = (options.supabaseServiceRoleKey || process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+
+  const supabaseAdmin =
+    supabaseUrl && supabaseServiceRoleKey
+      ? createClient(supabaseUrl, supabaseServiceRoleKey, {
+          auth: { persistSession: false, autoRefreshToken: false },
+        })
+      : null;
+
   return {
     name: 'cherry-giftedpay-api',
     configureServer(server) {
       server.middlewares.use(async (req, res, next) => {
-        const url = req.url || '';
+        const rawUrl = req.url || '';
+        const url = rawUrl.split('?')[0];
 
         if (!url.startsWith('/api/payments')) {
           return next();
         }
 
         try {
-          // Status / Config check endpoint
           if (url === '/api/payments/config-status' && req.method === 'GET') {
-            const { isConfigured } = getGiftedPayConfig();
+            const { isConfigured } = getGiftedPayConfig(giftedConfig);
             return sendJsonResponse(res, 200, {
               configured: isConfigured,
               gateway: 'GiftedPay M-Pesa API',
-              mode: isConfigured ? 'live' : 'simulation',
+              mode: isConfigured ? 'live' : 'unconfigured',
             });
           }
 
-          // STK Push initiation endpoint
           if (url === '/api/payments/stk-push' && req.method === 'POST') {
-            const body = await parseRequestBody(req);
-            const { phoneNumber, amountKes, accountReference, transactionDesc, callbackUrl, metadata } = body;
+            const { isConfigured } = getGiftedPayConfig(giftedConfig);
+            if (!isConfigured) {
+              return sendJsonResponse(res, 503, {
+                success: false,
+                code: 'PAYMENT_GATEWAY_NOT_CONFIGURED',
+                message: 'M-Pesa payment gateway is not configured. Set GIFTED_API_KEY in server environment or Supabase Edge Function secrets.',
+              });
+            }
 
-            if (!phoneNumber || !amountKes) {
+            const user = await verifyBearerUser(req, supabaseUrl, supabaseAnonKey);
+            if (!user) {
+              return sendJsonResponse(res, 401, {
+                success: false,
+                message: 'Please sign in before initiating an M-Pesa payment.',
+              });
+            }
+
+            const body = await parseRequestBody(req);
+            const phoneNumber = String(body.phoneNumber || '').trim();
+            const paymentRequestId = body.paymentRequestId || body.metadata?.paymentRequestId || null;
+            const bookingId = body.bookingId || body.metadata?.bookingId || null;
+
+            let amountKes = Math.round(Number(body.amountKes));
+            let accountReference = String(body.accountReference || 'CHERRY ESCROW').slice(0, 40);
+            let transactionDesc = String(body.transactionDesc || 'Cherry Escrow M-Pesa Payment').slice(0, 120);
+
+            if (paymentRequestId && supabaseAdmin) {
+              const { data: pr, error: prErr } = await supabaseAdmin
+                .from('payment_requests')
+                .select('id, client_id, amount_kes, description, status')
+                .eq('id', paymentRequestId)
+                .single();
+
+              if (prErr || !pr) {
+                return sendJsonResponse(res, 404, { success: false, message: 'Escrow payment request not found.' });
+              }
+              if (pr.client_id !== user.id) {
+                return sendJsonResponse(res, 403, { success: false, message: 'You are not authorized to pay this escrow request.' });
+              }
+              if (pr.status !== 'requested') {
+                return sendJsonResponse(res, 409, { success: false, message: 'This payment request is no longer awaiting payment.' });
+              }
+              amountKes = pr.amount_kes;
+              accountReference = `CHERRY-${String(pr.id).slice(0, 10)}`;
+              transactionDesc = String(pr.description || 'Cherry Escrow Payment').slice(0, 120);
+            } else if (bookingId && supabaseAdmin) {
+              const { data: bk, error: bkErr } = await supabaseAdmin
+                .from('bookings')
+                .select('id, client_id, total_amount_kes, reference_code, service_title')
+                .eq('id', bookingId)
+                .single();
+
+              if (bkErr || !bk) {
+                return sendJsonResponse(res, 404, { success: false, message: 'Booking not found.' });
+              }
+              if (bk.client_id !== user.id) {
+                return sendJsonResponse(res, 403, { success: false, message: 'You are not authorized to pay this booking.' });
+              }
+              amountKes = bk.total_amount_kes;
+              accountReference = `CHERRY-${String(bk.reference_code || bk.id).slice(0, 10)}`;
+              transactionDesc = String(bk.service_title || 'Cherry Booking Payment').slice(0, 120);
+            }
+
+            if (!phoneNumber || !Number.isFinite(amountKes) || amountKes < 1) {
               return sendJsonResponse(res, 400, {
                 success: false,
                 message: 'Missing required parameters: phoneNumber and amountKes.',
               });
             }
 
-            const result = await initiateStkPush({
-              phoneNumber,
-              amountKes: Number(amountKes),
-              accountReference: accountReference || '',
-              transactionDesc: transactionDesc || '',
-              callbackUrl: callbackUrl || 'https://fgxhfojwzrututchbpyx.supabase.co/functions/v1/gifted-payment-callback',
-              metadata: metadata || {},
-            });
+            const callbackBase = getAllowedCallbackBase(supabaseUrl);
+            const txRecordId = `tx_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+            const callbackToken = crypto.randomBytes(24).toString('hex');
+            const callbackUrl = callbackBase
+              ? `${callbackBase}?tx=${encodeURIComponent(txRecordId)}&token=${encodeURIComponent(callbackToken)}`
+              : undefined;
 
-            return sendJsonResponse(res, result.success ? 200 : 400, result);
+            const result = await initiateStkPush(
+              {
+                phoneNumber,
+                amountKes,
+                accountReference,
+                transactionDesc,
+                callbackUrl,
+                metadata: {
+                  txId: txRecordId,
+                  bookingId,
+                  paymentRequestId,
+                  userId: user.id,
+                },
+              },
+              giftedConfig
+            );
+
+            if (supabaseAdmin) {
+              const nowIso = new Date().toISOString();
+              await supabaseAdmin.from('payment_transactions').insert({
+                id: txRecordId,
+                payment_request_id: paymentRequestId,
+                booking_id: bookingId,
+                user_id: user.id,
+                transaction_type: 'stk_push',
+                phone_number: phoneNumber,
+                amount_kes: amountKes,
+                status: result.success ? 'pending' : 'failed',
+                external_reference: accountReference,
+                gifted_transaction_id: result.checkoutRequestId || result.transactionId || null,
+                error_message: result.success ? null : result.message,
+                metadata: {
+                  callback_token_hash: sha256Hex(callbackToken),
+                  checkout_request_id: result.checkoutRequestId || null,
+                },
+                created_at: nowIso,
+                updated_at: nowIso,
+              });
+            }
+
+            return sendJsonResponse(res, result.success ? 200 : 400, {
+              ...result,
+              transactionId: txRecordId,
+              gatewayTransactionId: result.transactionId,
+              recordedByServer: Boolean(supabaseAdmin),
+            });
           }
 
-          // Transaction Status verification polling endpoint
           if (url === '/api/payments/verify' && req.method === 'POST') {
-            const body = await parseRequestBody(req);
-            const { transactionId } = body;
+            const user = await verifyBearerUser(req, supabaseUrl, supabaseAnonKey);
+            if (!user) {
+              return sendJsonResponse(res, 401, { success: false, status: 'pending', message: 'Unauthorized.' });
+            }
 
+            const body = await parseRequestBody(req);
+            const transactionId = String(body.transactionId || '').trim();
             if (!transactionId) {
-              return sendJsonResponse(res, 400, {
+              return sendJsonResponse(res, 400, { success: false, status: 'pending', message: 'Missing transactionId.' });
+            }
+
+            let gatewayLookupId = transactionId;
+            if (supabaseAdmin) {
+              const { data: tx } = await supabaseAdmin
+                .from('payment_transactions')
+                .select('id, user_id, status, gifted_transaction_id, mpesa_receipt_number, amount_kes, phone_number')
+                .eq('id', transactionId)
+                .maybeSingle();
+
+              if (tx) {
+                if (tx.user_id !== user.id) {
+                  return sendJsonResponse(res, 403, { success: false, status: 'pending', message: 'Forbidden.' });
+                }
+                if (tx.status === 'completed') {
+                  return sendJsonResponse(res, 200, {
+                    success: true,
+                    status: 'completed',
+                    transactionId: tx.id,
+                    mpesaReceiptNumber: tx.mpesa_receipt_number || undefined,
+                    amountKes: tx.amount_kes,
+                  });
+                }
+                if (tx.status === 'failed' || tx.status === 'cancelled') {
+                  return sendJsonResponse(res, 200, {
+                    success: true,
+                    status: tx.status,
+                    transactionId: tx.id,
+                  });
+                }
+                if (tx.gifted_transaction_id) {
+                  gatewayLookupId = tx.gifted_transaction_id;
+                }
+              }
+            }
+
+            const result = await queryTransactionStatus(gatewayLookupId, giftedConfig);
+            return sendJsonResponse(res, 200, {
+              ...result,
+              transactionId,
+            });
+          }
+
+          if (url === '/api/payments/payout' && req.method === 'POST') {
+            const { isConfigured } = getGiftedPayConfig(giftedConfig);
+            if (!isConfigured) {
+              return sendJsonResponse(res, 503, {
                 success: false,
-                message: 'Missing transactionId.',
+                code: 'PAYMENT_GATEWAY_NOT_CONFIGURED',
+                message: 'M-Pesa payment gateway is not configured.',
               });
             }
 
-            const result = await queryTransactionStatus(transactionId);
-            return sendJsonResponse(res, 200, result);
-          }
+            const user = await verifyBearerUser(req, supabaseUrl, supabaseAnonKey);
+            if (!user) {
+              return sendJsonResponse(res, 401, { success: false, message: 'Unauthorized.' });
+            }
 
-          // Provider B2C Payout endpoint
-          if (url === '/api/payments/payout' && req.method === 'POST') {
             const body = await parseRequestBody(req);
-            const { phoneNumber, amountKes, recipientName, reference, remarks } = body;
+            const phoneNumber = String(body.phoneNumber || '').trim();
+            const amountKes = Math.round(Number(body.amountKes));
 
-            if (!phoneNumber || !amountKes) {
+            if (!phoneNumber || !Number.isFinite(amountKes) || amountKes < 1) {
               return sendJsonResponse(res, 400, {
                 success: false,
                 message: 'Missing required parameters: phoneNumber and amountKes.',
               });
             }
 
-            const result = await initiatePayout({
-              phoneNumber,
-              amountKes: Number(amountKes),
-              recipientName: recipientName || 'Cherry Companion',
-              reference: reference || 'CHERRY_PAYOUT',
-              remarks,
-            });
+            const result = await initiatePayout(
+              {
+                phoneNumber,
+                amountKes,
+                recipientName: String(body.recipientName || 'Cherry Companion').slice(0, 80),
+                reference: String(body.reference || 'CHERRY_PAYOUT').slice(0, 40),
+                remarks: body.remarks ? String(body.remarks).slice(0, 120) : undefined,
+              },
+              giftedConfig
+            );
 
             return sendJsonResponse(res, result.success ? 200 : 400, result);
           }
 
-          // Refund endpoint
           if (url === '/api/payments/refund' && req.method === 'POST') {
+            const { isConfigured } = getGiftedPayConfig(giftedConfig);
+            if (!isConfigured) {
+              return sendJsonResponse(res, 503, {
+                success: false,
+                code: 'PAYMENT_GATEWAY_NOT_CONFIGURED',
+                message: 'M-Pesa payment gateway is not configured.',
+              });
+            }
+
+            const user = await verifyBearerUser(req, supabaseUrl, supabaseAnonKey);
+            if (!user || !supabaseAdmin) {
+              return sendJsonResponse(res, 401, { success: false, message: 'Unauthorized.' });
+            }
+
+            const { data: adminRow } = await supabaseAdmin
+              .from('admins')
+              .select('id')
+              .eq('id', user.id)
+              .maybeSingle();
+            if (!adminRow) {
+              return sendJsonResponse(res, 403, { success: false, message: 'Admin privileges required for refunds.' });
+            }
+
             const body = await parseRequestBody(req);
             const { transactionId, amountKes, phoneNumber, reason } = body;
-
             if (!transactionId || !amountKes || !phoneNumber) {
               return sendJsonResponse(res, 400, {
                 success: false,
@@ -135,24 +380,17 @@ export function paymentApiPlugin(): Plugin {
               });
             }
 
-            const result = await initiateRefund({
-              transactionId,
-              amountKes: Number(amountKes),
-              phoneNumber,
-              reason: reason || 'Dispute Refund',
-            });
+            const result = await initiateRefund(
+              {
+                transactionId: String(transactionId),
+                amountKes: Math.round(Number(amountKes)),
+                phoneNumber: String(phoneNumber),
+                reason: String(reason || 'Dispute Refund').slice(0, 160),
+              },
+              giftedConfig
+            );
 
             return sendJsonResponse(res, result.success ? 200 : 400, result);
-          }
-
-          // Webhook Callback endpoint
-          if (url === '/api/payments/webhook' && req.method === 'POST') {
-            const body = await parseRequestBody(req);
-            // GiftedPay Webhook Handler
-            return sendJsonResponse(res, 200, {
-              status: 'received',
-              timestamp: new Date().toISOString(),
-            });
           }
 
           next();

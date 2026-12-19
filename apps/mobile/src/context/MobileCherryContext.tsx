@@ -44,6 +44,7 @@ import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { getNativeWebRTC } from '../lib/nativeWebRTC';
 import { requestCallMediaPermissions, requestCameraPermission } from '../lib/nativePermissions';
 import { uploadChatMediaAttachment, type MobileMediaAsset } from '../lib/chatMedia';
+import { requestMobileMpesaStkPush, verifyMobileMpesaPayment } from '../services/paymentService';
 import {
   getKenyaCityLabel,
   NAIROBI_CENTER,
@@ -260,6 +261,13 @@ export interface CherryContextValue {
     paymentRequestId: string,
     paymentMethod: EscrowPaymentMethod
   ) => Promise<void>;
+  payEscrowPaymentRequestWithStk: (
+    paymentRequestId: string,
+    phoneNumber: string
+  ) => Promise<{ success: boolean; transactionId: string; message: string; pending?: boolean }>;
+  verifyMpesaStkTransaction: (
+    transactionId: string
+  ) => Promise<{ success: boolean; completed: boolean; status: 'pending' | 'completed' | 'failed' | 'cancelled'; message: string }>;
   declinePaymentRequest: (paymentRequestId: string) => Promise<void>;
   releaseEscrowPayment: (paymentRequestId: string) => Promise<void>;
   markConversationRead: (conversationId: string) => Promise<void>;
@@ -3359,8 +3367,7 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
       const conv = conversations.find((c) => c.id === pr?.conversationId);
       if (!sb || !uid || !pr || pr.clientId !== uid || pr.status !== 'requested') return;
 
-      const methodLabel =
-        paymentMethod === 'mpesa' ? 'M-Pesa' : paymentMethod === 'card' ? 'Card' : 'Cherry Wallet';
+      const methodLabel = 'M-Pesa';
       const systemText = `Payment of KSh ${pr.amountKes.toLocaleString()} via ${methodLabel} received. Cherry holds these funds in escrow until service completion.`;
       const nowIso = new Date().toISOString();
 
@@ -3430,6 +3437,70 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
       pushToast({ title: 'Payment held in escrow', variant: 'success' });
     },
     [sb, firebaseUser?.uid, paymentRequests, conversations, bookings, pushToast, refreshPaymentRequests, refreshBookings, refreshActiveMessages, refreshConversations]
+  );
+
+  const payEscrowPaymentRequestWithStk = useCallback(
+    async (paymentRequestId: string, phoneNumber: string) => {
+      const uid = firebaseUser?.uid;
+      const pr = paymentRequests.find((p) => p.id === paymentRequestId);
+      if (!sb || !uid || !pr || pr.clientId !== uid || pr.status !== 'requested') {
+        return { success: false, transactionId: '', message: 'Invalid payment request.' };
+      }
+
+      const stkRes = await requestMobileMpesaStkPush({
+        phoneNumber,
+        amountKes: pr.amountKes,
+        accountReference: `CHERRY-${pr.id.slice(0, 10)}`,
+        transactionDesc: `Cherry Escrow Payment for ${pr.description}`,
+        paymentRequestId: pr.id,
+      });
+
+      if (!stkRes.success) {
+        pushToast({ title: 'M-Pesa STK Push Failed', description: stkRes.message, variant: 'warning' });
+        return { success: false, transactionId: stkRes.transactionId, message: stkRes.message };
+      }
+
+      pushToast({
+        title: 'Check your phone for M-Pesa prompt',
+        description: `Enter your M-Pesa PIN to confirm KSh ${pr.amountKes.toLocaleString()}.`,
+        variant: 'info',
+      });
+
+      return {
+        success: true,
+        transactionId: stkRes.transactionId,
+        message: stkRes.message,
+        pending: true,
+      };
+    },
+    [sb, firebaseUser?.uid, paymentRequests, pushToast]
+  );
+
+  const verifyMpesaStkTransaction = useCallback(
+    async (transactionId: string) => {
+      const res = await verifyMobileMpesaPayment(transactionId);
+      if (res.status === 'completed') {
+        void refreshPaymentRequests();
+        void refreshBookings();
+        void refreshActiveMessages();
+        void refreshConversations();
+      }
+      const message =
+        res.status === 'completed'
+          ? 'Payment confirmed and secured in Cherry escrow.'
+          : res.status === 'cancelled'
+          ? 'M-Pesa prompt was cancelled.'
+          : res.status === 'failed'
+          ? 'M-Pesa payment failed. Please try again.'
+          : 'Waiting for you to enter your M-Pesa PIN...';
+      return {
+        success: res.success,
+        completed: res.status === 'completed',
+        status: res.status,
+        message,
+      };
+    },
+    [refreshPaymentRequests, refreshBookings, refreshActiveMessages, refreshConversations]
   );
 
   const declinePaymentRequest = useCallback(
@@ -4311,6 +4382,8 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
     setTypingStatus,
     requestChatPayment,
     payEscrowPaymentRequest,
+    payEscrowPaymentRequestWithStk,
+    verifyMpesaStkTransaction,
     declinePaymentRequest,
     releaseEscrowPayment,
     markConversationRead,

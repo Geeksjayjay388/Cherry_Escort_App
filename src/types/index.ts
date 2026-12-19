@@ -228,7 +228,7 @@ export type PaymentRequestStatus =
   | 'declined'
   | 'refunded';
 
-export type EscrowPaymentMethod = 'mpesa' | 'card' | 'wallet';
+export type EscrowPaymentMethod = 'mpesa';
 
 export interface PaymentRequest {
   id: string;
