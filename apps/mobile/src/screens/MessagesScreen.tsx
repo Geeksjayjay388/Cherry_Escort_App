@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Animated,
+  Dimensions,
   Image,
   Keyboard,
   KeyboardAvoidingView,
@@ -34,6 +35,7 @@ import {
   Navigation,
   Phone,
   PhoneMissed,
+  Plus,
   RefreshCw,
   Search,
   Send,
@@ -280,7 +282,11 @@ export function MessagesScreen() {
   const [checkingStkStatus, setCheckingStkStatus] = useState(false);
   const [releasingId, setReleasingId] = useState<string | null>(null);
   const [keyboardVisible, setKeyboardVisible] = useState(false);
+  const [androidKeyboardInset, setAndroidKeyboardInset] = useState(0);
+  const [attachmentsOpen, setAttachmentsOpen] = useState(false);
+  const [composerFocused, setComposerFocused] = useState(false);
 
+  const chatContainerRef = useRef<View | null>(null);
   const scrollRef = useRef<{ scrollToEnd: (opts?: { animated?: boolean }) => void } | null>(null);
   const lastTypingRef = useRef<{ convId: string; typing: boolean } | null>(null);
 
@@ -374,22 +380,61 @@ export function MessagesScreen() {
   }, [mobileChatOpen, activeMessages.length, otherPartyTyping]);
 
   useEffect(() => {
-    const showEvt = Platform.OS === 'ios' ? 'keyboardWillChangeFrame' : 'keyboardDidShow';
+    const showEvt = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
     const hideEvt = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
-    const subShow = Keyboard.addListener(showEvt, () => {
+    let measureTimer: ReturnType<typeof setTimeout> | null = null;
+    let scrollTimer1: ReturnType<typeof setTimeout> | null = null;
+    let scrollTimer2: ReturnType<typeof setTimeout> | null = null;
+
+    const updateAndroidOverlap = (screenY: number, kbHeight: number) => {
+      if (Platform.OS !== 'android') return;
+      const winHeight = Dimensions.get('window').height;
+      const keyboardTop = screenY > 0 && screenY < winHeight ? screenY : winHeight - kbHeight;
+      const measure = () => {
+        if (!chatContainerRef.current?.measureInWindow) {
+          setAndroidKeyboardInset(Math.max(0, Math.round(kbHeight)));
+          return;
+        }
+        chatContainerRef.current.measureInWindow((_x, y, _w, h) => {
+          const containerBottom = y + h;
+          const overlap = Math.max(0, Math.round(containerBottom - keyboardTop));
+          setAndroidKeyboardInset(overlap);
+        });
+      };
+      requestAnimationFrame(measure);
+      if (measureTimer) clearTimeout(measureTimer);
+      measureTimer = setTimeout(measure, 120);
+    };
+
+    const subShow = Keyboard.addListener(showEvt, (e) => {
       setKeyboardVisible(true);
+      setAttachmentsOpen(false);
+      updateAndroidOverlap(e.endCoordinates?.screenY ?? 0, e.endCoordinates?.height ?? 0);
       if (mobileChatOpen) {
-        setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 60);
-        setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 180);
+        if (scrollTimer1) clearTimeout(scrollTimer1);
+        if (scrollTimer2) clearTimeout(scrollTimer2);
+        scrollTimer1 = setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80);
+        scrollTimer2 = setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 220);
       }
     });
     const subHide = Keyboard.addListener(hideEvt, () => {
       setKeyboardVisible(false);
+      setAndroidKeyboardInset(0);
     });
     return () => {
       subShow.remove();
       subHide.remove();
+      if (measureTimer) clearTimeout(measureTimer);
+      if (scrollTimer1) clearTimeout(scrollTimer1);
+      if (scrollTimer2) clearTimeout(scrollTimer2);
     };
+  }, [mobileChatOpen]);
+
+  useEffect(() => {
+    if (!mobileChatOpen) {
+      setAndroidKeyboardInset(0);
+      setAttachmentsOpen(false);
+    }
   }, [mobileChatOpen]);
 
   useEffect(() => {
@@ -841,13 +886,21 @@ export function MessagesScreen() {
   // ------------------------------------------------------------------
   return (
     <>
+    <View
+      ref={chatContainerRef}
+      collapsable={false}
+      style={[
+        styles.chatScreen,
+        Platform.OS === 'android' && androidKeyboardInset > 0
+          ? { paddingBottom: androidKeyboardInset }
+          : null,
+      ]}
+    >
     <KeyboardAvoidingView
-      style={styles.chatScreen}
-      // Android already resizes the app window (softwareKeyboardLayoutMode: "resize").
-      // Applying KAV padding there as well can leave the composer behind the keyboard.
+      style={{ flex: 1 }}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      // This view includes the chat header, so its keyboard offset is zero.
-      keyboardVerticalOffset={0}
+      // Account for TopHeader (safe-area top + 58px bar + 1px border) sitting above MessagesScreen
+      keyboardVerticalOffset={Platform.OS === 'ios' ? Math.max(insets.top, 8) + 59 : 0}
     >
       {/* iOS Glass Chat Header */}
       <View style={styles.chatHeader}>
@@ -1391,7 +1444,7 @@ export function MessagesScreen() {
           style={[
             styles.composerContainer,
             {
-              paddingBottom: keyboardVisible ? 8 : Math.max(insets.bottom, 10),
+              paddingBottom: keyboardVisible ? 10 : Math.max(insets.bottom, 12),
             },
           ]}
         >
@@ -1402,59 +1455,111 @@ export function MessagesScreen() {
             </View>
           )}
 
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.quickRepliesRow}
-          >
-            {quickReplies.map((qr) => (
+          {attachmentsOpen && (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={styles.attachmentTray}
+            >
               <Pressable
-                key={qr}
-                onPress={() => setDraft(qr)}
-                style={styles.quickReplyPill}
+                disabled={Boolean(uploadingMediaLabel)}
+                onPress={() => {
+                  setAttachmentsOpen(false);
+                  void handlePickPhoto();
+                }}
+                style={({ pressed }) => [styles.attachmentChip, pressed && styles.controlPressed]}
+                accessibilityLabel="Send photo"
               >
-                <Text style={styles.quickReplyText}>{qr}</Text>
+                <View style={styles.attachmentChipIcon}>
+                  <ImagePlus size={16} color={C.roseDark} />
+                </View>
+                <Text style={styles.attachmentChipLabel}>Photo</Text>
               </Pressable>
-            ))}
-          </ScrollView>
+
+              <Pressable
+                disabled={Boolean(uploadingMediaLabel)}
+                onPress={() => {
+                  setAttachmentsOpen(false);
+                  void handlePickVideo();
+                }}
+                style={({ pressed }) => [styles.attachmentChip, pressed && styles.controlPressed]}
+                accessibilityLabel="Send video"
+              >
+                <View style={styles.attachmentChipIcon}>
+                  <Film size={16} color={C.roseDark} />
+                </View>
+                <Text style={styles.attachmentChipLabel}>Video</Text>
+              </Pressable>
+
+              <Pressable
+                disabled={Boolean(uploadingMediaLabel)}
+                onPress={() => {
+                  setAttachmentsOpen(false);
+                  void handleRecordVideoNote();
+                }}
+                style={({ pressed }) => [styles.attachmentChip, pressed && styles.controlPressed]}
+                accessibilityLabel="Record video note"
+              >
+                <View style={styles.attachmentChipIcon}>
+                  <Video size={16} color={C.roseDark} />
+                </View>
+                <Text style={styles.attachmentChipLabel}>Video note</Text>
+              </Pressable>
+
+              {isProvider && (
+                <Pressable
+                  onPress={() => {
+                    setAttachmentsOpen(false);
+                    openRequestPaymentModal();
+                  }}
+                  style={({ pressed }) => [styles.attachmentChip, pressed && styles.controlPressed]}
+                  accessibilityLabel="Request payment"
+                >
+                  <View style={[styles.attachmentChipIcon, { backgroundColor: '#FCE7EF' }]}>
+                    <Wallet size={16} color={C.roseButton} />
+                  </View>
+                  <Text style={styles.attachmentChipLabel}>Escrow request</Text>
+                </Pressable>
+              )}
+            </ScrollView>
+          )}
+
+          {!keyboardVisible && !attachmentsOpen && (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={styles.quickRepliesRow}
+            >
+              {quickReplies.map((qr) => (
+                <Pressable
+                  key={qr}
+                  onPress={() => setDraft(qr)}
+                  style={styles.quickReplyPill}
+                >
+                  <Text style={styles.quickReplyText}>{qr}</Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+          )}
 
           <View style={styles.composerInputRow}>
             <Pressable
-              disabled={Boolean(uploadingMediaLabel)}
-              onPress={() => void handlePickPhoto()}
-              style={({ pressed }) => [styles.mediaCircleBtn, pressed && styles.controlPressed]}
-              accessibilityLabel="Send photo"
+              onPress={() => setAttachmentsOpen((prev) => !prev)}
+              style={({ pressed }) => [
+                styles.attachToggleBtn,
+                attachmentsOpen && styles.attachToggleBtnActive,
+                pressed && styles.controlPressed,
+              ]}
+              accessibilityLabel={attachmentsOpen ? 'Close attachments' : 'Open attachments'}
             >
-              <ImagePlus size={17} color={C.roseDark} />
+              {attachmentsOpen ? (
+                <X size={19} color="#FFFFFF" />
+              ) : (
+                <Plus size={20} color={C.roseDark} />
+              )}
             </Pressable>
-
-            <Pressable
-              disabled={Boolean(uploadingMediaLabel)}
-              onPress={() => void handlePickVideo()}
-              style={({ pressed }) => [styles.mediaCircleBtn, pressed && styles.controlPressed]}
-              accessibilityLabel="Send video"
-            >
-              <Film size={17} color={C.roseDark} />
-            </Pressable>
-
-            <Pressable
-              disabled={Boolean(uploadingMediaLabel)}
-              onPress={() => void handleRecordVideoNote()}
-              style={({ pressed }) => [styles.mediaCircleBtn, pressed && styles.controlPressed]}
-              accessibilityLabel="Record video note"
-            >
-              <Video size={17} color={C.roseDark} />
-            </Pressable>
-
-            {isProvider && (
-              <Pressable
-                onPress={openRequestPaymentModal}
-                style={({ pressed }) => [styles.mediaCircleBtn, pressed && styles.controlPressed]}
-                accessibilityLabel="Request payment"
-              >
-                <Wallet size={17} color={C.roseDark} />
-              </Pressable>
-            )}
 
             <TextInput
               value={draft}
@@ -1465,13 +1570,20 @@ export function MessagesScreen() {
                 }
               }}
               onFocus={() => {
-                setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 90);
+                setComposerFocused(true);
+                setAttachmentsOpen(false);
+                setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 100);
               }}
-              placeholder="Message privately"
+              onBlur={() => setComposerFocused(false)}
+              placeholder="Type a message..."
               placeholderTextColor="#898186"
               multiline
               maxLength={2000}
-              style={styles.messageInput}
+              textAlignVertical="center"
+              style={[
+                styles.messageInput,
+                composerFocused && styles.messageInputFocused,
+              ]}
             />
 
             <Pressable
@@ -1484,12 +1596,13 @@ export function MessagesScreen() {
               ]}
               accessibilityLabel="Send message"
             >
-              <Send size={16} color="#FFFFFF" />
+              <Send size={17} color="#FFFFFF" />
             </Pressable>
           </View>
         </View>
       )}
     </KeyboardAvoidingView>
+    </View>
 
       {/* Pre-Send Image / Video Preview & Caption Modal */}
       <Modal
@@ -2810,36 +2923,79 @@ const styles = StyleSheet.create({
   composerInputRow: {
     flexDirection: 'row',
     alignItems: 'flex-end',
-    gap: 6,
+    gap: 8,
   },
-  mediaCircleBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+  attachmentTray: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingBottom: 2,
+    paddingRight: 8,
+  },
+  attachmentChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    paddingVertical: 6,
+    paddingLeft: 6,
+    paddingRight: 12,
+    borderRadius: 99,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E6D8DE',
+  },
+  attachmentChipIcon: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: '#FAF1F4',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  attachmentChipLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: C.inkDark,
+  },
+  attachToggleBtn: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
     borderColor: '#E2D8DD',
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 2,
+  },
+  attachToggleBtnActive: {
+    backgroundColor: C.roseDark,
+    borderColor: C.roseDark,
   },
   messageInput: {
     flex: 1,
-    minHeight: 34,
-    maxHeight: 88,
-    borderRadius: 18,
+    minWidth: 0,
+    minHeight: 42,
+    maxHeight: 116,
+    borderRadius: 21,
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
     borderColor: '#D8CBD1',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    fontSize: 14,
+    paddingHorizontal: 15,
+    paddingTop: Platform.OS === 'ios' ? 11 : 9,
+    paddingBottom: Platform.OS === 'ios' ? 11 : 9,
+    fontSize: 15,
+    lineHeight: 20,
     color: '#1C1619',
+    textAlignVertical: 'center',
+    includeFontPadding: false,
+  },
+  messageInputFocused: {
+    borderColor: C.roseButton,
   },
   sendCircleBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 42,
+    height: 42,
+    borderRadius: 21,
     backgroundColor: C.roseButton,
     alignItems: 'center',
     justifyContent: 'center',

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   LogOut,
@@ -41,11 +41,15 @@ export function AuthExperience() {
   const [savingOnboarding, setSavingOnboarding] = useState(false);
   const [formError, setFormError] = useState('');
 
+  const prefilledNameUidRef = useRef<string | null>(null);
+
   useEffect(() => {
-    if (firebaseUser?.displayName && !setupName) {
-      setSetupName(firebaseUser.displayName);
-    }
-  }, [firebaseUser?.displayName, setupName]);
+    const uid = firebaseUser?.uid ?? null;
+    if (!uid || !firebaseUser?.displayName) return;
+    if (prefilledNameUidRef.current === uid) return;
+    prefilledNameUidRef.current = uid;
+    setSetupName((prev) => (prev ? prev : firebaseUser.displayName || ''));
+  }, [firebaseUser?.uid, firebaseUser?.displayName]);
 
   const handleGoogleSignIn = async () => {
     if (!ageConfirmedGate) {

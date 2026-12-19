@@ -109,7 +109,14 @@ export function ProviderProfileEditorScreen() {
     setRateKes(activeProvider.startingPriceKes ? String(activeProvider.startingPriceKes) : '');
     setShortBio(activeProvider.shortBio);
     setNeighborhood(activeProvider.neighborhood);
-  }, [activeProvider]);
+  }, [
+    activeProvider?.id,
+    activeProvider?.displayName,
+    activeProvider?.age,
+    activeProvider?.startingPriceKes,
+    activeProvider?.shortBio,
+    activeProvider?.neighborhood,
+  ]);
 
   useEffect(() => {
     const showEvt = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';

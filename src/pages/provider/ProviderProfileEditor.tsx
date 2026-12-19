@@ -70,7 +70,14 @@ export function ProviderProfileEditor() {
     setRateKes(activeProvider.startingPriceKes ? String(activeProvider.startingPriceKes) : '');
     setShortBio(activeProvider.shortBio);
     setNeighborhood(activeProvider.neighborhood);
-  }, [activeProvider]);
+  }, [
+    activeProvider?.id,
+    activeProvider?.displayName,
+    activeProvider?.age,
+    activeProvider?.startingPriceKes,
+    activeProvider?.shortBio,
+    activeProvider?.neighborhood,
+  ]);
 
   if (!activeProvider) {
     return (

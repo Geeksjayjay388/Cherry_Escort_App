@@ -51,7 +51,7 @@ export function AuthExperienceScreen() {
   if (firebaseUser && needsOnboarding) {
     const handleComplete = async () => {
       setOnboardError('');
-      const cleanName = displayName.trim() || firebaseUser.displayName || '';
+      const cleanName = displayName.trim();
       if (!cleanName) {
         setOnboardError('Enter your display name to continue.');
         return;

@@ -101,7 +101,15 @@ export function ClientProfile() {
     setBio(userAccount.bio);
     setTrustedName(userAccount.trustedContact.name);
     setTrustedPhone(userAccount.trustedContact.phone);
-  }, [userAccount]);
+  }, [
+    userAccount?.id,
+    userAccount?.displayName,
+    userAccount?.phone,
+    userAccount?.neighborhood,
+    userAccount?.bio,
+    userAccount?.trustedContact.name,
+    userAccount?.trustedContact.phone,
+  ]);
 
   if (!userAccount) return null;
 
