@@ -96,14 +96,25 @@ function parseCallbackPayload(payload: Record<string, any>) {
   const receiptRaw =
     nested?.mpesa_receipt_number ??
     nested?.MpesaReceiptNumber ??
+    nested?.mpesaReceiptNumber ??
     nested?.receipt_number ??
+    nested?.receiptNumber ??
     nested?.receipt ??
+    nested?.transaction_code ??
+    nested?.mpesa_code ??
     payload.MpesaReceiptNumber ??
     payload.mpesa_receipt_number ??
+    payload.mpesaReceiptNumber ??
     payload.receipt_number ??
+    payload.receiptNumber ??
     payload.receipt ??
+    payload.transaction_code ??
+    payload.mpesa_code ??
     null;
-  const receipt = receiptRaw ? String(receiptRaw).trim() : null;
+  const receiptCandidate = receiptRaw ? String(receiptRaw).trim() : '';
+  const receipt = /^[A-Za-z0-9]{6,24}$/.test(receiptCandidate) && !/^(null|undefined|none|pending)$/i.test(receiptCandidate)
+    ? receiptCandidate
+    : null;
 
   const amountRaw = nested?.amount ?? nested?.Amount ?? payload.amount ?? payload.Amount;
   const amount = amountRaw !== undefined && amountRaw !== null && Number.isFinite(Number(amountRaw))
@@ -127,7 +138,8 @@ function parseCallbackPayload(payload: Record<string, any>) {
   const isFailed =
     !isCancelled &&
     !isTimeout &&
-    (rawStatus === 'failed' ||
+    (payload.success === false ||
+      rawStatus === 'failed' ||
       rawStatus === 'declined' ||
       rawStatus === 'rejected' ||
       rawStatus === 'reversed' ||
@@ -143,16 +155,17 @@ function parseCallbackPayload(payload: Record<string, any>) {
       rawStatus === 'initiated' ||
       rawStatus === 'queued');
 
-  // Fail-closed: NEVER treat top-level payload.success === true as a paid M-Pesa transaction
+  // Fail-closed: NEVER mark paid without BOTH a positive payment confirmation AND a valid M-Pesa receipt code.
   const isSuccess =
     !isCancelled &&
     !isTimeout &&
     !isFailed &&
     !isPending &&
+    Boolean(receipt) &&
     (resultCodeStr === '0' ||
       rawStatus === 'completed' ||
       rawStatus === 'paid' ||
-      (rawStatus === 'success' && Boolean(receipt)));
+      rawStatus === 'success');
 
   return {
     checkoutRequestId: String(

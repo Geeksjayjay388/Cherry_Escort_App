@@ -3444,82 +3444,14 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
   );
 
   const payEscrowPaymentRequest = useCallback(
-    async (paymentRequestId: string, paymentMethod: EscrowPaymentMethod) => {
-      const uid = firebaseUser?.uid;
-      const pr = paymentRequests.find((p) => p.id === paymentRequestId);
-      const conv = conversations.find((c) => c.id === pr?.conversationId);
-      if (!sb || !uid || !pr || pr.clientId !== uid || pr.status !== 'requested') return;
-
-      const methodLabel = 'M-Pesa';
-      const systemText = `Payment of KSh ${pr.amountKes.toLocaleString()} via ${methodLabel} received. Cherry holds these funds in escrow until service completion.`;
-      const nowIso = new Date().toISOString();
-
-      const { error } = await sb
-        .from('payment_requests')
-        .update({
-          status: 'held_in_escrow',
-          payment_method: paymentMethod,
-          paid_at: nowIso,
-          updated_at: nowIso,
-        })
-        .eq('id', pr.id);
-      if (error) {
-        pushToast({ title: 'Payment failed', description: error.message, variant: 'warning' });
-        return;
-      }
-
-      if (pr.bookingId && bookings.some((b) => b.id === pr.bookingId)) {
-        await sb
-          .from('bookings')
-          .update({ escrow_status: 'held_in_escrow', updated_at: nowIso })
-          .eq('id', pr.bookingId);
-      }
-
-      if (conv) {
-        await sb.from('messages').insert({
-          id: generateId('msg'),
-          conversation_id: conv.id,
-          sender_id: uid,
-          sender_role: 'system',
-          message_type: 'system',
-          payment_request_id: pr.id,
-          text: systemText,
-          read: false,
-          created_at: nowIso,
-        });
-        await sb
-          .from('conversations')
-          .update({
-            last_message_text: systemText.slice(0, 600),
-            last_message_sender_id: uid,
-            unread_by_provider: conv.unreadByProvider + 1,
-            updated_at: nowIso,
-          })
-          .eq('id', conv.id);
-      }
-
-      await sb.from('notifications').insert({
-        id: generateId('ntf'),
-        sender_id: uid,
-        recipient_id: pr.providerOwnerUid,
-        recipient_role: 'provider',
-        type: 'payment',
-        title: 'Payment held in Cherry escrow',
-        body: `${pr.clientName} paid KSh ${pr.amountKes.toLocaleString()} (${methodLabel}).`,
-        read: false,
-        related_conversation_id: pr.conversationId,
-        related_booking_id: pr.bookingId ?? null,
-        created_at: nowIso,
-        updated_at: nowIso,
+    async (_paymentRequestId: string, _paymentMethod: EscrowPaymentMethod) => {
+      pushToast({
+        title: 'M-Pesa verification required',
+        description: 'Escrow payments can only be confirmed after server verification of your M-Pesa receipt.',
+        variant: 'warning',
       });
-
-      void refreshPaymentRequests();
-      void refreshBookings();
-      void refreshActiveMessages();
-      void refreshConversations();
-      pushToast({ title: 'Payment held in escrow', variant: 'success' });
     },
-    [sb, firebaseUser?.uid, paymentRequests, conversations, bookings, pushToast, refreshPaymentRequests, refreshBookings, refreshActiveMessages, refreshConversations]
+    [pushToast]
   );
 
   const payEscrowPaymentRequestWithStk = useCallback(

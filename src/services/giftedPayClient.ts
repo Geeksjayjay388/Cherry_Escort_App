@@ -336,14 +336,25 @@ export async function queryTransactionStatus(
       const receiptRaw =
         nested?.mpesa_receipt_number ??
         nested?.MpesaReceiptNumber ??
+        nested?.mpesaReceiptNumber ??
         nested?.receipt_number ??
+        nested?.receiptNumber ??
         nested?.receipt ??
+        nested?.transaction_code ??
+        nested?.mpesa_code ??
         data.mpesa_receipt_number ??
         data.MpesaReceiptNumber ??
+        data.mpesaReceiptNumber ??
         data.receipt_number ??
+        data.receiptNumber ??
         data.receipt ??
+        data.transaction_code ??
+        data.mpesa_code ??
         undefined;
-      const receipt = receiptRaw ? String(receiptRaw).trim() : undefined;
+      const receiptCandidate = receiptRaw ? String(receiptRaw).trim() : '';
+      const receipt = /^[A-Za-z0-9]{6,24}$/.test(receiptCandidate) && !/^(null|undefined|none|pending)$/i.test(receiptCandidate)
+        ? receiptCandidate
+        : undefined;
 
       const isCancelled =
         statusText === 'cancelled' ||
@@ -362,7 +373,8 @@ export async function queryTransactionStatus(
       const isFailed =
         !isCancelled &&
         !isTimeout &&
-        (statusText === 'failed' ||
+        (data.success === false ||
+          statusText === 'failed' ||
           statusText === 'declined' ||
           statusText === 'rejected' ||
           statusText === 'reversed' ||
@@ -381,10 +393,11 @@ export async function queryTransactionStatus(
           statusText === 'waiting');
 
       const hasPositiveCompletionSignal =
-        resultCodeStr === '0' ||
-        statusText === 'completed' ||
-        statusText === 'paid' ||
-        (statusText === 'success' && Boolean(receipt));
+        Boolean(receipt) &&
+        (resultCodeStr === '0' ||
+          statusText === 'completed' ||
+          statusText === 'paid' ||
+          statusText === 'success');
 
       const isComplete = !isCancelled && !isTimeout && !isFailed && !isPendingStatus && hasPositiveCompletionSignal;
 

@@ -363,7 +363,19 @@ serve(async (req) => {
         }),
       });
       const data = safeParseJson(await gatewayRes.text());
-      const nested = data.data && typeof data.data === 'object' ? (data.data as Record<string, any>) : null;
+      const rawNested =
+        (data.data && typeof data.data === 'object' ? (data.data as Record<string, any>) : null) ||
+        (data.result && typeof data.result === 'object' ? (data.result as Record<string, any>) : null) ||
+        (data.transaction && typeof data.transaction === 'object' ? (data.transaction as Record<string, any>) : null) ||
+        (data.payment && typeof data.payment === 'object' ? (data.payment as Record<string, any>) : null);
+      const stkCb = data.Body?.stkCallback && typeof data.Body.stkCallback === 'object'
+        ? (data.Body.stkCallback as Record<string, any>)
+        : null;
+      const stkItems: Array<{ Name?: string; Value?: unknown }> = Array.isArray(stkCb?.CallbackMetadata?.Item)
+        ? stkCb.CallbackMetadata.Item
+        : [];
+      const getStkItem = (name: string) => stkItems.find((i) => i?.Name === name)?.Value;
+      const nested = rawNested || stkCb;
 
       // IMPORTANT: Read the INNER transaction status first. GiftedPay wraps HTTP responses in
       // { status: "success", data: { status: "cancelled", result_code: "1032", ... } }.
@@ -381,6 +393,7 @@ serve(async (req) => {
       const statusText = nestedStatus || topStatus;
 
       const rawResultCode =
+        stkCb?.ResultCode ??
         nested?.result_code ??
         nested?.ResultCode ??
         nested?.resultCode ??
@@ -391,7 +404,8 @@ serve(async (req) => {
       const resultCodeStr = hasResultCode ? String(rawResultCode).trim() : '';
 
       const resultDesc = String(
-        nested?.result_desc ??
+        stkCb?.ResultDesc ??
+          nested?.result_desc ??
           nested?.ResultDesc ??
           nested?.resultDesc ??
           nested?.message ??
@@ -405,18 +419,33 @@ serve(async (req) => {
       ).trim();
 
       const receiptRaw =
+        getStkItem('MpesaReceiptNumber') ??
         nested?.mpesa_receipt_number ??
         nested?.MpesaReceiptNumber ??
+        nested?.mpesaReceiptNumber ??
         nested?.receipt_number ??
+        nested?.receiptNumber ??
         nested?.receipt ??
+        nested?.transaction_code ??
+        nested?.transactionCode ??
+        nested?.mpesa_code ??
+        nested?.mpesaCode ??
+        nested?.confirmation_code ??
         data.mpesa_receipt_number ??
         data.MpesaReceiptNumber ??
+        data.mpesaReceiptNumber ??
         data.receipt_number ??
+        data.receiptNumber ??
         data.receipt ??
+        data.transaction_code ??
+        data.mpesa_code ??
         null;
-      const receipt = receiptRaw ? String(receiptRaw).trim() : null;
+      const receiptCandidate = receiptRaw ? String(receiptRaw).trim() : '';
+      const receipt = /^[A-Za-z0-9]{6,24}$/.test(receiptCandidate) && !/^(null|undefined|none|pending)$/i.test(receiptCandidate)
+        ? receiptCandidate
+        : null;
 
-      const paidAmountRaw = nested?.amount ?? nested?.Amount ?? data.amount ?? data.Amount;
+      const paidAmountRaw = getStkItem('Amount') ?? nested?.amount ?? nested?.Amount ?? data.amount ?? data.Amount;
       const paidAmount =
         paidAmountRaw !== undefined && paidAmountRaw !== null && Number.isFinite(Number(paidAmountRaw))
           ? Number(paidAmountRaw)
@@ -439,7 +468,8 @@ serve(async (req) => {
       const isFailed =
         !isCancelled &&
         !isTimeout &&
-        (statusText === 'failed' ||
+        (data.success === false ||
+          statusText === 'failed' ||
           statusText === 'declined' ||
           statusText === 'rejected' ||
           statusText === 'reversed' ||
@@ -457,11 +487,14 @@ serve(async (req) => {
           statusText === 'queued' ||
           statusText === 'waiting');
 
+      // Require BOTH a positive payment confirmation AND a verified M-Pesa receipt code.
+      // Cancelled/failed/unpaid STK prompts never have an M-Pesa receipt number.
       const hasPositiveCompletionSignal =
-        resultCodeStr === '0' ||
-        statusText === 'completed' ||
-        statusText === 'paid' ||
-        (statusText === 'success' && Boolean(receipt));
+        Boolean(receipt) &&
+        (resultCodeStr === '0' ||
+          statusText === 'completed' ||
+          statusText === 'paid' ||
+          statusText === 'success');
 
       const isComplete =
         gatewayRes.ok &&
@@ -471,13 +504,30 @@ serve(async (req) => {
         !isPendingStatus &&
         hasPositiveCompletionSignal;
 
+      const auditSnapshot = {
+        checked_at: new Date().toISOString(),
+        http_status: gatewayRes.status,
+        top_keys: Object.keys(data).slice(0, 20),
+        nested_keys: nested ? Object.keys(nested).slice(0, 20) : [],
+        status_text: statusText || null,
+        result_code: resultCodeStr || null,
+        result_desc: resultDesc ? resultDesc.slice(0, 180) : null,
+        has_receipt: Boolean(receipt),
+        paid_amount: paidAmount,
+        classified: isComplete ? 'completed' : isCancelled ? 'cancelled' : isTimeout || isFailed ? 'failed' : 'pending',
+      };
+      const nextMetadata = {
+        ...(tx.metadata && typeof tx.metadata === 'object' ? tx.metadata : {}),
+        last_verify_response: auditSnapshot,
+      };
+
       if (isComplete) {
         const nowIso = new Date().toISOString();
         if (paidAmount !== null && Math.round(paidAmount) < Number(tx.amount_kes)) {
           const mismatchMsg = `Paid amount (KSh ${Math.round(paidAmount)}) is less than required amount (KSh ${tx.amount_kes}). Escrow was not funded.`;
           await admin
             .from('payment_transactions')
-            .update({ status: 'failed', error_message: mismatchMsg, updated_at: nowIso })
+            .update({ status: 'failed', error_message: mismatchMsg, metadata: nextMetadata, updated_at: nowIso })
             .eq('id', tx.id)
             .eq('status', 'pending');
           return json({ success: true, status: 'failed', transactionId: tx.id, message: mismatchMsg });
@@ -485,7 +535,7 @@ serve(async (req) => {
 
         const { data: transitioned } = await admin
           .from('payment_transactions')
-          .update({ status: 'completed', mpesa_receipt_number: receipt, updated_at: nowIso })
+          .update({ status: 'completed', mpesa_receipt_number: receipt, metadata: nextMetadata, updated_at: nowIso })
           .eq('id', tx.id)
           .eq('status', 'pending')
           .select('id')
@@ -617,6 +667,7 @@ serve(async (req) => {
           .update({
             status: finalStatus,
             error_message: failMessage,
+            metadata: nextMetadata,
             updated_at: new Date().toISOString(),
           })
           .eq('id', tx.id)
@@ -624,6 +675,15 @@ serve(async (req) => {
 
         return json({ success: true, status: finalStatus, transactionId: tx.id, message: failMessage });
       }
+
+      await admin
+        .from('payment_transactions')
+        .update({
+          metadata: nextMetadata,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', tx.id)
+        .eq('status', 'pending');
 
       return json({ success: true, status: 'pending', transactionId: tx.id });
     }
