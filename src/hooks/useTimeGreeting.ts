@@ -7,45 +7,37 @@ function getGreetingByHour(h: number): string {
   return 'Good evening';
 }
 
+function getNairobiHour(): number {
+  try {
+    const formatted = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'Africa/Nairobi',
+      hour: 'numeric',
+      hourCycle: 'h23',
+    }).format(new Date());
+    const hour = Number(formatted);
+    if (!Number.isNaN(hour) && hour >= 0 && hour <= 23) {
+      return hour;
+    }
+  } catch {
+    // Fallback to local device time if Intl timezone formatting fails
+  }
+  return new Date().getHours();
+}
+
 export function useTimeGreeting(): string {
   const [greeting, setGreeting] = useState<string>(() =>
-    getGreetingByHour(new Date().getHours())
+    getGreetingByHour(getNairobiHour())
   );
 
   useEffect(() => {
-    let mounted = true;
+    const updateGreeting = () => {
+      setGreeting(getGreetingByHour(getNairobiHour()));
+    };
 
-    async function fetchRealTimeGreeting() {
-      try {
-        const res = await fetch('https://worldtimeapi.org/api/timezone/Africa/Nairobi', {
-          signal: AbortSignal.timeout(4000),
-        });
-        if (!res.ok) throw new Error('Time API failed');
-        const data = await res.json();
-        const datetimeStr = data.datetime;
-        if (typeof datetimeStr === 'string' && datetimeStr.length >= 13) {
-          const hourPart = Number(datetimeStr.slice(11, 13));
-          if (!Number.isNaN(hourPart) && mounted) {
-            setGreeting(getGreetingByHour(hourPart));
-            return;
-          }
-        }
-      } catch {
-        // Fallback to local device time if network API fails
-      }
-
-      if (mounted) {
-        setGreeting(getGreetingByHour(new Date().getHours()));
-      }
-    }
-
-    void fetchRealTimeGreeting();
-    const interval = window.setInterval(() => {
-      void fetchRealTimeGreeting();
-    }, 15 * 60 * 1000);
+    updateGreeting();
+    const interval = window.setInterval(updateGreeting, 15 * 60 * 1000);
 
     return () => {
-      mounted = false;
       window.clearInterval(interval);
     };
   }, []);

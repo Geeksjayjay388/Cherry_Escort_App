@@ -95,6 +95,10 @@ export function paymentApiPlugin(options: PaymentApiPluginOptions = {}): Plugin 
     baseUrl: options.baseUrl,
     apiKey: options.apiKey,
     webhookSecret: options.webhookSecret,
+    stkPushPath: options.stkPushPath,
+    queryPath: options.queryPath,
+    payoutPath: options.payoutPath,
+    refundPath: options.refundPath,
   };
   const supabaseUrl = (options.supabaseUrl || process.env.VITE_SUPABASE_URL || '').trim();
   const supabaseAnonKey = (options.supabaseAnonKey || process.env.VITE_SUPABASE_ANON_KEY || '').trim();
@@ -199,10 +203,11 @@ export function paymentApiPlugin(options: PaymentApiPluginOptions = {}): Plugin 
               });
             }
 
+            const useCustomCallback = (process.env.GIFTED_USE_CUSTOM_CALLBACK || '').trim().toLowerCase() === 'true';
             const callbackBase = getAllowedCallbackBase(supabaseUrl);
             const txRecordId = `tx_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
             const callbackToken = crypto.randomBytes(24).toString('hex');
-            const callbackUrl = callbackBase
+            const callbackUrl = useCustomCallback && callbackBase
               ? `${callbackBase}?tx=${encodeURIComponent(txRecordId)}&token=${encodeURIComponent(callbackToken)}`
               : undefined;
 
@@ -223,9 +228,10 @@ export function paymentApiPlugin(options: PaymentApiPluginOptions = {}): Plugin 
               giftedConfig
             );
 
+            let recordedByServer = false;
             if (supabaseAdmin) {
               const nowIso = new Date().toISOString();
-              await supabaseAdmin.from('payment_transactions').insert({
+              const { error: insertError } = await supabaseAdmin.from('payment_transactions').insert({
                 id: txRecordId,
                 payment_request_id: paymentRequestId,
                 booking_id: bookingId,
@@ -244,13 +250,14 @@ export function paymentApiPlugin(options: PaymentApiPluginOptions = {}): Plugin 
                 created_at: nowIso,
                 updated_at: nowIso,
               });
+              recordedByServer = !insertError;
             }
 
             return sendJsonResponse(res, result.success ? 200 : 400, {
               ...result,
               transactionId: txRecordId,
               gatewayTransactionId: result.transactionId,
-              recordedByServer: Boolean(supabaseAdmin),
+              recordedByServer,
             });
           }
 

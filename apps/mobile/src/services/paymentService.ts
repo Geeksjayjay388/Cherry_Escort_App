@@ -100,7 +100,14 @@ export async function requestMobileMpesaStkPush(
     try {
       data = text ? JSON.parse(text) : {};
     } catch {
-      data = { success: false, message: text.slice(0, 200) || `HTTP ${res.status}` };
+      const cleaned = /^<!doctype\s+html|^<html/i.test(text.trim()) || /<pre[\s>]/i.test(text)
+        ? (text.match(/<pre[^>]*>([\s\S]*?)<\/pre>/i)?.[1] || text.replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' '))
+            .replace(/<[^>]+>/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim()
+            .slice(0, 200)
+        : text.slice(0, 200);
+      data = { success: false, message: cleaned || `HTTP ${res.status}` };
     }
 
     return {

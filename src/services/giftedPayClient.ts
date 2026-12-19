@@ -29,6 +29,7 @@ export interface PaymentStatusResult {
   mpesaReceiptNumber?: string;
   amountKes?: number;
   phoneNumber?: string;
+  message?: string;
   rawResponse?: any;
   isSimulated?: boolean;
 }
@@ -70,6 +71,10 @@ export interface GiftedPayServerConfig {
   baseUrl?: string;
   apiKey?: string;
   webhookSecret?: string;
+  stkPushPath?: string;
+  queryPath?: string;
+  payoutPath?: string;
+  refundPath?: string;
 }
 
 const DEFAULT_GIFTED_API_BASE_URL = 'https://mpesa.gifted.co.ke/api';
@@ -79,18 +84,52 @@ function isPlaceholderValue(val: string): boolean {
   return !trimmed || trimmed === 'YOUR_GIFTED_API_KEY' || trimmed === 'YOUR_WEBHOOK_SECRET';
 }
 
+function normalizeEndpointPath(raw: string | undefined, fallback: string): string {
+  const value = (raw || fallback).trim();
+  if (!value) return fallback;
+  const withLeadingSlash = value.startsWith('/') ? value : `/${value}`;
+  return withLeadingSlash.replace(/\/+$/, '') || fallback;
+}
+
+function extractReadableErrorText(text: string): string {
+  const trimmed = text.trim();
+  if (!trimmed) return '';
+  if (/^<!doctype\s+html|^<html/i.test(trimmed) || /<pre[\s>]/i.test(trimmed)) {
+    const preMatch = trimmed.match(/<pre[^>]*>([\s\S]*?)<\/pre>/i);
+    if (preMatch?.[1]) {
+      return preMatch[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 240);
+    }
+    const titleMatch = trimmed.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+    if (titleMatch?.[1]) {
+      return titleMatch[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 240);
+    }
+    return trimmed
+      .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+      .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 240);
+  }
+  return trimmed.slice(0, 300);
+}
+
 /**
  * Helper to retrieve GiftedPay credentials from explicit server config or process.env.
  */
 export function getGiftedPayConfig(overrides?: GiftedPayServerConfig) {
   const rawBaseUrl = (overrides?.baseUrl || process.env.GIFTED_API_BASE_URL || DEFAULT_GIFTED_API_BASE_URL).trim();
   const baseUrl = rawBaseUrl.replace(/\/+$/, '');
+  const stkPushPath = normalizeEndpointPath(overrides?.stkPushPath || process.env.GIFTED_STK_PUSH_PATH, '/payments/process');
+  const queryPath = normalizeEndpointPath(overrides?.queryPath || process.env.GIFTED_QUERY_PATH, '/payments/verify');
+  const payoutPath = normalizeEndpointPath(overrides?.payoutPath || process.env.GIFTED_PAYOUT_PATH, '/b2c/payout');
+  const refundPath = normalizeEndpointPath(overrides?.refundPath || process.env.GIFTED_REFUND_PATH, '/refund');
   const apiKey = (overrides?.apiKey || process.env.GIFTED_API_KEY || '').trim();
   const rawWebhookSecret = (overrides?.webhookSecret || process.env.GIFTED_WEBHOOK_SECRET || '').trim();
   const webhookSecret = isPlaceholderValue(rawWebhookSecret) ? '' : rawWebhookSecret;
   const isConfigured = !isPlaceholderValue(apiKey);
 
-  return { baseUrl, apiKey, webhookSecret, isConfigured };
+  return { baseUrl, stkPushPath, queryPath, payoutPath, refundPath, apiKey, webhookSecret, isConfigured };
 }
 
 function safeParseJson(text: string): Record<string, any> {
@@ -99,7 +138,7 @@ function safeParseJson(text: string): Record<string, any> {
     const parsed = JSON.parse(text);
     return parsed && typeof parsed === 'object' ? parsed : {};
   } catch {
-    return { message: text.slice(0, 300) };
+    return { message: extractReadableErrorText(text) };
   }
 }
 
@@ -110,7 +149,7 @@ export async function initiateStkPush(
   options: StkPushOptions,
   configOverrides?: GiftedPayServerConfig
 ): Promise<StkPushResult> {
-  const { baseUrl, apiKey, isConfigured } = getGiftedPayConfig(configOverrides);
+  const { baseUrl, stkPushPath, apiKey, isConfigured } = getGiftedPayConfig(configOverrides);
   const phone = normalizeKenyanPhoneNumber(options.phoneNumber);
 
   if (!isValidKenyanPhone(phone)) {
@@ -138,21 +177,23 @@ export async function initiateStkPush(
   }
 
   try {
-    const response = await fetch(`${baseUrl}/stkpush`, {
+    const stkPayload: Record<string, unknown> = {
+      phone_number: phone,
+      amount: Math.round(options.amountKes),
+      account_reference: options.accountReference || 'CHERRY ESCROW',
+      transaction_desc: options.transactionDesc || 'Cherry Escrow Booking Payment',
+    };
+    if (options.callbackUrl) {
+      stkPayload.callback_url = options.callbackUrl;
+    }
+
+    const response = await fetch(`${baseUrl}${stkPushPath}`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${apiKey}`,
-        'X-API-KEY': apiKey,
       },
-      body: JSON.stringify({
-        phone_number: phone,
-        amount: Math.round(options.amountKes),
-        account_reference: options.accountReference || 'CHERRY ESCROW',
-        transaction_desc: options.transactionDesc || 'Cherry Escrow Booking Payment',
-        callback_url: options.callbackUrl,
-        metadata: options.metadata,
-      }),
+      body: JSON.stringify(stkPayload),
     });
 
     const data = safeParseJson(await response.text());
@@ -164,23 +205,29 @@ export async function initiateStkPush(
         data.status === 'pending' ||
         data.ResponseCode === '0' ||
         data.ResponseCode === 0 ||
+        Boolean(data.checkout_request_id) ||
         Boolean(data.CheckoutRequestID))
     ) {
       const txId = String(
-        data.transaction_id || data.CheckoutRequestID || data.checkout_request_id || data.checkout_id || `GP_${Date.now()}`
+        data.checkout_request_id || data.CheckoutRequestID || data.transaction_id || data.checkout_id || `GP_${Date.now()}`
       );
       return {
         success: true,
         transactionId: txId,
-        checkoutRequestId: data.CheckoutRequestID || data.checkout_request_id || data.checkout_id,
+        checkoutRequestId: data.checkout_request_id || data.CheckoutRequestID || data.checkout_id,
         message: data.message || data.CustomerMessage || `STK Push prompt sent to ${phone}. Enter your M-Pesa PIN to complete.`,
       };
     }
 
+    const rawMsg = String(data.message || data.error || data.errorMessage || `GiftedPay M-Pesa STK Push failed (HTTP ${response.status}).`);
+    const friendlyMsg = /cannot\s+post/i.test(rawMsg)
+      ? `GiftedPay STK Push endpoint (${stkPushPath}) was not found on ${baseUrl}. Confirm the exact endpoint path in your GiftedPay API Docs and set GIFTED_STK_PUSH_PATH.`
+      : rawMsg;
+
     return {
       success: false,
       transactionId: String(data.transaction_id || ''),
-      message: data.message || data.error || data.errorMessage || `GiftedPay M-Pesa STK Push failed (HTTP ${response.status}).`,
+      message: friendlyMsg,
     };
   } catch (error) {
     return {
@@ -198,7 +245,7 @@ export async function queryTransactionStatus(
   transactionId: string,
   configOverrides?: GiftedPayServerConfig
 ): Promise<PaymentStatusResult> {
-  const { baseUrl, apiKey, isConfigured } = getGiftedPayConfig(configOverrides);
+  const { baseUrl, queryPath, apiKey, isConfigured } = getGiftedPayConfig(configOverrides);
 
   if (!isConfigured) {
     return {
@@ -209,19 +256,24 @@ export async function queryTransactionStatus(
   }
 
   try {
-    const response = await fetch(`${baseUrl}/query/${encodeURIComponent(transactionId)}`, {
-      method: 'GET',
+    const response = await fetch(`${baseUrl}${queryPath}`, {
+      method: 'POST',
       headers: {
+        'Content-Type': 'application/json',
         'Authorization': `Bearer ${apiKey}`,
-        'X-API-KEY': apiKey,
       },
+      body: JSON.stringify({
+        checkoutRequestId: transactionId,
+      }),
     });
 
     const data = safeParseJson(await response.text());
 
     if (response.ok && data) {
-      const statusText = String(data.status || '').toLowerCase();
-      const resultCode = data.ResultCode ?? data.result_code ?? data.resultCode;
+      const nested = data.data && typeof data.data === 'object' ? (data.data as Record<string, any>) : {};
+      const statusText = String(data.status || nested.status || '').toLowerCase();
+      const resultCode = nested.result_code ?? data.ResultCode ?? data.result_code ?? data.resultCode;
+      const resultDesc = String(nested.result_desc || data.ResultDesc || data.result_desc || data.message || '').trim();
       const isComplete =
         statusText === 'completed' ||
         statusText === 'success' ||
@@ -230,18 +282,32 @@ export async function queryTransactionStatus(
         resultCode === 0;
 
       const isCancelled = statusText === 'cancelled' || statusText === 'canceled' || String(resultCode) === '1032';
+      const isTimeout = statusText === 'timeout' || String(resultCode) === '1037';
       const isFailed =
         statusText === 'failed' ||
         isCancelled ||
+        isTimeout ||
         (resultCode !== undefined && resultCode !== null && resultCode !== '' && String(resultCode) !== '0');
+
+      const message = isComplete
+        ? 'Payment confirmed and secured in Cherry escrow.'
+        : isCancelled
+        ? resultDesc || 'M-Pesa prompt was cancelled.'
+        : isTimeout
+        ? resultDesc || 'M-Pesa prompt timed out. Please try again.'
+        : isFailed
+        ? resultDesc || 'M-Pesa payment was not completed.'
+        : undefined;
 
       return {
         success: true,
         status: isComplete ? 'completed' : isCancelled ? 'cancelled' : isFailed ? 'failed' : 'pending',
         transactionId,
-        mpesaReceiptNumber: data.mpesa_receipt_number || data.MpesaReceiptNumber || data.receipt_number,
-        amountKes: data.amount ? Number(data.amount) : undefined,
-        phoneNumber: data.phone_number || data.phoneNumber,
+        mpesaReceiptNumber:
+          nested.mpesa_receipt_number || data.mpesa_receipt_number || data.MpesaReceiptNumber || data.receipt_number,
+        amountKes: nested.amount ?? data.amount ? Number(nested.amount ?? data.amount) : undefined,
+        phoneNumber: nested.phone_number || data.phone_number || data.phoneNumber,
+        message,
         rawResponse: data,
       };
     }
@@ -267,7 +333,7 @@ export async function initiatePayout(
   options: PayoutOptions,
   configOverrides?: GiftedPayServerConfig
 ): Promise<PayoutResult> {
-  const { baseUrl, apiKey, isConfigured } = getGiftedPayConfig(configOverrides);
+  const { baseUrl, payoutPath, apiKey, isConfigured } = getGiftedPayConfig(configOverrides);
   const phone = normalizeKenyanPhoneNumber(options.phoneNumber);
 
   if (!isValidKenyanPhone(phone)) {
@@ -287,7 +353,7 @@ export async function initiatePayout(
   }
 
   try {
-    const response = await fetch(`${baseUrl}/b2c/payout`, {
+    const response = await fetch(`${baseUrl}${payoutPath}`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -335,7 +401,7 @@ export async function initiateRefund(
   options: RefundOptions,
   configOverrides?: GiftedPayServerConfig
 ): Promise<RefundResult> {
-  const { baseUrl, apiKey, isConfigured } = getGiftedPayConfig(configOverrides);
+  const { baseUrl, refundPath, apiKey, isConfigured } = getGiftedPayConfig(configOverrides);
   const phone = normalizeKenyanPhoneNumber(options.phoneNumber);
 
   if (!isValidKenyanPhone(phone)) {
@@ -355,7 +421,7 @@ export async function initiateRefund(
   }
 
   try {
-    const response = await fetch(`${baseUrl}/refund`, {
+    const response = await fetch(`${baseUrl}${refundPath}`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

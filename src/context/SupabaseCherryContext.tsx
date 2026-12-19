@@ -3739,20 +3739,23 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
       const txId = stkRes.transactionId || generateId('tx');
 
       if (!stkRes.recordedByServer) {
-        await sb.from('payment_transactions').insert({
-          id: txId,
-          payment_request_id: pr.id,
-          user_id: uid,
-          transaction_type: 'stk_push',
-          phone_number: phoneNumber,
-          amount_kes: pr.amountKes,
-          status: stkRes.success ? 'pending' : 'failed',
-          gifted_transaction_id: stkRes.checkoutRequestId || stkRes.transactionId || null,
-          mpesa_receipt_number: stkRes.mpesaReceiptNumber || null,
-          error_message: stkRes.success ? null : stkRes.message,
-          created_at: nowIso,
-          updated_at: nowIso,
-        });
+        await sb.from('payment_transactions').upsert(
+          {
+            id: txId,
+            payment_request_id: pr.id,
+            user_id: uid,
+            transaction_type: 'stk_push',
+            phone_number: phoneNumber,
+            amount_kes: pr.amountKes,
+            status: stkRes.success ? 'pending' : 'failed',
+            gifted_transaction_id: stkRes.checkoutRequestId || stkRes.transactionId || null,
+            mpesa_receipt_number: stkRes.mpesaReceiptNumber || null,
+            error_message: stkRes.success ? null : stkRes.message,
+            created_at: nowIso,
+            updated_at: nowIso,
+          },
+          { onConflict: 'id', ignoreDuplicates: true }
+        );
       }
 
       if (!stkRes.success) {
@@ -3802,19 +3805,22 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
       const txId = stkRes.transactionId || generateId('tx');
 
       if (!stkRes.recordedByServer) {
-        await sb.from('payment_transactions').insert({
-          id: txId,
-          booking_id: bk.id,
-          user_id: uid,
-          transaction_type: 'stk_push',
-          phone_number: phoneNumber,
-          amount_kes: bk.totalAmountKes,
-          status: stkRes.success ? 'pending' : 'failed',
-          gifted_transaction_id: stkRes.checkoutRequestId || stkRes.transactionId || null,
-          error_message: stkRes.success ? null : stkRes.message,
-          created_at: nowIso,
-          updated_at: nowIso,
-        });
+        await sb.from('payment_transactions').upsert(
+          {
+            id: txId,
+            booking_id: bk.id,
+            user_id: uid,
+            transaction_type: 'stk_push',
+            phone_number: phoneNumber,
+            amount_kes: bk.totalAmountKes,
+            status: stkRes.success ? 'pending' : 'failed',
+            gifted_transaction_id: stkRes.checkoutRequestId || stkRes.transactionId || null,
+            error_message: stkRes.success ? null : stkRes.message,
+            created_at: nowIso,
+            updated_at: nowIso,
+          },
+          { onConflict: 'id', ignoreDuplicates: true }
+        );
       }
 
       if (!stkRes.success) {
@@ -3852,9 +3858,9 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
         res.status === 'completed'
           ? 'Payment confirmed and secured in Cherry escrow.'
           : res.status === 'cancelled'
-          ? 'M-Pesa prompt was cancelled.'
+          ? res.message || 'M-Pesa prompt was cancelled.'
           : res.status === 'failed'
-          ? 'M-Pesa payment failed. Please try again.'
+          ? res.message || 'M-Pesa payment failed. Please try again.'
           : 'Waiting for you to enter your M-Pesa PIN...';
       return {
         success: res.success,

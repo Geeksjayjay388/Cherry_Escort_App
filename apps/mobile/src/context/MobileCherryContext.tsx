@@ -3489,9 +3489,9 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
         res.status === 'completed'
           ? 'Payment confirmed and secured in Cherry escrow.'
           : res.status === 'cancelled'
-          ? 'M-Pesa prompt was cancelled.'
+          ? res.message || 'M-Pesa prompt was cancelled.'
           : res.status === 'failed'
-          ? 'M-Pesa payment failed. Please try again.'
+          ? res.message || 'M-Pesa payment failed. Please try again.'
           : 'Waiting for you to enter your M-Pesa PIN...';
       return {
         success: res.success,
