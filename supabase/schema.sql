@@ -737,7 +737,7 @@ begin
         'body', message_preview,
         'sound', 'default',
         'priority', 'high',
-        'channelId', 'messages',
+        'channelId', 'messages_v2',
         'data', jsonb_build_object('type', 'message', 'conversationId', new.conversation_id)
       ),
       timeout_milliseconds := 5000
@@ -779,7 +779,7 @@ begin
         'sound', 'cherry_ringtone.wav',
         'priority', 'high',
         'ttl', 45,
-        'channelId', 'calls_v4',
+        'channelId', 'calls_v5',
         'data', jsonb_build_object(
           'type', 'call',
           'callId', new.id,
@@ -843,7 +843,7 @@ begin
         'body', push_body,
         'sound', 'cherry_ringtone.wav',
         'priority', 'high',
-        'channelId', 'calls_v4',
+        'channelId', 'calls_v5',
         'data', jsonb_build_object(
           'type', 'call_status',
           'callId', new.id,
@@ -867,4 +867,52 @@ create trigger cherry_call_status_push_after_update
   for each row
   when (old.status is distinct from new.status)
   execute function public.send_cherry_call_status_push();
+
+create or replace function public.send_cherry_notification_push()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, net
+as $$
+declare
+  device record;
+begin
+  if new.type in ('message', 'call', 'call_status') then
+    return new;
+  end if;
+
+  for device in
+    select expo_push_token from public.push_tokens where user_id = new.recipient_id
+  loop
+    perform net.http_post(
+      url := 'https://exp.host/--/api/v2/push/send',
+      headers := '{"Content-Type":"application/json"}'::jsonb,
+      body := jsonb_build_object(
+        'to', device.expo_push_token,
+        'title', coalesce(nullif(trim(new.title), ''), 'Cherry'),
+        'body', left(coalesce(nullif(trim(new.body), ''), 'You have a new update.'), 220),
+        'sound', 'default',
+        'priority', 'high',
+        'channelId', 'bookings_v2',
+        'data', jsonb_build_object(
+          'type', new.type,
+          'notificationId', new.id,
+          'bookingId', new.related_booking_id,
+          'conversationId', new.related_conversation_id
+        )
+      ),
+      timeout_milliseconds := 5000
+    );
+  end loop;
+
+  return new;
+end;
+$$;
+
+revoke all on function public.send_cherry_notification_push() from public, anon, authenticated;
+
+drop trigger if exists cherry_notification_push_after_insert on public.notifications;
+create trigger cherry_notification_push_after_insert
+  after insert on public.notifications
+  for each row execute function public.send_cherry_notification_push();
 

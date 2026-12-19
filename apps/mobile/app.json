@@ -29,6 +29,8 @@
         "ACCESS_COARSE_LOCATION",
         "ACCESS_FINE_LOCATION",
         "POST_NOTIFICATIONS",
+        "VIBRATE",
+        "WAKE_LOCK",
         "CAMERA",
         "RECORD_AUDIO",
         "READ_MEDIA_IMAGES",
@@ -62,6 +64,8 @@
       [
         "expo-notifications",
         {
+          "color": "#C13F69",
+          "defaultChannel": "messages_v2",
           "sounds": ["./assets/cherry_ringtone.wav"]
         }
       ]

@@ -4,7 +4,6 @@ import type { RealtimeChannel, User as SupabaseUser } from '@supabase/supabase-j
 import * as Linking from 'expo-linking';
 import * as Location from 'expo-location';
 import * as Notifications from 'expo-notifications';
-import * as BackgroundFetch from 'expo-background-fetch';
 import type {
   MediaStream as NativeMediaStream,
   MediaStreamTrack as NativeMediaStreamTrack,
@@ -73,18 +72,46 @@ Notifications.setNotificationHandler({
   },
 });
 
-// Android notification channels must be created once
+// Android 8+ notification channels are immutable once created, so define every
+// channel once with its final importance, sound, vibration, and lockscreen settings.
+async function ensureAndroidNotificationChannels() {
+  if (Platform.OS !== 'android') return;
+  await Promise.all([
+    Notifications.setNotificationChannelAsync('messages_v2', {
+      name: 'Messages',
+      importance: Notifications.AndroidImportance.MAX,
+      vibrationPattern: [0, 220, 120, 220],
+      enableVibrate: true,
+      sound: 'default',
+      lightColor: '#C13F69',
+      showBadge: true,
+      lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
+    }),
+    Notifications.setNotificationChannelAsync('calls_v5', {
+      name: 'Incoming Calls',
+      importance: Notifications.AndroidImportance.MAX,
+      vibrationPattern: [0, 350, 200, 350],
+      enableVibrate: true,
+      sound: 'cherry_ringtone.wav',
+      lightColor: '#F42E85',
+      showBadge: true,
+      lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
+    }),
+    Notifications.setNotificationChannelAsync('bookings_v2', {
+      name: 'Bookings & Updates',
+      importance: Notifications.AndroidImportance.MAX,
+      vibrationPattern: [0, 200, 100, 200],
+      enableVibrate: true,
+      sound: 'default',
+      lightColor: '#C13F69',
+      showBadge: true,
+      lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
+    }),
+  ]);
+}
+
 if (Platform.OS === 'android') {
-  void Notifications.setNotificationChannelAsync('calls_v4', {
-    name: 'Incoming Calls',
-    importance: Notifications.AndroidImportance.HIGH,
-    vibrationPattern: [0, 250, 250, 250],
-  });
-  void Notifications.setNotificationChannelAsync('messages', {
-    name: 'New Messages',
-    importance: Notifications.AndroidImportance.HIGH,
-    vibrationPattern: [0, 250, 250, 250],
-  });
+  void ensureAndroidNotificationChannels();
 }
 
 type NativeGoogleSignin = typeof import('@react-native-google-signin/google-signin').GoogleSignin;
@@ -1489,21 +1516,25 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
             // Ensure out-of-app notifications appear in the top OS shade even if remote FCM token wasn't available
             scheduledLocalNotifIdsRef.current[newlyArrived.id] = true;
             void Notifications.scheduleNotificationAsync({
+              identifier: newlyArrived.id,
               content: {
                 title: newlyArrived.title || 'Cherry',
                 body: newlyArrived.body,
+                sound: (newlyArrived.type as string) === 'call' ? 'cherry_ringtone.wav' : 'default',
+                priority: Notifications.AndroidNotificationPriority.MAX,
                 data: {
                   type: newlyArrived.type,
                   conversationId: newlyArrived.relatedConversationId ?? undefined,
+                  bookingId: newlyArrived.relatedBookingId ?? undefined,
                 },
                 ...(Platform.OS === 'android'
                   ? {
                       channelId:
                         newlyArrived.type === 'message'
-                          ? 'messages'
+                          ? 'messages_v2'
                           : (newlyArrived.type as string) === 'call'
-                          ? 'calls_v4'
-                          : 'bookings',
+                          ? 'calls_v5'
+                          : 'bookings_v2',
                     }
                   : {}),
               },
@@ -1746,13 +1777,14 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
         ) {
           scheduledCallNotifRef.current[freshRinging.id] = true;
           void Notifications.scheduleNotificationAsync({
+            identifier: `call_${freshRinging.id}`,
             content: {
               title: `Incoming ${freshRinging.mode === 'video' ? 'Video' : 'Voice'} Call`,
               body: `${freshRinging.caller_name || 'Companion'} is calling you on Cherry...`,
               data: { type: 'call', conversationId: freshRinging.conversation_id },
               sound: 'cherry_ringtone.wav',
               priority: Notifications.AndroidNotificationPriority.MAX,
-              ...(Platform.OS === 'android' ? { channelId: 'calls_v4' } : {}),
+              ...(Platform.OS === 'android' ? { channelId: 'calls_v5' } : {}),
             },
             trigger: null,
           }).then((notifId) => {
@@ -1975,32 +2007,7 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
       if (cancelled || registering) return;
       registering = true;
       try {
-        if (Platform.OS === 'android') {
-          await Notifications.setNotificationChannelAsync('messages', {
-            name: 'Messages',
-            importance: Notifications.AndroidImportance.MAX,
-            vibrationPattern: [0, 220, 120, 220],
-            enableVibrate: true,
-            lightColor: '#C13F69',
-            showBadge: true,
-            lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
-          });
-          await Notifications.setNotificationChannelAsync('calls_v4', {
-            name: 'Calls',
-            importance: Notifications.AndroidImportance.MAX,
-            vibrationPattern: [0, 350, 200, 350],
-            enableVibrate: true,
-            sound: 'cherry_ringtone.wav',
-            lightColor: '#F42E85',
-            lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
-          });
-          await Notifications.setNotificationChannelAsync('bookings', {
-            name: 'Bookings & Updates',
-            importance: Notifications.AndroidImportance.HIGH,
-            enableVibrate: true,
-            showBadge: true,
-          });
-        }
+        await ensureAndroidNotificationChannels();
 
         const current = await Notifications.getPermissionsAsync();
         const permission = current.granted
@@ -2037,18 +2044,6 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
     };
 
     void registerPushToken();
-    // Register background fetch to keep app alive for incoming calls
-    void (async () => {
-      try {
-        await BackgroundFetch.registerTaskAsync('cherry-call-fetch', {
-          minimumInterval: 15,
-          stopOnTerminate: false,
-          startOnBoot: true,
-        });
-      } catch (error) {
-        console.warn('Background fetch registration error:', error);
-      }
-    })();
 
     const appStateSubscription = AppState.addEventListener('change', (nextState) => {
       // Users can grant notification permission in system Settings while Cherry
@@ -2065,14 +2060,35 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
   useEffect(() => {
     if (Platform.OS === 'web' || !authReady || !firebaseUser?.uid) return;
     const handleResponse = (response: Notifications.NotificationResponse) => {
-      const conversationId = response.notification.request.content.data?.conversationId;
-      if (typeof conversationId !== 'string' || !conversationId) return;
+      const data = response.notification.request.content.data || {};
+      const conversationId = data.conversationId;
+      const bookingId = data.bookingId;
+      if (typeof conversationId === 'string' && conversationId) {
+        if (activeRole === 'provider') {
+          navigateProvider('messages', { conversationId });
+        } else if (activeRole === 'admin') {
+          navigateAdmin('overview');
+        } else {
+          navigateClient('messages', { conversationId });
+        }
+        return;
+      }
+      if (typeof bookingId === 'string' && bookingId) {
+        if (activeRole === 'provider') {
+          navigateProvider('bookings');
+        } else if (activeRole === 'admin') {
+          navigateAdmin('bookings');
+        } else {
+          navigateClient('bookings');
+        }
+        return;
+      }
       if (activeRole === 'provider') {
-        navigateProvider('messages', { conversationId });
+        navigateProvider('notifications');
       } else if (activeRole === 'admin') {
         navigateAdmin('overview');
       } else {
-        navigateClient('messages', { conversationId });
+        navigateClient('notifications');
       }
     };
     const subscription = Notifications.addNotificationResponseReceivedListener(handleResponse);
