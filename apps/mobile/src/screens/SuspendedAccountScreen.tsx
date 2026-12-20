@@ -15,7 +15,7 @@ import { formatRelativeTime } from '../utils/format';
 import { C } from '../components/CherryUI';
 
 export function SuspendedAccountScreen() {
-  const { userAccount, suspensionAppeals, submitSuspensionAppeal, logout } = useCherry();
+  const { userAccount, suspensionAppeals, submitSuspensionAppeal, requestSignOut } = useCherry();
   const [message, setMessage] = useState('');
   const [contactInfo, setContactInfo] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -117,7 +117,7 @@ export function SuspendedAccountScreen() {
             </View>
           )}
 
-          <Pressable onPress={() => void logout()} style={styles.logoutBtn}>
+          <Pressable onPress={requestSignOut} style={styles.logoutBtn}>
             <LogOut size={15} color={C.ink2} />
             <Text style={styles.logoutText}>Sign out</Text>
           </Pressable>

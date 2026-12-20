@@ -58,6 +58,7 @@ export function ProviderDashboardScreen({
   const {
     firebaseUser,
     activeProvider,
+    payoutAccount,
     bookings,
     notifications,
     currency,
@@ -65,6 +66,8 @@ export function ProviderDashboardScreen({
     unreadProviderMessages,
     toggleProviderOnline,
     navigateProvider,
+    navigateProviderProfileSection,
+    activateCompanionProfile,
     acceptBookingRequest,
     rejectBookingRequest,
   } = useCherry();
@@ -75,9 +78,9 @@ export function ProviderDashboardScreen({
   const completion = useMemo(
     () =>
       activeProvider
-        ? calculateProfileCompletion(activeProvider)
-        : { percent: 0, missing: [] },
-    [activeProvider]
+        ? calculateProfileCompletion(activeProvider, { payoutAccount })
+        : calculateProfileCompletion(null),
+    [activeProvider, payoutAccount]
   );
 
   const myBookings = useMemo(
@@ -527,32 +530,136 @@ export function ProviderDashboardScreen({
         </View>
       </View>
 
-      {/* Profile Strength Card */}
+      {/* Profile Completion & Visibility Gate Card */}
       <View style={styles.strengthCard}>
         <View style={styles.strengthTop}>
           <View style={{ flex: 1 }}>
-            <Text style={styles.strengthTitle}>Profile strength</Text>
-            <Text style={styles.strengthSub} numberOfLines={2}>
-              {completion.missing.length === 0
-                ? 'Your profile is 100% complete and ranking strongly across Kenya.'
-                : `Next to boost visibility: ${completion.missing.slice(0, 3).join(' · ')}`}
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+              <Text style={styles.strengthTitle}>Profile completion</Text>
+              <View
+                style={{
+                  backgroundColor: completion.isComplete ? '#ECFDF5' : '#FFF1F6',
+                  paddingHorizontal: 8,
+                  paddingVertical: 2,
+                  borderRadius: 10,
+                  borderWidth: 1,
+                  borderColor: completion.isComplete ? '#A7F3D0' : '#FBCFE8',
+                }}
+              >
+                <Text
+                  style={{
+                    fontSize: 11,
+                    fontWeight: '700',
+                    color: completion.isComplete ? '#047857' : '#9F3154',
+                  }}
+                >
+                  {completion.percent}% Complete
+                </Text>
+              </View>
+            </View>
+            <Text style={styles.strengthSub}>
+              {completion.isComplete
+                ? 'Your profile is 100% complete and eligible to be visible to clients across Kenya.'
+                : 'Your profile must reach 100% completion before becoming visible to clients.'}
             </Text>
           </View>
-          <Text style={styles.strengthPct}>{completion.percent}%</Text>
         </View>
+
+        {/* Missing requirements chips */}
+        {!completion.isComplete && completion.missingChecks.length > 0 && (
+          <View style={{ marginTop: 10, gap: 6 }}>
+            <Text style={{ fontSize: 11, fontWeight: '700', color: '#9F3154' }}>
+              Outstanding information ({completion.missingChecks.length} remaining):
+            </Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+              {completion.missingChecks.map((chk) => (
+                <Pressable
+                  key={chk.id}
+                  onPress={() => {
+                    triggerSelectionHaptic();
+                    navigateProviderProfileSection(chk.section);
+                  }}
+                  style={{
+                    backgroundColor: '#FFFFFF',
+                    borderColor: '#F3C2D5',
+                    borderWidth: 1,
+                    borderRadius: 8,
+                    paddingHorizontal: 8,
+                    paddingVertical: 4,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 4,
+                  }}
+                >
+                  <Text style={{ fontSize: 11, fontWeight: '600', color: '#9F3154' }}>
+                    {chk.label}
+                  </Text>
+                  <ChevronRight size={12} color="#9F3154" />
+                </Pressable>
+              ))}
+            </View>
+          </View>
+        )}
+
         <View style={styles.progressTrack}>
           <LinearGradient
-            colors={['#9F3154', '#F42E85']}
+            colors={completion.isComplete ? ['#059669', '#10B981'] : ['#9F3154', '#F42E85']}
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 0 }}
             style={[styles.progressFill, { width: `${completion.percent}%` }]}
           />
         </View>
-        <Pressable onPress={() => navigateProvider('profile')} style={styles.strengthBtn}>
-          <Text style={styles.strengthBtnText}>
-            {completion.percent === 100 ? 'Manage gallery' : 'Complete profile'}
-          </Text>
-        </Pressable>
+
+        <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
+          {!completion.isComplete ? (
+            <Pressable
+              onPress={() => {
+                triggerSelectionHaptic();
+                if (completion.firstIncompleteSection) {
+                  navigateProviderProfileSection(completion.firstIncompleteSection);
+                } else {
+                  navigateProvider('profile');
+                }
+              }}
+              style={[styles.strengthBtn, { flex: 1 }]}
+            >
+              <Text style={styles.strengthBtnText}>Complete Profile</Text>
+            </Pressable>
+          ) : (
+            <View style={{ flex: 1, flexDirection: 'row', gap: 8 }}>
+              {!activeProvider.isOnline && (
+                <Pressable
+                  onPress={() => {
+                    triggerSelectionHaptic();
+                    void activateCompanionProfile();
+                  }}
+                  style={[styles.strengthBtn, { flex: 1, backgroundColor: '#059669' }]}
+                >
+                  <Text style={styles.strengthBtnText}>Activate Profile</Text>
+                </Pressable>
+              )}
+              <Pressable
+                onPress={() => {
+                  triggerSelectionHaptic();
+                  navigateProvider('profile');
+                }}
+                style={[
+                  styles.strengthBtn,
+                  {
+                    flex: 1,
+                    backgroundColor: '#FAF5F7',
+                    borderWidth: 1,
+                    borderColor: '#EFE0E7',
+                  },
+                ]}
+              >
+                <Text style={[styles.strengthBtnText, { color: '#43303C' }]}>
+                  Edit Profile
+                </Text>
+              </Pressable>
+            </View>
+          )}
+        </View>
       </View>
 
       {/* Incoming Requests Preview */}

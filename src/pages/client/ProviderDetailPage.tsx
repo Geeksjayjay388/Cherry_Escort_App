@@ -21,7 +21,7 @@ import { useCherry } from '../../hooks/useCherry';
 import { useBackOverlay } from '../../hooks/useBackOverlay';
 import { SafeImage } from '../../components/SafeImage';
 import { NairobiMap } from '../../components/NairobiMap';
-import { formatCurrency, formatCurrencyDual, formatTime12h, getPrimaryPhoto } from '../../utils/format';
+import { formatCurrency, formatCurrencyDual, formatTime12h, getPrimaryPhoto, isProviderPubliclyVisible } from '../../utils/format';
 
 export function ProviderDetailPage() {
   const {
@@ -38,8 +38,8 @@ export function ProviderDetailPage() {
     openReportModal,
   } = useCherry();
 
-  const provider =
-    providers.find((p) => p.id === selectedProviderId) ?? providers[0];
+  const rawProvider = providers.find((p) => p.id === selectedProviderId);
+  const provider = rawProvider && isProviderPubliclyVisible(rawProvider) ? rawProvider : null;
 
   const [activePhotoIndex, setActivePhotoIndex] = useState(0);
   const [lightboxOpen, setLightboxOpen] = useState(false);
@@ -49,7 +49,10 @@ export function ProviderDetailPage() {
     return (
       <div className="bg-white border border-[#EFE0E7] rounded-3xl p-10 text-center space-y-3">
         <p className="font-display text-2xl font-semibold text-[#25131F]">
-          Companion profile not found
+          Companion profile not available
+        </p>
+        <p className="text-xs text-[#6B5362] max-w-md mx-auto">
+          This companion profile is currently inactive, incomplete, or undergoing onboarding setup.
         </p>
         <button
           type="button"
@@ -213,7 +216,7 @@ export function ProviderDetailPage() {
                 {provider.verificationStatus === 'verified' && (
                   <BadgeCheck className="w-4 h-4 text-[#1D9BF0]" aria-label="Verified companion" />
                 )}
-                {provider.verificationStatus === 'verified' ? 'Verified Identity' : provider.verificationStatus}
+                {provider.verificationStatus === 'verified' ? 'Verified Companion' : provider.verificationStatus}
               </span>
               <span aria-hidden="true">·</span>
               <span>Member since {provider.joinedDate}</span>
@@ -222,7 +225,7 @@ export function ProviderDetailPage() {
             <div>
               <h1 className="font-display text-3xl sm:text-4xl font-semibold text-[#25131F] tracking-tight inline-flex items-center gap-2">
                 {provider.verificationStatus === 'verified' && (
-                  <BadgeCheck className="w-8 h-8 text-[#1D9BF0] shrink-0" aria-label="Verified identity" />
+                  <BadgeCheck className="w-8 h-8 text-[#1D9BF0] shrink-0" aria-label="Verified companion" />
                 )}
                 <span>{provider.displayName}, {provider.age}</span>
               </h1>

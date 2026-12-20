@@ -77,7 +77,7 @@ export function ClientProfile() {
     openBookingModal,
     unblockAccount,
     setEmergencyModalOpen,
-    logout,
+    requestSignOut,
     pushToast,
   } = useCherry();
 
@@ -321,7 +321,7 @@ export function ClientProfile() {
 
             <button
               type="button"
-              onClick={() => void logout()}
+              onClick={requestSignOut}
               className="h-10 px-4 rounded-full border border-[#E8DCE1] hover:border-[#9F3154] text-xs font-semibold text-[#351923] hover:text-[#9F3154] inline-flex items-center gap-2 transition-colors"
             >
               <LogOut className="w-4 h-4" />

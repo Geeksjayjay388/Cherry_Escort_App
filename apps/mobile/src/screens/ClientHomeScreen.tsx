@@ -25,7 +25,7 @@ import {
 } from 'lucide-react-native';
 import { useCherry } from '../context/MobileCherryContext';
 import { KENYA_CITIES, NAIROBI_NEIGHBORHOODS } from '../services/marketplaceData';
-import { BOOKING_STATUS_META, formatDate, formatTime12h } from '../utils/format';
+import { BOOKING_STATUS_META, formatDate, formatTime12h, isProviderPubliclyVisible } from '../utils/format';
 import { C, FadeInUp, VerifiedCheck, triggerSelectionHaptic } from '../components/CherryUI';
 import { ProviderFeedSkeleton } from '../components/CherrySkeletons';
 import { ProviderCard } from '../components/ProviderCard';
@@ -79,7 +79,7 @@ export function ClientHomeScreen({
     const selected = selectedLocation.toLowerCase();
     return providers
       .filter((provider) => {
-        if (provider.accountStatus !== 'active' || blockedIds.includes(provider.id)) {
+        if (!isProviderPubliclyVisible(provider) || blockedIds.includes(provider.id)) {
           return false;
         }
         if (selectedLocation === 'All Kenya') return true;

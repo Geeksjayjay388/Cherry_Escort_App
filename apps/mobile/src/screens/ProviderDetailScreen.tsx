@@ -33,6 +33,7 @@ import {
   formatCurrencyDual,
   formatTime12h,
   getPrimaryPhoto,
+  isProviderPubliclyVisible,
 } from '../utils/format';
 import { C, CherryAvatar, VerifiedCheck, triggerSelectionHaptic } from '../components/CherryUI';
 import { KenyaRadarMap } from '../components/KenyaRadarMap';
@@ -57,7 +58,8 @@ export function ProviderDetailScreen() {
     submitReview,
   } = useCherry();
 
-  const provider = providers.find((p) => p.id === selectedProviderId) ?? providers[0];
+  const rawProvider = providers.find((p) => p.id === selectedProviderId);
+  const provider = rawProvider && isProviderPubliclyVisible(rawProvider) ? rawProvider : null;
   const [activePhotoIndex, setActivePhotoIndex] = useState(0);
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [reviewRating, setReviewRating] = useState(5);
@@ -71,7 +73,7 @@ export function ProviderDetailScreen() {
         (b) =>
           b.clientId === firebaseUser.uid &&
           b.providerId === provider.id &&
-          b.status === 'completed' &&
+          (b.status === 'completed' || b.escrowStatus === 'released') &&
           !b.reviewSubmitted
       ) ?? null
     );
@@ -92,7 +94,10 @@ export function ProviderDetailScreen() {
   if (!provider) {
     return (
       <View style={styles.notFoundWrap}>
-        <Text style={styles.notFoundTitle}>Companion profile not found</Text>
+        <Text style={styles.notFoundTitle}>Companion profile not available</Text>
+        <Text style={{ fontSize: 13, color: '#6B5362', textAlign: 'center', marginTop: 4, marginBottom: 12 }}>
+          This companion profile is currently inactive, incomplete, or undergoing onboarding setup.
+        </Text>
         <Pressable onPress={() => goBack('explore')} style={styles.notFoundBtn}>
           <Text style={styles.notFoundBtnText}>Back to explore</Text>
         </Pressable>
@@ -349,7 +354,7 @@ export function ProviderDetailScreen() {
             {provider.verificationStatus === 'verified' && <VerifiedCheck size={14} />}
             <Text style={styles.verifiedText}>
               {provider.verificationStatus === 'verified'
-                ? 'Verified Identity'
+                ? 'Verified Companion'
                 : provider.verificationStatus}
             </Text>
           </View>

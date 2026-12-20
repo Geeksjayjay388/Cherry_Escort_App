@@ -25,6 +25,7 @@ import {
   Send,
   ShieldCheck,
   Smartphone,
+  Star,
   SwitchCamera,
   Wallet,
   Video,
@@ -103,6 +104,8 @@ export function MessagesPage() {
     verifyMpesaStkTransaction,
     declinePaymentRequest,
     releaseEscrowPayment,
+    mySubmittedReviews,
+    submitPaymentRequestReview,
     toggleLocationConsent,
     openBookingModal,
     markConversationRead,
@@ -250,6 +253,10 @@ export function MessagesPage() {
   const [checkingStkStatus, setCheckingStkStatus] = useState(false);
   const [checkingBubblePrId, setCheckingBubblePrId] = useState<string | null>(null);
   const [releasingId, setReleasingId] = useState<string | null>(null);
+  const [reviewTargetPr, setReviewTargetPr] = useState<PaymentRequest | null>(null);
+  const [reviewRating, setReviewRating] = useState(5);
+  const [reviewComment, setReviewComment] = useState('');
+  const [submittingReview, setSubmittingReview] = useState(false);
   const [localAttemptByPrId, setLocalAttemptByPrId] = useState<
     Record<
       string,
@@ -267,6 +274,9 @@ export function MessagesPage() {
     setPendingStkTxId(null);
     setCheckoutError(null);
     setCheckoutStatusNote(null);
+  });
+  useBackOverlay(Boolean(reviewTargetPr), () => {
+    if (!submittingReview) setReviewTargetPr(null);
   });
   useBackOverlay(!isDesktop && chatActionsOpen, () => setChatActionsOpen(false));
 
@@ -1034,12 +1044,56 @@ export function MessagesPage() {
     }
   };
 
+  const getExistingPrRating = (pr: PaymentRequest) =>
+    mySubmittedReviews[`rev_pr_${pr.id}`] ??
+    (pr.bookingId ? mySubmittedReviews[`rev_bk_${pr.bookingId}`] : undefined);
+
+  const hasReviewedPr = (pr: PaymentRequest) => {
+    const linkedBk = pr.bookingId ? bookings.find((b) => b.id === pr.bookingId) : undefined;
+    return Boolean(getExistingPrRating(pr) || linkedBk?.reviewSubmitted);
+  };
+
+  const openEscrowReviewModal = (pr: PaymentRequest) => {
+    setReviewRating(5);
+    setReviewComment('');
+    setReviewTargetPr(pr);
+  };
+
   const handleReleaseEscrow = async (id: string) => {
+    const targetPr = paymentRequests.find((p) => p.id === id);
     setReleasingId(id);
     try {
-      await releaseEscrowPayment(id);
+      const released = await releaseEscrowPayment(id);
+      if (released && targetPr && targetPr.clientId === uid && !hasReviewedPr(targetPr)) {
+        openEscrowReviewModal(targetPr);
+      }
     } finally {
       setReleasingId(null);
+    }
+  };
+
+  const handleSubmitEscrowReview = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reviewTargetPr || submittingReview) return;
+    const trimmed = reviewComment.trim();
+    if (!trimmed) {
+      pushToast({
+        title: 'Feedback required',
+        description: 'Please write a short comment about your experience.',
+        variant: 'warning',
+      });
+      return;
+    }
+    setSubmittingReview(true);
+    try {
+      const ok = await submitPaymentRequestReview(reviewTargetPr.id, reviewRating, trimmed);
+      if (ok) {
+        setReviewTargetPr(null);
+        setReviewComment('');
+        setReviewRating(5);
+      }
+    } finally {
+      setSubmittingReview(false);
     }
   };
 
@@ -1719,16 +1773,40 @@ export function MessagesPage() {
                                       </div>
                                     )}
 
-                                    {pr.status === 'released' && (
-                                      <div className="rounded-xl bg-emerald-500/15 border border-emerald-300/30 p-2.5 text-[11px] text-emerald-200">
-                                        <p className="font-semibold">
-                                          Service completed · Escrow released
-                                        </p>
-                                        <p className="mt-0.5 text-emerald-100/90">
-                                          {formatCurrency(pr.providerPayoutKes, currency)} settled to {pr.providerName}.
-                                        </p>
-                                      </div>
-                                    )}
+                                    {pr.status === 'released' && (() => {
+                                      const existingRating = getExistingPrRating(pr);
+                                      const reviewed = hasReviewedPr(pr);
+                                      return (
+                                        <div className="space-y-2">
+                                          <div className="rounded-xl bg-emerald-500/15 border border-emerald-300/30 p-2.5 text-[11px] text-emerald-200">
+                                            <p className="font-semibold">
+                                              Service completed · Escrow released
+                                            </p>
+                                            <p className="mt-0.5 text-emerald-100/90">
+                                              {formatCurrency(pr.providerPayoutKes, currency)} settled to {pr.providerName}.
+                                            </p>
+                                          </div>
+                                          {pr.clientId === uid &&
+                                            (reviewed ? (
+                                              <div className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500/15 border border-emerald-300/30 px-2.5 py-1.5 text-[11px] font-medium text-emerald-100">
+                                                <Star className="w-3.5 h-3.5 fill-amber-300 text-amber-300 shrink-0" />
+                                                <span>
+                                                  Review submitted{existingRating ? ` · ${existingRating}/5` : ''}
+                                                </span>
+                                              </div>
+                                            ) : (
+                                              <button
+                                                type="button"
+                                                onClick={() => openEscrowReviewModal(pr)}
+                                                className="w-full h-9 px-3 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white text-xs font-semibold transition-colors inline-flex items-center justify-center gap-1.5"
+                                              >
+                                                <Star className="w-3.5 h-3.5 fill-amber-300 text-amber-300" />
+                                                Leave review &amp; feedback
+                                              </button>
+                                            ))}
+                                        </div>
+                                      );
+                                    })()}
 
                                     {pr.status === 'declined' && (
                                       <p className="text-[11px] text-white/60">
@@ -2866,6 +2944,122 @@ export function MessagesPage() {
                     )}
                   </button>
                 </div>
+              </div>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Client Modal: Rate & Review after releasing escrow */}
+      {reviewTargetPr && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#180E14]/55 backdrop-blur-sm p-2 sm:p-4 pb-[env(safe-area-inset-bottom)]"
+          onClick={() => {
+            if (!submittingReview) setReviewTargetPr(null);
+          }}
+        >
+          <form
+            onSubmit={handleSubmitEscrowReview}
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="escrow-review-title"
+            className="cherry-sheet-enter w-full sm:max-w-md max-h-[min(92dvh,680px)] overflow-y-auto bg-white rounded-t-2xl sm:rounded-2xl border border-[#EEE6E9] shadow-[0_24px_70px_rgba(37,19,31,0.22)]"
+          >
+            <div className="sticky top-0 z-10 bg-white/95 backdrop-blur-xl px-5 py-4 border-b border-[#EFE8EB] flex items-center justify-between">
+              <div className="min-w-0 pr-3">
+                <h2 id="escrow-review-title" className="text-base font-bold text-[#25131F] truncate">
+                  Rate &amp; review {reviewTargetPr.providerName}
+                </h2>
+                <p className="text-xs text-[#6B5362] mt-0.5">
+                  Share honest feedback to help the Cherry community.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={submittingReview}
+                onClick={() => setReviewTargetPr(null)}
+                aria-label="Close review dialog"
+                className="w-8 h-8 rounded-full bg-[#F7F1F4] hover:bg-[#EFE5EA] text-[#5B4552] flex items-center justify-center shrink-0 disabled:opacity-50"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-5">
+              <div className="inline-flex items-center gap-2 rounded-full bg-emerald-50 border border-emerald-200 px-3 py-1.5 text-xs font-medium text-emerald-800">
+                <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                <span>
+                  Funds released to {reviewTargetPr.providerName} ·{' '}
+                  {formatCurrency(reviewTargetPr.providerPayoutKes, currency)}
+                </span>
+              </div>
+
+              <div>
+                <p className="text-xs font-semibold text-[#4A3B42] mb-2">Your rating</p>
+                <div className="flex items-center gap-1.5">
+                  {[1, 2, 3, 4, 5].map((star) => (
+                    <button
+                      key={star}
+                      type="button"
+                      disabled={submittingReview}
+                      onClick={() => setReviewRating(star)}
+                      aria-label={`Rate ${star} out of 5 stars`}
+                      className="p-1.5 rounded-xl hover:bg-[#FCE7EF] transition-transform active:scale-95 disabled:opacity-60"
+                    >
+                      <Star
+                        className={`w-7 h-7 transition-colors ${
+                          star <= reviewRating
+                            ? 'fill-amber-400 text-amber-400'
+                            : 'text-[#DDD0D6]'
+                        }`}
+                      />
+                    </button>
+                  ))}
+                  <span className="ml-2 text-xs font-semibold text-[#5B4552]">
+                    {['', 'Poor', 'Fair', 'Good', 'Great', 'Excellent'][reviewRating]}
+                  </span>
+                </div>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label htmlFor="escrow-review-comment" className="text-xs font-semibold text-[#4A3B42]">
+                    Your feedback
+                  </label>
+                  <span className="text-[11px] text-[#8D8187] tabular-nums">
+                    {reviewComment.length}/800
+                  </span>
+                </div>
+                <textarea
+                  id="escrow-review-comment"
+                  rows={4}
+                  maxLength={800}
+                  required
+                  value={reviewComment}
+                  onChange={(e) => setReviewComment(e.target.value)}
+                  disabled={submittingReview}
+                  placeholder={`How was your experience with ${reviewTargetPr.providerName}?`}
+                  className="w-full rounded-xl border border-[#E2D8DC] bg-[#FCFAFB] px-3.5 py-2.5 text-sm text-[#25131F] placeholder:text-[#9A8B93] focus:border-[#C13F69] focus:bg-white focus:outline-none resize-none"
+                />
+              </div>
+
+              <div className="flex items-center gap-2.5 pt-2 border-t border-[#EFE8EB]">
+                <button
+                  type="button"
+                  disabled={submittingReview}
+                  onClick={() => setReviewTargetPr(null)}
+                  className="flex-1 h-11 px-4 rounded-xl border border-[#DDD5D9] text-sm font-medium text-[#52464C] hover:bg-[#F7F4F5] disabled:opacity-50"
+                >
+                  Maybe later
+                </button>
+                <button
+                  type="submit"
+                  disabled={submittingReview || !reviewComment.trim()}
+                  className="flex-1 h-11 px-5 rounded-xl bg-[#C13F69] hover:bg-[#9F3154] disabled:opacity-50 text-white text-sm font-semibold transition-colors"
+                >
+                  {submittingReview ? 'Submitting...' : 'Submit review'}
+                </button>
               </div>
             </div>
           </form>

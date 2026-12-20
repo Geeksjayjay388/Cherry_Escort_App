@@ -332,13 +332,13 @@ export function ClientBookingsScreen() {
                     <MessageCircle size={13} color={C.roseDark} />
                     <Text style={styles.actionOutlineText}>Message</Text>
                   </Pressable>
-                  {bk.status === 'completed' && !bk.reviewSubmitted && (
+                  {(bk.status === 'completed' || bk.escrowStatus === 'released') && !bk.reviewSubmitted && (
                     <Pressable onPress={() => setReviewTarget(bk)} style={styles.reviewBtn}>
                       <Star size={13} color="#FFFFFF" />
                       <Text style={styles.reviewBtnText}>Leave review</Text>
                     </Pressable>
                   )}
-                  {bk.status === 'completed' && bk.reviewSubmitted && (
+                  {(bk.status === 'completed' || bk.escrowStatus === 'released') && bk.reviewSubmitted && (
                     <Text style={styles.reviewedLabel}>Review submitted</Text>
                   )}
                   {canCancel && (

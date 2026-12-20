@@ -22,7 +22,7 @@ export function AuthExperience() {
     needsOnboarding,
     signInWithGoogle,
     completeOnboarding,
-    logout,
+    requestSignOut,
     pushToast,
   } = useCherry();
 
@@ -150,7 +150,7 @@ export function AuthExperience() {
               <img src="/Cherry-Brand-Aligned.png" alt="Cherry — Good company. Better moments." className="h-auto w-[7.5rem] object-contain" />
               <button
                 type="button"
-                onClick={() => void logout()}
+                onClick={requestSignOut}
                 className="inline-flex items-center gap-1.5 text-xs font-medium text-[#6B5362] hover:text-[#D91F55] min-h-[40px]"
               >
                 <LogOut className="w-3.5 h-3.5" />

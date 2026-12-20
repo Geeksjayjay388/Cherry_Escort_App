@@ -288,7 +288,7 @@ export function ClientBookings() {
                       <MessageCircle className="w-3.5 h-3.5 text-[#D91F55]" />
                       Message
                     </button>
-                    {bk.status === 'completed' && !bk.reviewSubmitted && (
+                    {(bk.status === 'completed' || bk.escrowStatus === 'released') && !bk.reviewSubmitted && (
                       <button
                         type="button"
                         onClick={() => setReviewTarget(bk)}
@@ -298,7 +298,7 @@ export function ClientBookings() {
                         Leave review
                       </button>
                     )}
-                    {bk.status === 'completed' && bk.reviewSubmitted && (
+                    {(bk.status === 'completed' || bk.escrowStatus === 'released') && bk.reviewSubmitted && (
                       <span className="text-xs text-emerald-700 font-medium px-2">
                         Review submitted
                       </span>

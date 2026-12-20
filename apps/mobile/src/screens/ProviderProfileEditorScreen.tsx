@@ -54,6 +54,9 @@ import {
   generateId,
   getPrimaryPhoto,
   MAX_PROVIDER_PHOTOS,
+  calculateProfileCompletion,
+  normalizeWeeklyAvailability,
+  type ProfileCompletionSection,
 } from '../utils/format';
 import { C, CherryAvatar, CherryLoadingScreen, IosSwitch, VerifiedCheck, triggerSelectionHaptic } from '../components/CherryUI';
 
@@ -76,7 +79,10 @@ export function ProviderProfileEditorScreen() {
     removeProviderService,
     updateProviderAvailability,
     pushToast,
-    logout,
+    requestSignOut,
+    providerEditorFocusSection,
+    setProviderEditorFocusSection,
+    activateCompanionProfile,
   } = useCherry();
 
   const [tab, setTab] = useState<EditorTab>('photos');
@@ -136,6 +142,21 @@ export function ProviderProfileEditorScreen() {
     setMpesaPhone(payoutAccount?.mpesaPhone ?? '');
     setAccountName(payoutAccount?.accountName ?? activeProvider?.displayName ?? '');
   }, [payoutAccount?.mpesaPhone, payoutAccount?.accountName, activeProvider?.displayName]);
+
+  useEffect(() => {
+    if (!providerEditorFocusSection) return;
+    if (providerEditorFocusSection === 'payout') {
+      setPayoutEditorOpen(true);
+    } else if (
+      providerEditorFocusSection === 'photos' ||
+      providerEditorFocusSection === 'details' ||
+      providerEditorFocusSection === 'boundaries' ||
+      providerEditorFocusSection === 'schedule'
+    ) {
+      setTab(providerEditorFocusSection);
+    }
+    setProviderEditorFocusSection(null);
+  }, [providerEditorFocusSection, setProviderEditorFocusSection]);
 
   useEffect(() => {
     const showEvt = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
@@ -396,86 +417,114 @@ export function ProviderProfileEditorScreen() {
 
   const primaryPortrait = getPrimaryPhoto(activeProvider);
 
-  const hasPrimaryPhoto = activeProvider.photos.some((p) => p.isPrimary && p.url.trim());
-  const photosDone = hasPrimaryPhoto && activeProvider.photos.length >= 2;
-  const verificationStatus = activeProvider.verificationStatus;
-  const verifiedDone = verificationStatus === 'verified';
-  const payoutDone = Boolean(payoutAccount?.mpesaPhone?.trim());
-  const activeScheduleDays = activeProvider.availability.filter(
+  const completion = calculateProfileCompletion(activeProvider, { payoutAccount });
+
+  const activeScheduleDays = normalizeWeeklyAvailability(activeProvider.availability).filter(
     (d) => d.enabled && d.slots.length > 0
   );
-  const availabilityDone = activeScheduleDays.length > 0;
+
+  const handleNavigateSection = (section: ProfileCompletionSection) => {
+    triggerSelectionHaptic();
+    if (section === 'payout') {
+      setPayoutEditorOpen(true);
+    } else {
+      setTab(section);
+    }
+  };
 
   const checklistItems = [
     {
       id: 'photos',
-      label: 'Photos added',
-      done: photosDone,
-      statusText: photosDone
-        ? `${activeProvider.photos.length} photos · Cover set`
-        : activeProvider.photos.length === 0
-        ? 'Add 2+ photos & cover'
-        : `${activeProvider.photos.length}/2 min · ${hasPrimaryPhoto ? 'Add 1 more' : 'Set primary'}`,
-      pendingTone: 'neutral' as const,
-      onPress: () => {
-        triggerSelectionHaptic();
-        setTab('photos');
-      },
+      label: 'Cover & gallery photos',
+      section: 'photos' as const,
+      done: Boolean(
+        completion.checks.find((c) => c.id === 'primary_photo')?.done &&
+          completion.checks.find((c) => c.id === 'gallery_photos')?.done
+      ),
+      statusText:
+        activeProvider.photos.length >= 2 && activeProvider.photos.some((p) => p.isPrimary && p.url.trim())
+          ? `${activeProvider.photos.length} photos · Cover set`
+          : activeProvider.photos.length === 0
+          ? 'Add 2+ photos & set cover'
+          : `${activeProvider.photos.length}/2 min · ${activeProvider.photos.some((p) => p.isPrimary && p.url.trim()) ? 'Add 1 more' : 'Set cover photo'}`,
+      onPress: () => handleNavigateSection('photos'),
       Icon: Images,
     },
     {
-      id: 'verification',
-      label: 'ID & verification',
-      done: verifiedDone,
+      id: 'details',
+      label: 'Identity & starting rate',
+      section: 'details' as const,
+      done: Boolean(
+        completion.checks.find((c) => c.id === 'identity_and_location')?.done &&
+          completion.checks.find((c) => c.id === 'starting_rate')?.done
+      ),
       statusText:
-        verificationStatus === 'verified'
-          ? 'Verified · Live on Cherry'
-          : verificationStatus === 'pending'
-          ? 'Pending review'
-          : verificationStatus === 'rejected'
-          ? 'Action needed'
-          : 'Not verified yet',
-      pendingTone: (verificationStatus === 'pending'
-        ? 'amber'
-        : verificationStatus === 'rejected'
-        ? 'rose'
-        : 'neutral') as 'amber' | 'rose' | 'neutral',
-      onPress: () => {
-        triggerSelectionHaptic();
-        setTab('details');
-      },
+        activeProvider.startingPriceKes > 0
+          ? `KSh ${activeProvider.startingPriceKes.toLocaleString()} · ${activeProvider.neighborhood}`
+          : 'Set starting hourly rate & location',
+      onPress: () => handleNavigateSection('details'),
+      Icon: UserRound,
+    },
+    {
+      id: 'bio',
+      label: 'Profile summary bio',
+      section: 'details' as const,
+      done: Boolean(completion.checks.find((c) => c.id === 'bio')?.done),
+      statusText: activeProvider.shortBio.trim()
+        ? 'Summary intro saved'
+        : 'Add card & swipe summary',
+      onPress: () => handleNavigateSection('details'),
+      Icon: Pencil,
+    },
+    {
+      id: 'languages',
+      label: 'Languages spoken',
+      section: 'details' as const,
+      done: Boolean(completion.checks.find((c) => c.id === 'languages')?.done),
+      statusText:
+        activeProvider.languages.length > 0
+          ? `${activeProvider.languages.join(', ')}`
+          : 'Add at least 1 language',
+      onPress: () => handleNavigateSection('details'),
       Icon: BadgeCheck,
     },
     {
-      id: 'payout',
-      label: 'Payout number',
-      done: payoutDone,
-      statusText: payoutDone ? payoutAccount?.mpesaPhone ?? 'Saved' : 'Add M-Pesa number',
-      pendingTone: 'neutral' as const,
-      onPress: () => {
-        triggerSelectionHaptic();
-        setPayoutEditorOpen((prev) => !prev);
-      },
-      Icon: Wallet,
+      id: 'boundaries',
+      label: 'Service boundaries',
+      section: 'boundaries' as const,
+      done: Boolean(completion.checks.find((c) => c.id === 'boundaries')?.done),
+      statusText:
+        activeProvider.boundaries.length > 0
+          ? `${activeProvider.boundaries.length} boundary rule${activeProvider.boundaries.length === 1 ? '' : 's'}`
+          : 'Add public venue boundaries',
+      onPress: () => handleNavigateSection('boundaries'),
+      Icon: ShieldCheck,
     },
     {
       id: 'availability',
-      label: 'Availability hours',
-      done: availabilityDone,
-      statusText: availabilityDone
-        ? `${activeScheduleDays.length} active day${activeScheduleDays.length === 1 ? '' : 's'}`
-        : 'Set weekly hours',
-      pendingTone: 'neutral' as const,
-      onPress: () => {
-        triggerSelectionHaptic();
-        setTab('schedule');
-      },
+      label: 'Weekly schedule',
+      section: 'schedule' as const,
+      done: Boolean(completion.checks.find((c) => c.id === 'availability')?.done),
+      statusText:
+        activeScheduleDays.length > 0
+          ? `${activeScheduleDays.length} active day${activeScheduleDays.length === 1 ? '' : 's'}`
+          : 'Set available booking hours',
+      onPress: () => handleNavigateSection('schedule'),
       Icon: Clock,
+    },
+    {
+      id: 'payout',
+      label: 'M-Pesa payout number',
+      section: 'payout' as const,
+      done: Boolean(completion.checks.find((c) => c.id === 'payout_number')?.done),
+      statusText: payoutAccount?.mpesaPhone?.trim() ? payoutAccount.mpesaPhone : 'Add M-Pesa mobile number',
+      onPress: () => handleNavigateSection('payout'),
+      Icon: Wallet,
     },
   ];
 
   const completedChecklistCount = checklistItems.filter((item) => item.done).length;
-  const readinessPercent = Math.round((completedChecklistCount / checklistItems.length) * 100);
+  const readinessPercent = completion.percent;
 
   return (
     <KeyboardAvoidingView
@@ -612,101 +661,172 @@ export function ProviderProfileEditorScreen() {
       </View>
       </View>
 
-      {/* Companion Onboarding Readiness Checklist */}
+      {/* Companion Profile Completion & Activation Status */}
       <View style={styles.checklistCard}>
         <View style={styles.checklistTopRow}>
           <View style={{ flex: 1 }}>
-            <Text style={styles.checklistTitle}>Onboarding &amp; profile readiness</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+              <Text style={styles.checklistTitle}>Companion profile completion</Text>
+              <View
+                style={[
+                  styles.checklistBadge,
+                  completion.isComplete && styles.checklistBadgeDone,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.checklistBadgeText,
+                    completion.isComplete && styles.checklistBadgeTextDone,
+                  ]}
+                >
+                  {completion.percent}% Complete
+                </Text>
+              </View>
+            </View>
             <Text style={styles.checklistSub}>
-              {completedChecklistCount === checklistItems.length
-                ? 'All companion onboarding checks are complete.'
-                : 'Complete these essentials before review.'}
-            </Text>
-          </View>
-          <View
-            style={[
-              styles.checklistBadge,
-              completedChecklistCount === checklistItems.length && styles.checklistBadgeDone,
-            ]}
-          >
-            <Text
-              style={[
-                styles.checklistBadgeText,
-                completedChecklistCount === checklistItems.length && styles.checklistBadgeTextDone,
-              ]}
-            >
-              {completedChecklistCount} of {checklistItems.length} ready
+              {completion.isComplete
+                ? 'Your profile is 100% complete and eligible to be visible to clients across Kenya.'
+                : 'Your profile must reach 100% completion before becoming visible to clients.'}
             </Text>
           </View>
         </View>
+
+        {!completion.isComplete && (
+          <Pressable
+            onPress={() => {
+              triggerSelectionHaptic();
+              if (completion.firstIncompleteSection) {
+                handleNavigateSection(completion.firstIncompleteSection);
+              }
+            }}
+            style={{
+              backgroundColor: C.roseButton,
+              borderRadius: 12,
+              paddingVertical: 10,
+              paddingHorizontal: 14,
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 6,
+              marginTop: 4,
+            }}
+          >
+            <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '700' }}>
+              Complete Profile
+            </Text>
+            <ChevronRight size={14} color="#FFFFFF" />
+          </Pressable>
+        )}
+
+        {completion.isComplete && !activeProvider.isOnline && (
+          <Pressable
+            onPress={() => {
+              triggerSelectionHaptic();
+              void activateCompanionProfile();
+            }}
+            style={{
+              backgroundColor: '#059669',
+              borderRadius: 12,
+              paddingVertical: 10,
+              paddingHorizontal: 14,
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 6,
+              marginTop: 4,
+            }}
+          >
+            <CheckCircle2 size={15} color="#FFFFFF" />
+            <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '700' }}>
+              Activate Profile
+            </Text>
+          </Pressable>
+        )}
+
+        {!completion.isComplete && completion.missingChecks.length > 0 && (
+          <View style={{ gap: 6, marginTop: 4 }}>
+            <Text style={{ fontSize: 11, fontWeight: '700', color: '#9F3154' }}>
+              Outstanding information ({completion.missingChecks.length} remaining):
+            </Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+              {completion.missingChecks.map((chk) => (
+                <Pressable
+                  key={chk.id}
+                  onPress={() => handleNavigateSection(chk.section)}
+                  style={{
+                    backgroundColor: '#FFFFFF',
+                    borderColor: '#F3C2D5',
+                    borderWidth: 1,
+                    borderRadius: 8,
+                    paddingHorizontal: 8,
+                    paddingVertical: 4,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 4,
+                  }}
+                >
+                  <Text style={{ fontSize: 11, fontWeight: '600', color: '#9F3154' }}>
+                    {chk.label}
+                  </Text>
+                  <ChevronRight size={12} color="#9F3154" />
+                </Pressable>
+              ))}
+            </View>
+          </View>
+        )}
 
         <View style={styles.progressTrack}>
           <View
             style={[
               styles.progressFill,
               {
-                width: `${readinessPercent}%`,
-                backgroundColor:
-                  completedChecklistCount === checklistItems.length ? '#10B981' : C.roseButton,
+                width: `${completion.percent}%`,
+                backgroundColor: completion.isComplete ? '#10B981' : C.roseButton,
               },
             ]}
           />
         </View>
 
         <View style={styles.checklistGrid}>
-          {checklistItems.map((item) => {
-            const isAmber = !item.done && item.pendingTone === 'amber';
-            const isRose = !item.done && item.pendingTone === 'rose';
-            return (
-              <Pressable
-                key={item.id}
-                onPress={item.onPress}
-                style={({ pressed }) => [
-                  styles.checklistRow,
-                  item.done && styles.checklistRowDone,
-                  isAmber && styles.checklistRowAmber,
-                  isRose && styles.checklistRowRose,
-                  pressed && { opacity: 0.85 },
+          {checklistItems.map((item) => (
+            <Pressable
+              key={item.id}
+              onPress={item.onPress}
+              style={({ pressed }) => [
+                styles.checklistRow,
+                item.done && styles.checklistRowDone,
+                pressed && { opacity: 0.85 },
+              ]}
+            >
+              <View
+                style={[
+                  styles.checklistIconCircle,
+                  item.done && { backgroundColor: '#D1FAE5' },
                 ]}
               >
-                <View
+                {item.done ? (
+                  <CheckCircle2 size={15} color="#047857" />
+                ) : (
+                  <item.Icon size={14} color="#9F3154" />
+                )}
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.checklistItemLabel} numberOfLines={1}>
+                  {item.label}
+                </Text>
+                <Text
                   style={[
-                    styles.checklistIconCircle,
-                    item.done && { backgroundColor: '#D1FAE5' },
-                    isAmber && { backgroundColor: '#FEF3C7' },
-                    isRose && { backgroundColor: '#FFE4E6' },
+                    styles.checklistItemStatus,
+                    item.done && { color: '#047857', fontWeight: '600' },
                   ]}
+                  numberOfLines={1}
                 >
-                  {item.done ? (
-                    <CheckCircle2 size={15} color="#047857" />
-                  ) : isAmber ? (
-                    <AlertCircle size={15} color="#B45309" />
-                  ) : isRose ? (
-                    <AlertCircle size={15} color="#BE123C" />
-                  ) : (
-                    <item.Icon size={14} color="#9F3154" />
-                  )}
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.checklistItemLabel} numberOfLines={1}>
-                    {item.label}
-                  </Text>
-                  <Text
-                    style={[
-                      styles.checklistItemStatus,
-                      item.done && { color: '#047857', fontWeight: '600' },
-                      isAmber && { color: '#B45309', fontWeight: '600' },
-                      isRose && { color: '#BE123C', fontWeight: '600' },
-                    ]}
-                    numberOfLines={1}
-                  >
-                    {item.statusText}
-                  </Text>
-                </View>
-                <ChevronRight size={14} color="#9B8793" />
-              </Pressable>
-            );
-          })}
+                  {item.statusText}
+                </Text>
+              </View>
+              <ChevronRight size={14} color="#9B8793" />
+            </Pressable>
+          ))}
         </View>
 
         {payoutEditorOpen && (
@@ -791,7 +911,7 @@ export function ProviderProfileEditorScreen() {
           <Text style={styles.accountTitle}>Account</Text>
           <Text style={styles.accountSub}>Manage your Cherry session.</Text>
         </View>
-        <Pressable onPress={() => void logout()} style={styles.logoutBtn}>
+        <Pressable onPress={requestSignOut} style={styles.logoutBtn}>
           <LogOut size={14} color="#7A2949" />
           <Text style={styles.logoutText}>Sign out</Text>
         </Pressable>
@@ -1161,44 +1281,47 @@ export function ProviderProfileEditorScreen() {
       )}
 
       {/* TAB 6: Schedule */}
-      {tab === 'schedule' && (
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>Weekly availability</Text>
-          <Text style={styles.cardSub}>Toggle which days clients can book you across Kenya.</Text>
-          <View style={{ gap: 8 }}>
-            {activeProvider.availability.map((day, idx) => (
-              <View key={day.day} style={styles.availRow}>
-                <View>
-                  <Text style={styles.availDay}>{day.day}</Text>
-                  <Text style={styles.availSlots}>
-                    {day.enabled
-                      ? day.slots.length > 0
-                        ? day.slots.join(', ')
-                        : '18:00, 20:00'
-                      : 'Unavailable'}
-                  </Text>
+      {tab === 'schedule' && (() => {
+        const normalizedSchedule = normalizeWeeklyAvailability(activeProvider.availability);
+        return (
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>Weekly availability</Text>
+            <Text style={styles.cardSub}>Toggle which days clients can book you across Kenya.</Text>
+            <View style={{ gap: 8 }}>
+              {normalizedSchedule.map((day, idx) => (
+                <View key={day.day} style={styles.availRow}>
+                  <View>
+                    <Text style={styles.availDay}>{day.day}</Text>
+                    <Text style={styles.availSlots}>
+                      {day.enabled
+                        ? day.slots.length > 0
+                          ? day.slots.join(', ')
+                          : '18:00, 20:00'
+                        : 'Unavailable'}
+                    </Text>
+                  </View>
+                  <IosSwitch
+                    value={day.enabled}
+                    activeColor={C.roseButton}
+                    onValueChange={(next) => {
+                      const updated = normalizedSchedule.map((d, i) =>
+                        i === idx
+                          ? {
+                              ...d,
+                              enabled: next,
+                              slots: d.slots.length > 0 ? d.slots : ['18:00', '20:00'],
+                            }
+                          : d
+                      );
+                      void updateProviderAvailability(updated);
+                    }}
+                  />
                 </View>
-                <IosSwitch
-                  value={day.enabled}
-                  activeColor={C.roseButton}
-                  onValueChange={(next) => {
-                    const updated = activeProvider.availability.map((d, i) =>
-                      i === idx
-                        ? {
-                            ...d,
-                            enabled: next,
-                            slots: d.slots.length > 0 ? d.slots : ['18:00', '20:00'],
-                          }
-                        : d
-                    );
-                    void updateProviderAvailability(updated);
-                  }}
-                />
-              </View>
-            ))}
+              ))}
+            </View>
           </View>
-        </View>
-      )}
+        );
+      })()}
 
       {/* Remove Photo Confirmation Modal */}
       <Modal

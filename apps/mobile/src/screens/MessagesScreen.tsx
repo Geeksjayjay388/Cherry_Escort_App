@@ -43,6 +43,7 @@ import {
   ShieldCheck,
   Smartphone,
   Smile,
+  Star,
   Video,
   VideoOff,
   Wallet,
@@ -346,6 +347,8 @@ export function MessagesScreen() {
     verifyMpesaStkTransaction,
     declinePaymentRequest,
     releaseEscrowPayment,
+    mySubmittedReviews,
+    submitPaymentRequestReview,
     toggleLocationConsent,
     openBookingModal,
     markConversationRead,
@@ -387,6 +390,10 @@ export function MessagesScreen() {
   const [checkingStkStatus, setCheckingStkStatus] = useState(false);
   const [checkingBubblePrId, setCheckingBubblePrId] = useState<string | null>(null);
   const [releasingId, setReleasingId] = useState<string | null>(null);
+  const [reviewTargetPr, setReviewTargetPr] = useState<PaymentRequest | null>(null);
+  const [reviewRating, setReviewRating] = useState(5);
+  const [reviewComment, setReviewComment] = useState('');
+  const [submittingReview, setSubmittingReview] = useState(false);
   const [latestAttemptByPrId, setLatestAttemptByPrId] = useState<
     Record<
       string,
@@ -1039,12 +1046,55 @@ export function MessagesScreen() {
     }
   };
 
+  const getExistingPrRating = (pr: PaymentRequest) =>
+    mySubmittedReviews[`rev_pr_${pr.id}`] ??
+    (pr.bookingId ? mySubmittedReviews[`rev_bk_${pr.bookingId}`] : undefined);
+
+  const hasReviewedPr = (pr: PaymentRequest) => {
+    const linkedBk = pr.bookingId ? bookings.find((b) => b.id === pr.bookingId) : undefined;
+    return Boolean(getExistingPrRating(pr) || linkedBk?.reviewSubmitted);
+  };
+
+  const openEscrowReviewModal = (pr: PaymentRequest) => {
+    setReviewRating(5);
+    setReviewComment('');
+    setReviewTargetPr(pr);
+  };
+
   const handleReleaseEscrow = async (id: string) => {
+    const targetPr = paymentRequests.find((p) => p.id === id);
     setReleasingId(id);
     try {
-      await releaseEscrowPayment(id);
+      const released = await releaseEscrowPayment(id);
+      if (released && targetPr && targetPr.clientId === uid && !hasReviewedPr(targetPr)) {
+        openEscrowReviewModal(targetPr);
+      }
     } finally {
       setReleasingId(null);
+    }
+  };
+
+  const handleSubmitEscrowReview = async () => {
+    if (!reviewTargetPr || submittingReview) return;
+    const trimmed = reviewComment.trim();
+    if (!trimmed) {
+      pushToast({
+        title: 'Feedback required',
+        description: 'Please write a short comment about your experience.',
+        variant: 'warning',
+      });
+      return;
+    }
+    setSubmittingReview(true);
+    try {
+      const ok = await submitPaymentRequestReview(reviewTargetPr.id, reviewRating, trimmed);
+      if (ok) {
+        setReviewTargetPr(null);
+        setReviewComment('');
+        setReviewRating(5);
+      }
+    } finally {
+      setSubmittingReview(false);
     }
   };
 
@@ -1743,16 +1793,41 @@ export function MessagesScreen() {
                               </View>
                             )}
 
-                            {pr.status === 'released' && (
-                              <View style={styles.escrowReleasedBox}>
-                                <Text style={styles.escrowReleasedTitle}>
-                                  Service completed · Escrow released
-                                </Text>
-                                <Text style={styles.escrowReleasedSub}>
-                                  {formatCurrency(pr.providerPayoutKes, currency)} settled to {pr.providerName}.
-                                </Text>
-                              </View>
-                            )}
+                            {pr.status === 'released' && (() => {
+                              const existingRating = getExistingPrRating(pr);
+                              const reviewed = hasReviewedPr(pr);
+                              return (
+                                <View style={{ gap: 8 }}>
+                                  <View style={styles.escrowReleasedBox}>
+                                    <Text style={styles.escrowReleasedTitle}>
+                                      Service completed · Escrow released
+                                    </Text>
+                                    <Text style={styles.escrowReleasedSub}>
+                                      {formatCurrency(pr.providerPayoutKes, currency)} settled to {pr.providerName}.
+                                    </Text>
+                                  </View>
+                                  {pr.clientId === uid &&
+                                    (reviewed ? (
+                                      <View style={styles.escrowReviewedBadge}>
+                                        <Star size={12} color="#FCD34D" fill="#FCD34D" />
+                                        <Text style={styles.escrowReviewedBadgeText}>
+                                          Review submitted{existingRating ? ` · ${existingRating}/5` : ''}
+                                        </Text>
+                                      </View>
+                                    ) : (
+                                      <Pressable
+                                        onPress={() => openEscrowReviewModal(pr)}
+                                        style={styles.escrowLeaveReviewBtn}
+                                      >
+                                        <Star size={13} color="#FCD34D" fill="#FCD34D" />
+                                        <Text style={styles.escrowLeaveReviewText}>
+                                          Leave review &amp; feedback
+                                        </Text>
+                                      </Pressable>
+                                    ))}
+                                </View>
+                              );
+                            })()}
 
                             {pr.status === 'declined' && (
                               <Text style={styles.escrowDeclinedMsg}>
@@ -2551,6 +2626,119 @@ export function MessagesScreen() {
                   </View>
                 </>
               ) : null}
+            </ScrollView>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+
+      {/* Client Modal: Rate & Review after releasing escrow */}
+      <Modal
+        visible={Boolean(reviewTargetPr)}
+        transparent
+        animationType="slide"
+        onRequestClose={() => {
+          if (!submittingReview) setReviewTargetPr(null);
+        }}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={styles.modalBackdrop}
+        >
+          <View style={[styles.checkoutSheet, { paddingBottom: Math.max(insets.bottom, 18) }]}>
+            <View style={styles.checkoutHeader}>
+              <View style={{ flex: 1, paddingRight: 12 }}>
+                <Text style={styles.checkoutTitle} numberOfLines={1}>
+                  Rate &amp; review {reviewTargetPr?.providerName ?? ''}
+                </Text>
+                <Text style={styles.checkoutSub}>
+                  Share honest feedback to help the Cherry community.
+                </Text>
+              </View>
+              <Pressable
+                disabled={submittingReview}
+                onPress={() => setReviewTargetPr(null)}
+                hitSlop={10}
+                style={{ opacity: submittingReview ? 0.5 : 1 }}
+              >
+                <X size={20} color="#5C5055" />
+              </Pressable>
+            </View>
+
+            <ScrollView
+              style={styles.checkoutBody}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={{ paddingBottom: 12 }}
+            >
+              {reviewTargetPr && (
+                <View style={styles.reviewReleasedPill}>
+                  <ShieldCheck size={14} color="#059669" />
+                  <Text style={styles.reviewReleasedPillText}>
+                    Funds released to {reviewTargetPr.providerName} ·{' '}
+                    {formatCurrency(reviewTargetPr.providerPayoutKes, currency)}
+                  </Text>
+                </View>
+              )}
+
+              <Text style={styles.methodLabel}>Your rating</Text>
+              <View style={styles.reviewStarsRow}>
+                {[1, 2, 3, 4, 5].map((star) => (
+                  <Pressable
+                    key={star}
+                    disabled={submittingReview}
+                    onPress={() => setReviewRating(star)}
+                    hitSlop={6}
+                    style={styles.reviewStarBtn}
+                  >
+                    <Star
+                      size={28}
+                      color={star <= reviewRating ? '#F59E0B' : '#DDD0D6'}
+                      fill={star <= reviewRating ? '#FBBF24' : 'transparent'}
+                    />
+                  </Pressable>
+                ))}
+                <Text style={styles.reviewRatingLabel}>
+                  {['', 'Poor', 'Fair', 'Good', 'Great', 'Excellent'][reviewRating]}
+                </Text>
+              </View>
+
+              <View style={styles.reviewCommentHeader}>
+                <Text style={styles.methodLabel}>Your feedback</Text>
+                <Text style={styles.reviewCharCount}>{reviewComment.length}/800</Text>
+              </View>
+              <TextInput
+                value={reviewComment}
+                onChangeText={setReviewComment}
+                editable={!submittingReview}
+                maxLength={800}
+                multiline
+                numberOfLines={4}
+                textAlignVertical="top"
+                placeholder={`How was your experience with ${reviewTargetPr?.providerName ?? 'your companion'}?`}
+                placeholderTextColor="#9A8B93"
+                style={styles.reviewTextarea}
+              />
+
+              <View style={styles.checkoutFooter}>
+                <Pressable
+                  disabled={submittingReview}
+                  onPress={() => setReviewTargetPr(null)}
+                  style={[styles.checkoutCancelBtn, submittingReview && { opacity: 0.5 }]}
+                >
+                  <Text style={styles.checkoutCancelText}>Maybe later</Text>
+                </Pressable>
+                <Pressable
+                  disabled={submittingReview || !reviewComment.trim()}
+                  onPress={() => void handleSubmitEscrowReview()}
+                  style={[
+                    styles.checkoutSubmitBtn,
+                    (submittingReview || !reviewComment.trim()) && { opacity: 0.5 },
+                  ]}
+                >
+                  <Text style={styles.checkoutSubmitText}>
+                    {submittingReview ? 'Submitting...' : 'Submit review'}
+                  </Text>
+                </Pressable>
+              </View>
             </ScrollView>
           </View>
         </KeyboardAvoidingView>
@@ -4076,5 +4264,92 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '600',
     color: '#FFFFFF',
+  },
+  escrowReviewedBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: 'rgba(16, 185, 129, 0.16)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(110, 231, 183, 0.35)',
+  },
+  escrowReviewedBadgeText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#D1FAE5',
+  },
+  escrowLeaveReviewBtn: {
+    height: 36,
+    borderRadius: 10,
+    backgroundColor: 'rgba(255, 255, 255, 0.16)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255, 255, 255, 0.28)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  escrowLeaveReviewText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#FFFFFF',
+  },
+  reviewReleasedPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    alignSelf: 'flex-start',
+    backgroundColor: '#ECFDF5',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: '#A7F3D0',
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    marginBottom: 16,
+  },
+  reviewReleasedPillText: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: '#065F46',
+  },
+  reviewStarsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginBottom: 16,
+  },
+  reviewStarBtn: {
+    padding: 4,
+  },
+  reviewRatingLabel: {
+    marginLeft: 8,
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: '#5B4552',
+  },
+  reviewCommentHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  reviewCharCount: {
+    fontSize: 11,
+    color: '#8D8187',
+    marginBottom: 8,
+  },
+  reviewTextarea: {
+    minHeight: 104,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#E2D8DC',
+    backgroundColor: '#FCFAFB',
+    paddingHorizontal: 13,
+    paddingVertical: 10,
+    fontSize: 14,
+    color: '#25131F',
   },
 });

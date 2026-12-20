@@ -64,7 +64,7 @@ export function ClientProfileScreen() {
     unblockAccount,
     setEmergencyModalOpen,
     openLegalModal,
-    logout,
+    requestSignOut,
     pushToast,
   } = useCherry();
 
@@ -309,7 +309,7 @@ export function ClientProfileScreen() {
               </Pressable>
             ) : null}
 
-            <Pressable onPress={() => void logout()} style={styles.signOutBtn}>
+            <Pressable onPress={requestSignOut} style={styles.signOutBtn}>
               <LogOut size={13} color={C.ink} />
               <Text style={styles.signOutText}>Sign out</Text>
             </Pressable>

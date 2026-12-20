@@ -401,7 +401,149 @@ create policy "users_insert_self" on public.users for insert with check (auth.ui
 create policy "users_update_self_or_admin" on public.users for update using (auth.uid() = id or public.is_admin()) with check (auth.uid() = id or public.is_admin());
 create policy "users_delete_admin" on public.users for delete using (public.is_admin());
 
-create policy "providers_read_active" on public.providers for select using (auth.role() = 'authenticated' and (account_status = 'active' or owner_uid = auth.uid() or public.is_admin()));
+create table if not exists public.provider_payout_accounts (
+  id text primary key,
+  provider_id text not null references public.providers(id) on delete cascade,
+  user_id uuid not null references public.users(id) on delete cascade,
+  mpesa_phone text not null,
+  account_name text not null,
+  verified boolean not null default false,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint unique_provider_payout_account unique (provider_id)
+);
+
+alter table public.provider_payout_accounts enable row level security;
+
+create or replace function public.is_provider_profile_complete(p public.providers)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select
+    p.id is not null
+    and char_length(trim(coalesce(p.display_name, ''))) >= 2
+    and coalesce(p.age, 0) >= 18
+    and char_length(trim(coalesce(p.neighborhood, ''))) > 0
+    and coalesce(array_length(p.service_areas, 1), 0) >= 1
+    and char_length(trim(coalesce(p.short_bio, ''))) > 0
+    and coalesce(p.starting_price_kes, 0) > 0
+    and exists (
+      select 1 from unnest(coalesce(p.languages, '{}')) as lang
+      where char_length(trim(lang)) > 0
+    )
+    and exists (
+      select 1 from unnest(coalesce(p.boundaries, '{}')) as bnd
+      where char_length(trim(bnd)) > 0
+    )
+    and jsonb_typeof(coalesce(p.photos, '[]'::jsonb)) = 'array'
+    and (
+      select count(*)
+      from jsonb_array_elements(coalesce(p.photos, '[]'::jsonb)) as ph
+      where char_length(trim(coalesce(ph ->> 'url', ''))) > 0
+    ) >= 2
+    and exists (
+      select 1
+      from jsonb_array_elements(coalesce(p.photos, '[]'::jsonb)) as ph
+      where lower(coalesce(ph ->> 'isPrimary', 'false')) = 'true'
+        and char_length(trim(coalesce(ph ->> 'url', ''))) > 0
+    )
+    and jsonb_typeof(coalesce(p.availability, '[]'::jsonb)) = 'array'
+    and exists (
+      select 1
+      from jsonb_array_elements(coalesce(p.availability, '[]'::jsonb)) as av
+      where lower(coalesce(av ->> 'enabled', 'false')) = 'true'
+        and jsonb_typeof(av -> 'slots') = 'array'
+        and jsonb_array_length(av -> 'slots') >= 1
+    )
+    and exists (
+      select 1
+      from public.provider_payout_accounts ppa
+      where ppa.provider_id = p.id
+        and char_length(regexp_replace(coalesce(ppa.mpesa_phone, ''), '\D', '', 'g')) >= 9
+    );
+$$;
+
+grant execute on function public.is_provider_profile_complete(public.providers) to authenticated, service_role;
+
+create or replace function public.enforce_provider_completion_visibility()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_complete boolean;
+begin
+  v_complete := public.is_provider_profile_complete(new);
+  if new.account_status = 'suspended' then
+    new.is_online := false;
+    new.availability_label := 'Account suspended';
+    return new;
+  end if;
+  if not v_complete then
+    new.is_online := false;
+    new.availability_label := 'Inactive · Complete profile';
+    return new;
+  end if;
+  if TG_OP = 'INSERT' then
+    new.is_online := true;
+    new.availability_label := 'Available now';
+  elsif old.is_online = false and coalesce(old.availability_label, '') in (
+    '', 'Not available', 'Inactive · Complete profile', 'Profile incomplete'
+  ) then
+    new.is_online := true;
+    new.availability_label := 'Available now';
+  elsif coalesce(new.availability_label, '') in (
+    '', 'Not available', 'Inactive · Complete profile', 'Profile incomplete', 'Account suspended'
+  ) then
+    new.availability_label := case when new.is_online then 'Available now' else 'Currently offline' end;
+  end if;
+  return new;
+end;
+$$;
+
+revoke all on function public.enforce_provider_completion_visibility() from public, anon, authenticated;
+
+drop trigger if exists providers_enforce_completion_visibility on public.providers;
+create trigger providers_enforce_completion_visibility
+  before insert or update on public.providers
+  for each row execute function public.enforce_provider_completion_visibility();
+
+create or replace function public.sync_provider_visibility_on_payout()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  target_provider_id text;
+begin
+  target_provider_id := coalesce(new.provider_id, old.provider_id);
+  if target_provider_id is not null then
+    update public.providers set updated_at = now() where id = target_provider_id;
+  end if;
+  return coalesce(new, old);
+end;
+$$;
+
+revoke all on function public.sync_provider_visibility_on_payout() from public, anon, authenticated;
+
+drop trigger if exists payout_accounts_sync_provider_visibility on public.provider_payout_accounts;
+create trigger payout_accounts_sync_provider_visibility
+  after insert or update or delete on public.provider_payout_accounts
+  for each row execute function public.sync_provider_visibility_on_payout();
+
+create policy "providers_read_active" on public.providers for select using (
+  auth.role() = 'authenticated'
+  and (
+    owner_uid = auth.uid()
+    or public.is_admin()
+    or (account_status = 'active' and public.is_provider_profile_complete(providers))
+  )
+);
 create policy "providers_insert_owner" on public.providers for insert with check (auth.uid() = owner_uid and verification_status = 'pending' and is_featured = false);
 create policy "providers_update_owner_or_admin" on public.providers for update using (auth.uid() = owner_uid or public.is_admin());
 create policy "providers_delete_admin" on public.providers for delete using (public.is_admin());
@@ -453,16 +595,56 @@ after insert on public.provider_reviews
 for each row execute function public.sync_provider_rating_on_review();
 
 create policy "reviews_read" on public.provider_reviews for select using (auth.role() = 'authenticated' and verified_booking = true);
-create policy "reviews_insert" on public.provider_reviews for insert with check (auth.uid() = client_id);
+create policy "reviews_insert" on public.provider_reviews for insert with check (
+  auth.uid() = client_id
+  and char_length(btrim(comment)) between 1 and 800
+  and rating between 1 and 5
+  and (
+    exists (
+      select 1
+      from public.bookings b
+      where b.client_id = auth.uid()
+        and b.provider_id = provider_reviews.provider_id
+        and (b.status = 'completed' or b.escrow_status = 'released')
+    )
+    or exists (
+      select 1
+      from public.payment_requests pr
+      where pr.client_id = auth.uid()
+        and pr.provider_id = provider_reviews.provider_id
+        and pr.status = 'released'
+    )
+  )
+);
 create policy "reviews_admin_manage" on public.provider_reviews for all using (public.is_admin()) with check (public.is_admin());
 
 create policy "bookings_participant_or_admin" on public.bookings for select using (auth.uid() = client_id or auth.uid() = provider_owner_uid or public.is_admin());
-create policy "bookings_insert_client" on public.bookings for insert with check (auth.uid() = client_id and status = 'pending');
+create policy "bookings_insert_client" on public.bookings for insert with check (
+  auth.uid() = client_id
+  and status = 'pending'
+  and exists (
+    select 1 from public.providers pr
+    where pr.id = provider_id
+      and pr.account_status = 'active'
+      and public.is_provider_profile_complete(pr)
+  )
+);
 create policy "bookings_update_participant_or_admin" on public.bookings for update using (auth.uid() = client_id or auth.uid() = provider_owner_uid or public.is_admin());
 create policy "bookings_delete_admin" on public.bookings for delete using (public.is_admin());
 
 create policy "conversations_participant_or_admin" on public.conversations for select using (auth.uid() = client_id or auth.uid() = provider_owner_uid or public.is_admin());
-create policy "conversations_insert_participant" on public.conversations for insert with check (auth.uid() = client_id or auth.uid() = provider_owner_uid);
+create policy "conversations_insert_participant" on public.conversations for insert with check (
+  auth.uid() = provider_owner_uid
+  or (
+    auth.uid() = client_id
+    and exists (
+      select 1 from public.providers pr
+      where pr.id = provider_id
+        and pr.account_status = 'active'
+        and public.is_provider_profile_complete(pr)
+    )
+  )
+);
 create policy "conversations_update_participant_or_admin" on public.conversations for update using (auth.uid() = client_id or auth.uid() = provider_owner_uid or public.is_admin());
 create policy "conversations_delete_admin" on public.conversations for delete using (public.is_admin());
 
@@ -613,7 +795,12 @@ returns void language plpgsql security definer set search_path = public as $$
 begin
   if auth.uid() is null then raise exception 'Authentication required'; end if;
   if not public.is_active_account() and not public.is_admin() then raise exception 'Account suspended'; end if;
-  update public.providers set profile_views = profile_views + 1, updated_at = now() where id = p_provider_id;
+  update public.providers
+  set profile_views = profile_views + 1,
+      updated_at = now()
+  where id = p_provider_id
+    and account_status = 'active'
+    and public.is_provider_profile_complete(providers);
 end;
 $$;
 

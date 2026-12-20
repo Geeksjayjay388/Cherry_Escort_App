@@ -47,10 +47,14 @@ import {
 } from '../types';
 import {
   calculateDistanceKm,
+  calculateProfileCompletion,
+  createDefaultWeeklyAvailability,
   generateId,
   generateRefCode,
   getPrimaryPhoto,
+  isProviderPubliclyVisible,
   MAX_PROVIDER_PHOTOS,
+  type ProfileCompletionSection,
 } from '../utils/format';
 import {
   CherryAuthUser,
@@ -448,6 +452,7 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
   const [reports, setReports] = useState<SafetyReport[]>([]);
   const [suspensionAppeals, setSuspensionAppeals] = useState<SuspensionAppeal[]>([]);
   const [providerReviews, setProviderReviews] = useState<ProviderReview[]>([]);
+  const [mySubmittedReviews, setMySubmittedReviews] = useState<Record<string, number>>({});
 
   const [clientRoute, setClientRoute] = useState<ClientRoute>(initialNav?.clientRoute ?? 'home');
   const [providerRoute, setProviderRoute] = useState<ProviderRoute>(initialNav?.providerRoute ?? 'dashboard');
@@ -466,6 +471,8 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
     callId: string;
   } | null>(null);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [signOutConfirmOpen, setSignOutConfirmOpen] = useState(false);
+  const [providerEditorFocusSection, setProviderEditorFocusSection] = useState<ProfileCompletionSection | null>(null);
 
   const initialNotifBootedRef = useRef(false);
   const seenNotifIdsRef = useRef<Record<string, boolean>>({});
@@ -520,6 +527,7 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
       setSwipes([]);
       setReports([]);
       setProviderReviews([]);
+      setMySubmittedReviews({});
       initialNotifBootedRef.current = false;
       seenNotifIdsRef.current = {};
       setAuthReady(true);
@@ -1228,6 +1236,35 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
     };
   }, [sb, authReady, firebaseUser?.uid, selectedProviderId, refreshSelectedReviews]);
 
+  const refreshMySubmittedReviews = useCallback(async () => {
+    const uid = firebaseUser?.uid;
+    if (!uid) {
+      setMySubmittedReviews({});
+      return;
+    }
+    const { data, error } = await sb
+      .from('provider_reviews')
+      .select('id, rating')
+      .eq('client_id', uid)
+      .limit(200);
+    if (!error && data) {
+      const next: Record<string, number> = {};
+      for (const row of data) {
+        const id = String(row.id || '');
+        if (id) next[id] = Number(row.rating || 5);
+      }
+      setMySubmittedReviews(next);
+    }
+  }, [sb, firebaseUser?.uid]);
+
+  useEffect(() => {
+    if (!authReady || !firebaseUser?.uid) {
+      setMySubmittedReviews({});
+      return;
+    }
+    void refreshMySubmittedReviews();
+  }, [authReady, firebaseUser?.uid, refreshMySubmittedReviews]);
+
   // Live subscription: Reports
   const refreshReports = useCallback(async () => {
     if (!firebaseUser?.uid) return;
@@ -1824,6 +1861,20 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
 
   const openBookingModal = useCallback(
     (providerId: string) => {
+      const provider = providers.find((p) => p.id === providerId);
+      if (
+        provider &&
+        !isProviderPubliclyVisible(provider) &&
+        provider.ownerUid !== firebaseUser?.uid &&
+        !isSystemAdmin
+      ) {
+        pushToast({
+          title: 'Booking unavailable',
+          description: 'This companion profile is not currently accepting bookings.',
+          variant: 'warning',
+        });
+        return;
+      }
       setBookingModalProviderId(providerId);
       pushHistoryAct({
         ...navSnapshotRef.current,
@@ -1832,7 +1883,7 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
         reportTarget: null,
       });
     },
-    [pushHistoryAct]
+    [pushHistoryAct, providers, firebaseUser?.uid, isSystemAdmin, pushToast]
   );
 
   const closeBookingModal = useCallback((skipHistoryBack = false) => {
@@ -2146,7 +2197,7 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
               review_count: 0,
               profile_views: 0,
               is_online: false,
-              availability_label: 'Not available',
+              availability_label: 'Inactive · Complete profile',
               is_featured: false,
               is_discreet_portfolio: false,
               verification_status: 'pending',
@@ -2160,7 +2211,7 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
               categories: [],
               photos: [],
               services: [],
-              availability: [],
+              availability: createDefaultWeeklyAvailability(),
               cancellation_policy: '',
               created_at: nowIso,
               updated_at: nowIso,
@@ -2220,6 +2271,27 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
     pushToast({ title: 'Signed out', variant: 'info' });
   }, [sb, pushToast]);
 
+  const requestSignOut = useCallback(() => {
+    setSignOutConfirmOpen(true);
+  }, []);
+
+  const cancelSignOut = useCallback(() => {
+    setSignOutConfirmOpen(false);
+  }, []);
+
+  const confirmSignOut = useCallback(async () => {
+    setSignOutConfirmOpen(false);
+    await logout();
+  }, [logout]);
+
+  const navigateProviderProfileSection = useCallback(
+    (sec: ProfileCompletionSection) => {
+      setProviderEditorFocusSection(sec);
+      navigateProvider('profile');
+    },
+    [navigateProvider]
+  );
+
   // Client Actions
   const toggleSaveProvider = useCallback(
     async (providerId: string) => {
@@ -2245,6 +2317,21 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
 
   const viewProviderProfile = useCallback(
     (providerId: string) => {
+      const targetProvider = providers.find((p) => p.id === providerId);
+      if (
+        targetProvider &&
+        !isProviderPubliclyVisible(targetProvider) &&
+        targetProvider.ownerUid !== firebaseUser?.uid &&
+        !isSystemAdmin
+      ) {
+        pushToast({
+          title: 'Companion unavailable',
+          description: 'This companion profile is not publicly visible yet.',
+          variant: 'info',
+        });
+        return;
+      }
+
       setSelectedProviderId(providerId);
       setClientRoute('provider-detail');
       setMobileChatOpen(false);
@@ -2272,7 +2359,7 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
         void sb.rpc('increment_provider_views', { p_provider_id: providerId });
       }
     },
-    [sb, firebaseUser?.uid, userAccount, pushHistoryAct, isSystemAdmin, adminViewActive]
+    [sb, firebaseUser?.uid, userAccount, pushHistoryAct, isSystemAdmin, adminViewActive, providers, pushToast]
   );
 
   const recordSwipe = useCallback(
@@ -2340,6 +2427,14 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
       const uid = firebaseUser?.uid;
       if (!uid || !userAccount) return null;
       const provider = providers.find((p) => p.id === input.providerId);
+      if (!provider || (!isProviderPubliclyVisible(provider) && provider.ownerUid !== uid && !isSystemAdmin)) {
+        pushToast({
+          title: 'Booking unavailable',
+          description: 'This companion profile is not currently accepting bookings.',
+          variant: 'warning',
+        });
+        return null;
+      }
       const service = provider?.services.find((s) => s.id === input.serviceId) ??
         provider?.services[0] ??
         (provider && provider.startingPriceKes > 0
@@ -2352,10 +2447,10 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
               minHours: 1,
             }
           : undefined);
-      if (!provider || !service) {
+      if (!service) {
         pushToast({
           title: 'Booking unavailable',
-          description: provider ? 'This companion needs to add an hourly rate before bookings can be submitted.' : 'This companion profile could not be found.',
+          description: 'This companion needs to add an hourly rate before bookings can be submitted.',
           variant: 'warning',
         });
         return null;
@@ -2711,35 +2806,153 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
       const uid = firebaseUser?.uid;
       const target = bookings.find((b) => b.id === bookingId);
       const prov = providers.find((p) => p.id === target?.providerId);
+      const cleanComment = comment.trim().slice(0, 800);
+      const safeRating = Math.min(5, Math.max(1, Math.round(Number(rating) || 0)));
       if (!uid || !target || !prov) return;
+      if (target.clientId !== uid || (target.status !== 'completed' && target.escrowStatus !== 'released')) {
+        pushToast({
+          title: 'Review not available',
+          description: 'You can leave a review after the booking is completed or escrow funds are released.',
+          variant: 'warning',
+        });
+        return;
+      }
+      if (!cleanComment) {
+        pushToast({
+          title: 'Feedback required',
+          description: 'Please write a short review before submitting.',
+          variant: 'warning',
+        });
+        return;
+      }
+
+      const reviewId = `rev_bk_${bookingId}`;
+      const nameParts = (target.clientName || 'Member').trim().split(/\s+/);
+      const displayClientName = nameParts[1] ? `${nameParts[0]} ${nameParts[1][0]}.` : nameParts[0];
 
       const { error } = await sb.from('provider_reviews').insert({
-        id: generateId('rev'),
+        id: reviewId,
         provider_id: prov.id,
         client_id: uid,
-        client_name: `${target.clientName.split(' ')[0]} ${target.clientName.split(' ')[1]?.[0] ?? ''}.`.trim(),
-        rating,
-        comment: comment.trim().slice(0, 800),
+        client_name: displayClientName,
+        rating: safeRating,
+        comment: cleanComment,
         service_title: target.serviceTitle,
         verified_booking: true,
       });
 
-      if (!error) {
-        await sb
-          .from('bookings')
-          .update({ review_submitted: true, updated_at: new Date().toISOString() })
-          .eq('id', bookingId);
-        void refreshBookings();
-        void refreshProviders();
-        void refreshSelectedReviews();
+      if (error && error.code !== '23505') {
         pushToast({
-          title: 'Review published',
-          description: `Thank you for leaving feedback for ${target.providerName}.`,
-          variant: 'success',
+          title: 'Could not publish review',
+          description: error.message,
+          variant: 'warning',
         });
+        return;
       }
+
+      setMySubmittedReviews((prev) => ({ ...prev, [reviewId]: safeRating }));
+      await sb
+        .from('bookings')
+        .update({ review_submitted: true, updated_at: new Date().toISOString() })
+        .eq('id', bookingId);
+      void refreshBookings();
+      void refreshProviders();
+      void refreshSelectedReviews();
+      pushToast({
+        title: error?.code === '23505' ? 'Review already submitted' : 'Review published',
+        description: `Thank you for leaving feedback for ${target.providerName}.`,
+        variant: 'success',
+      });
     },
     [sb, firebaseUser?.uid, bookings, providers, pushToast, refreshBookings, refreshProviders, refreshSelectedReviews]
+  );
+
+  const submitPaymentRequestReview = useCallback(
+    async (paymentRequestId: string, rating: number, comment: string): Promise<boolean> => {
+      const uid = firebaseUser?.uid;
+      const pr = paymentRequests.find((p) => p.id === paymentRequestId);
+      const cleanComment = comment.trim().slice(0, 800);
+      const safeRating = Math.min(5, Math.max(1, Math.round(Number(rating) || 0)));
+      if (!uid || !pr) return false;
+      if (pr.clientId !== uid || pr.status !== 'released') {
+        pushToast({
+          title: 'Review not available',
+          description: 'You can leave a review after releasing escrow funds.',
+          variant: 'warning',
+        });
+        return false;
+      }
+      if (!cleanComment) {
+        pushToast({
+          title: 'Feedback required',
+          description: 'Please add a short note about your experience before submitting.',
+          variant: 'warning',
+        });
+        return false;
+      }
+
+      const reviewId = `rev_pr_${pr.id}`;
+      const nameParts = (pr.clientName || 'Member').trim().split(/\s+/);
+      const displayClientName = nameParts[1] ? `${nameParts[0]} ${nameParts[1][0]}.` : nameParts[0];
+      const nowIso = new Date().toISOString();
+
+      const { error } = await sb.from('provider_reviews').insert({
+        id: reviewId,
+        provider_id: pr.providerId,
+        client_id: uid,
+        client_name: displayClientName,
+        rating: safeRating,
+        comment: cleanComment,
+        service_title: (pr.description || 'Cherry Companionship').slice(0, 120),
+        verified_booking: true,
+      });
+
+      if (error && error.code !== '23505') {
+        pushToast({
+          title: 'Could not publish review',
+          description: error.message,
+          variant: 'warning',
+        });
+        return false;
+      }
+
+      setMySubmittedReviews((prev) => ({ ...prev, [reviewId]: safeRating }));
+
+      if (pr.bookingId) {
+        await sb
+          .from('bookings')
+          .update({ review_submitted: true, updated_at: nowIso })
+          .eq('id', pr.bookingId);
+      }
+
+      if (!error) {
+        await sb.from('notifications').insert({
+          id: generateId('ntf'),
+          sender_id: uid,
+          recipient_id: pr.providerOwnerUid,
+          recipient_role: 'provider',
+          type: 'review',
+          title: 'New verified review',
+          body: `${displayClientName} rated your session ${safeRating}/5 stars.`,
+          read: false,
+          related_conversation_id: pr.conversationId,
+          related_booking_id: pr.bookingId ?? null,
+          created_at: nowIso,
+          updated_at: nowIso,
+        });
+      }
+
+      void refreshBookings();
+      void refreshProviders();
+      void refreshSelectedReviews();
+      pushToast({
+        title: error?.code === '23505' ? 'Review already submitted' : 'Thank you for your feedback!',
+        description: `Your ${safeRating}-star review for ${pr.providerName} is now live.`,
+        variant: 'success',
+      });
+      return true;
+    },
+    [sb, firebaseUser?.uid, paymentRequests, pushToast, refreshBookings, refreshProviders, refreshSelectedReviews]
   );
 
   // Provider Actions
@@ -2776,23 +2989,75 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
       if (patch.availability !== undefined) allowed.availability = patch.availability;
       if (patch.cancellationPolicy !== undefined) allowed.cancellation_policy = patch.cancellationPolicy;
 
+      const wasComplete = calculateProfileCompletion(activeProvider, { payoutAccount }).isComplete;
+      const mergedProvider: ProviderProfile = { ...activeProvider, ...patch };
+      const nowComplete = calculateProfileCompletion(mergedProvider, { payoutAccount }).isComplete;
+
       const { error } = await sb.from('providers').update(allowed).eq('id', activeProvider.id);
       if (!error) {
         void refreshProviders();
         pushToast({ title: 'Companion profile saved', variant: 'success' });
+        if (!wasComplete && nowComplete) {
+          pushToast({
+            title: 'Profile 100% complete',
+            description: 'Your profile is complete and your account is eligible to be visible to clients.',
+            variant: 'success',
+          });
+        } else if (wasComplete && !nowComplete) {
+          pushToast({
+            title: 'Profile visibility paused',
+            description: 'Your profile is no longer 100% complete and will be hidden from clients until completed.',
+            variant: 'warning',
+          });
+        }
       }
     },
-    [sb, activeProvider, pushToast, refreshProviders]
+    [sb, activeProvider, payoutAccount, pushToast, refreshProviders]
   );
 
   const toggleProviderOnline = useCallback(async () => {
     if (!activeProvider) return;
     const nextOnline = !activeProvider.isOnline;
+    if (nextOnline) {
+      const completion = calculateProfileCompletion(activeProvider, { payoutAccount });
+      if (!completion.isComplete) {
+        pushToast({
+          title: '100% profile completion required',
+          description: `Your profile must reach 100% completion before becoming visible to clients. Missing: ${completion.missing.slice(0, 2).join(', ')}.`,
+          variant: 'warning',
+        });
+        navigateProviderProfileSection(completion.firstIncompleteSection);
+        return;
+      }
+    }
     await updateProviderProfile({
       isOnline: nextOnline,
       availabilityLabel: nextOnline ? 'Available now' : 'Currently offline',
     });
-  }, [activeProvider, updateProviderProfile]);
+  }, [activeProvider, payoutAccount, pushToast, navigateProviderProfileSection, updateProviderProfile]);
+
+  const activateCompanionProfile = useCallback(async () => {
+    if (!activeProvider) return;
+    const completion = calculateProfileCompletion(activeProvider, { payoutAccount });
+    if (!completion.isComplete) {
+      pushToast({
+        title: '100% profile completion required',
+        description: `Your profile must reach 100% completion before becoming visible to clients. Missing: ${completion.missing.slice(0, 2).join(', ')}.`,
+        variant: 'warning',
+      });
+      navigateProviderProfileSection(completion.firstIncompleteSection);
+      return;
+    }
+    await updateProviderProfile({
+      isOnline: true,
+      availabilityLabel: 'Available now',
+    });
+    pushToast({
+      title: 'Profile activated',
+      description: 'Your companion account is active and visible to clients.',
+      variant: 'success',
+    });
+  }, [activeProvider, payoutAccount, pushToast, navigateProviderProfileSection, updateProviderProfile]);
 
   const addProviderPhoto = useCallback(
     async (photo: Omit<ProviderPhoto, 'id'>) => {
@@ -2877,10 +3142,13 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
         return null;
       }
       const provider = providers.find((p) => p.id === providerId);
-      if (!provider) {
+      if (
+        !provider ||
+        (!isProviderPubliclyVisible(provider) && provider.ownerUid !== uid && !isSystemAdmin)
+      ) {
         pushToast({
           title: 'Companion unavailable',
-          description: 'This companion profile could not be found.',
+          description: 'This companion profile is not currently accepting messages.',
           variant: 'warning',
         });
         return null;
@@ -3443,11 +3711,11 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
   );
 
   const releaseEscrowPayment = useCallback(
-    async (paymentRequestId: string) => {
+    async (paymentRequestId: string): Promise<boolean> => {
       const uid = firebaseUser?.uid;
       const pr = paymentRequests.find((p) => p.id === paymentRequestId);
       const conv = conversations.find((c) => c.id === pr?.conversationId);
-      if (!uid || !pr || pr.status !== 'held_in_escrow') return;
+      if (!uid || !pr || pr.status !== 'held_in_escrow') return false;
       const isAdminCaller = isSystemAdmin && adminViewActive;
       if (pr.clientId !== uid && !isAdminCaller) {
         pushToast({
@@ -3455,7 +3723,7 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
           description: 'Only the client or a trust & safety admin can release funds held in Cherry escrow.',
           variant: 'warning',
         });
-        return;
+        return false;
       }
 
       const releaseActorName = isAdminCaller ? 'Trust & Safety Admin' : pr.clientName;
@@ -3506,7 +3774,7 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
           description: error.message,
           variant: 'warning',
         });
-        return;
+        return false;
       }
 
       setActiveMessages((prev) =>
@@ -3568,6 +3836,7 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
         description: `KSh ${pr.providerPayoutKes.toLocaleString()} released to ${pr.providerName}.`,
         variant: 'success',
       });
+      return true;
     },
     [
       sb,
@@ -4194,16 +4463,37 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
         updated_at: nowIso,
       };
 
+      const wasComplete = calculateProfileCompletion(activeProvider, { payoutAccount }).isComplete;
+      const simPayout: ProviderPayoutAccount = {
+        id: payload.id,
+        providerId: activeProvider.id,
+        userId: uid,
+        mpesaPhone,
+        accountName,
+        verified: true,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      const nowComplete = calculateProfileCompletion(activeProvider, { payoutAccount: simPayout }).isComplete;
+
       const { error } = await sb.from('provider_payout_accounts').upsert(payload);
       if (error) {
         pushToast({ title: 'Could not save payout account', description: error.message, variant: 'error' });
         return;
       }
 
-      void refreshPayoutAccount();
+      await refreshPayoutAccount();
+      void refreshProviders();
       pushToast({ title: 'Payout account saved & verified', variant: 'success' });
+      if (!wasComplete && nowComplete) {
+        pushToast({
+          title: 'Profile 100% complete',
+          description: 'Your profile is complete and your account is eligible to be visible to clients.',
+          variant: 'success',
+        });
+      }
     },
-    [firebaseUser?.uid, activeRole, activeProvider, payoutAccount, sb, pushToast, refreshPayoutAccount]
+    [firebaseUser?.uid, activeRole, activeProvider, payoutAccount, sb, pushToast, refreshPayoutAccount, refreshProviders]
   );
 
   const requestProviderPayoutWithMpesa = useCallback(
@@ -4334,6 +4624,7 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
     reports,
     suspensionAppeals,
     providerReviews,
+    mySubmittedReviews,
     refreshAllFeeds,
     selectedLocation,
     setSelectedLocation,
@@ -4380,6 +4671,14 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
     setEmergencyModalOpen,
     pushToast,
     dismissToast,
+    signOutConfirmOpen,
+    requestSignOut,
+    cancelSignOut,
+    confirmSignOut,
+    providerEditorFocusSection,
+    setProviderEditorFocusSection,
+    navigateProviderProfileSection,
+    activateCompanionProfile,
     signInWithGoogle,
     completeOnboarding,
     setAdminMode,
@@ -4392,6 +4691,7 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
     cancelBooking,
     toggleLocationConsent,
     submitReview,
+    submitPaymentRequestReview,
     toggleProviderOnline,
     updateProviderProfile,
     addProviderPhoto,

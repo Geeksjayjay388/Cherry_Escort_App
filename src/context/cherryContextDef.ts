@@ -30,6 +30,7 @@ import {
   PaymentDispute,
   ProviderPayoutAccount,
 } from '../types';
+import type { ProfileCompletionSection } from '../utils/format';
 
 export interface CherryAuthUser {
   uid: string;
@@ -85,6 +86,7 @@ export interface CherryContextValue {
   reports: SafetyReport[];
   suspensionAppeals: SuspensionAppeal[];
   providerReviews: ProviderReview[];
+  mySubmittedReviews: Record<string, number>;
   refreshAllFeeds: () => Promise<void>;
   // Location & Nearby
   selectedLocation: string;
@@ -138,6 +140,15 @@ export interface CherryContextValue {
   setEmergencyModalOpen: (open: boolean) => void;
   pushToast: (toast: Omit<ToastItem, 'id'>) => void;
   dismissToast: (id: string) => void;
+  // Sign-Out Confirmation & Section Navigation
+  signOutConfirmOpen: boolean;
+  requestSignOut: () => void;
+  cancelSignOut: () => void;
+  confirmSignOut: () => Promise<void>;
+  providerEditorFocusSection: ProfileCompletionSection | null;
+  setProviderEditorFocusSection: (section: ProfileCompletionSection | null) => void;
+  navigateProviderProfileSection: (section: ProfileCompletionSection) => void;
+  activateCompanionProfile: () => Promise<void>;
   // Auth actions
   signInWithGoogle: () => Promise<void>;
   completeOnboarding: (payload: {
@@ -159,6 +170,7 @@ export interface CherryContextValue {
   cancelBooking: (bookingId: string, reason: string, by: 'client' | 'provider' | 'admin') => Promise<void>;
   toggleLocationConsent: (bookingId: string, party: 'client' | 'provider') => Promise<void>;
   submitReview: (bookingId: string, rating: number, comment: string) => Promise<void>;
+  submitPaymentRequestReview: (paymentRequestId: string, rating: number, comment: string) => Promise<boolean>;
   // Provider actions
   toggleProviderOnline: () => Promise<void>;
   updateProviderProfile: (patch: Partial<ProviderProfile>) => Promise<void>;
@@ -190,7 +202,7 @@ export interface CherryContextValue {
     paymentMethod: EscrowPaymentMethod
   ) => Promise<void>;
   declinePaymentRequest: (paymentRequestId: string) => Promise<void>;
-  releaseEscrowPayment: (paymentRequestId: string) => Promise<void>;
+  releaseEscrowPayment: (paymentRequestId: string) => Promise<boolean>;
   payEscrowPaymentRequestWithStk: (paymentRequestId: string, phoneNumber: string) => Promise<{ success: boolean; transactionId: string; message: string; pending?: boolean }>;
   payBookingWithStk: (bookingId: string, phoneNumber: string) => Promise<{ success: boolean; transactionId: string; message: string; pending?: boolean }>;
   verifyMpesaStkTransaction: (transactionId: string) => Promise<{ success: boolean; completed: boolean; status: 'pending' | 'completed' | 'failed' | 'cancelled'; message: string }>;

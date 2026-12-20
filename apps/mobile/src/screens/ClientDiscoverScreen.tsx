@@ -27,7 +27,7 @@ import {
   NAIROBI_NEIGHBORHOODS,
   SERVICE_CATEGORIES,
 } from '../services/marketplaceData';
-import { formatCurrency } from '../utils/format';
+import { formatCurrency, isProviderPubliclyVisible } from '../utils/format';
 import { C, IosSwitch, triggerSelectionHaptic } from '../components/CherryUI';
 import { ProviderFeedSkeleton } from '../components/CherrySkeletons';
 import { ProviderCard } from '../components/ProviderCard';
@@ -142,7 +142,7 @@ export function ClientDiscoverScreen() {
 
   const blockedIds = userAccount?.blockedIds ?? [];
   const listedProviders = useMemo(
-    () => providers.filter((provider) => provider.accountStatus === 'active'),
+    () => providers.filter((provider) => isProviderPubliclyVisible(provider)),
     [providers]
   );
 
@@ -468,7 +468,7 @@ export function ClientDiscoverScreen() {
             </View>
 
             <View style={styles.switchRow}>
-              <Text style={styles.switchLabel}>Verified identity only</Text>
+              <Text style={styles.switchLabel}>Verified companions only</Text>
               <IosSwitch value={onlyVerified} onValueChange={setOnlyVerified} activeColor="#F42E85" />
             </View>
 

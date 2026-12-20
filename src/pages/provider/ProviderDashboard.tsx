@@ -37,6 +37,7 @@ export function ProviderDashboard() {
   const {
     firebaseUser,
     activeProvider,
+    payoutAccount,
     bookings,
     notifications,
     currency,
@@ -44,6 +45,8 @@ export function ProviderDashboard() {
     unreadProviderMessages,
     toggleProviderOnline,
     navigateProvider,
+    navigateProviderProfileSection,
+    activateCompanionProfile,
     acceptBookingRequest,
     rejectBookingRequest,
   } = useCherry();
@@ -52,8 +55,20 @@ export function ProviderDashboard() {
   const greeting = useTimeGreeting();
 
   const completion = useMemo(
-    () => (activeProvider ? calculateProfileCompletion(activeProvider) : { percent: 0, missing: [] }),
-    [activeProvider]
+    () =>
+      activeProvider
+        ? calculateProfileCompletion(activeProvider, { payoutAccount })
+        : {
+            percent: 0,
+            isComplete: false,
+            completedCount: 0,
+            totalCount: 9,
+            missing: [],
+            missingChecks: [],
+            checks: [],
+            firstIncompleteSection: 'photos' as const,
+          },
+    [activeProvider, payoutAccount]
   );
 
   const myBookings = useMemo(
@@ -195,13 +210,17 @@ export function ProviderDashboard() {
                     className={`w-4 h-4 shrink-0 ${
                       activeProvider.verificationStatus === 'verified'
                         ? 'text-[#1D9BF0]'
-                        : 'text-white/55'
+                        : completion.isComplete
+                        ? 'text-emerald-400'
+                        : 'text-amber-300'
                     }`}
                   />
                   <span className="truncate">
                     {activeProvider.verificationStatus === 'verified'
                       ? 'Verified Companion'
-                      : `Verification ${activeProvider.verificationStatus}`}
+                      : completion.isComplete
+                      ? 'Active · 100% Complete'
+                      : `Profile incomplete · ${completion.percent}%`}
                   </span>
                 </div>
                 <p className="text-[11px] text-white/70 flex items-center gap-1 truncate mt-0.5">
@@ -526,36 +545,114 @@ export function ProviderDashboard() {
         </div>
       </section>
 
-      {/* Profile Strength Bar */}
-      <section className="bg-white border border-[#EFE0E7] rounded-[24px] p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-[0_6px_20px_rgba(37,19,31,0.035)]">
-        <div className="flex-1 space-y-2.5 min-w-0">
-          <div className="flex items-center justify-between gap-4">
+      {/* Profile Completion & Visibility Activation Card */}
+      <section
+        className={`rounded-[24px] p-5 sm:p-6 border transition-all shadow-[0_6px_20px_rgba(37,19,31,0.035)] ${
+          completion.isComplete
+            ? 'bg-gradient-to-br from-emerald-50/70 via-white to-emerald-50/30 border-emerald-200'
+            : 'bg-white border-[#EFE0E7]'
+        }`}
+      >
+        <div className="space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <p className="text-sm font-semibold text-[#25131F]">Profile strength</p>
-              <p className="text-xs text-[#6B5362] mt-0.5 truncate">
-                {completion.missing.length === 0
-                  ? 'Your profile is 100% complete and ranking strongly across Kenya.'
-                  : `Next to boost visibility: ${completion.missing.slice(0, 3).join(' · ')}`}
+              <div className="flex items-center gap-2">
+                <span
+                  className={`inline-flex items-center justify-center w-6 h-6 rounded-full text-xs font-bold ${
+                    completion.isComplete
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : 'bg-[#FCE7EF] text-[#D91F55]'
+                  }`}
+                >
+                  {completion.isComplete ? '✓' : '!'}
+                </span>
+                <h3 className="text-sm sm:text-base font-semibold text-[#25131F]">
+                  {completion.isComplete
+                    ? 'Profile 100% complete · Account eligible for client visibility'
+                    : 'Profile incomplete · 100% completion required for visibility'}
+                </h3>
+              </div>
+              <p className="text-xs text-[#6B5362] mt-1.5 leading-relaxed max-w-2xl">
+                {completion.isComplete
+                  ? activeProvider.isOnline
+                    ? 'Your companion account is active and publicly visible to clients across Kenya in search, nearby swipe, and listings.'
+                    : 'Your profile is 100% complete and eligible to be visible. Turn online to make your account visible to clients.'
+                  : 'A companion profile must reach 100% completion before becoming visible to clients. Outstanding details are listed below.'}
               </p>
             </div>
-            <span className="font-mono text-sm font-bold text-[#D91F55] tabular-nums shrink-0">
-              {completion.percent}%
-            </span>
+            <div className="flex items-center gap-3 shrink-0 self-start sm:self-center">
+              <span
+                className={`font-mono text-base font-bold tabular-nums ${
+                  completion.isComplete ? 'text-emerald-700' : 'text-[#D91F55]'
+                }`}
+              >
+                {completion.percent}%
+              </span>
+              {completion.isComplete ? (
+                !activeProvider.isOnline ? (
+                  <button
+                    type="button"
+                    onClick={() => void activateCompanionProfile()}
+                    className="min-h-[44px] px-5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-sm transition-colors"
+                  >
+                    Activate Profile
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => navigateProvider('profile')}
+                    className="min-h-[44px] px-5 rounded-2xl bg-[#F6F0F3] hover:bg-[#EFE4E9] text-[#25131F] text-xs font-semibold transition-colors"
+                  >
+                    Edit profile
+                  </button>
+                )
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => navigateProviderProfileSection(completion.firstIncompleteSection)}
+                  className="min-h-[44px] px-5 rounded-2xl bg-[#F42E85] hover:bg-[#D91F55] text-white text-xs font-semibold shadow-sm transition-colors whitespace-nowrap"
+                >
+                  Complete Profile
+                </button>
+              )}
+            </div>
           </div>
+
+          {/* Progress bar */}
           <div className="h-2 rounded-full bg-[#F2E8EC] overflow-hidden">
             <div
-              className="h-full bg-gradient-to-r from-[#9F3154] to-[#F42E85] rounded-full transition-all duration-300"
+              className={`h-full rounded-full transition-all duration-300 ${
+                completion.isComplete
+                  ? 'bg-emerald-500'
+                  : 'bg-gradient-to-r from-[#9F3154] to-[#F42E85]'
+              }`}
               style={{ width: `${completion.percent}%` }}
             />
           </div>
+
+          {/* Outstanding information pills */}
+          {!completion.isComplete && completion.missingChecks.length > 0 && (
+            <div className="pt-1 space-y-2">
+              <p className="text-[11px] font-semibold text-[#8F294E] uppercase tracking-wider">
+                Outstanding information required ({completion.missingChecks.length}):
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {completion.missingChecks.map((check) => (
+                  <button
+                    key={check.id}
+                    type="button"
+                    onClick={() => navigateProviderProfileSection(check.section)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#F42E85]/25 bg-[#FFF4F8] hover:bg-[#FCE7EF] text-[#D91F55] text-xs font-medium transition-colors"
+                    title={`Click to navigate to ${check.section}`}
+                  >
+                    <span>{check.label}</span>
+                    <span className="text-[10px] text-[#8F294E]/70">→</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
-        <button
-          type="button"
-          onClick={() => navigateProvider('profile')}
-          className="min-h-[44px] px-5 rounded-2xl bg-[#FCE7EF] hover:bg-[#F42E85] text-[#D91F55] hover:text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0 self-start sm:self-center"
-        >
-          {completion.percent === 100 ? 'Manage gallery' : 'Complete profile'}
-        </button>
       </section>
 
       {/* Main 2-column Studio Feed */}

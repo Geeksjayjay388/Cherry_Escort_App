@@ -27,7 +27,7 @@ export function AuthExperienceScreen() {
     openGoogleOAuthSheet,
     openLegalModal,
     completeOnboarding,
-    logout,
+    requestSignOut,
   } = useCherry();
 
   const [ageConfirmed, setAgeConfirmed] = useState(false);
@@ -85,7 +85,7 @@ export function AuthExperienceScreen() {
                 style={styles.onboardWordmark}
                 resizeMode="contain"
               />
-              <Pressable onPress={() => void logout()} style={styles.switchAcctBtn}>
+              <Pressable onPress={requestSignOut} style={styles.switchAcctBtn}>
                 <Text style={styles.switchAcctText}>Sign out</Text>
               </Pressable>
             </View>

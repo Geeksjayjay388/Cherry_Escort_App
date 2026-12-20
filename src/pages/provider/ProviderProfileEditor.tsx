@@ -35,6 +35,9 @@ import {
   generateId,
   getPrimaryPhoto,
   MAX_PROVIDER_PHOTOS,
+  calculateProfileCompletion,
+  normalizeWeeklyAvailability,
+  type ProfileCompletionSection,
 } from '../../utils/format';
 
 type EditorTab = 'photos' | 'details' | 'boundaries' | 'schedule';
@@ -50,7 +53,10 @@ export function ProviderProfileEditor() {
     removeProviderPhoto,
     setPrimaryProviderPhoto,
     pushToast,
-    logout,
+    requestSignOut,
+    providerEditorFocusSection,
+    setProviderEditorFocusSection,
+    activateCompanionProfile,
   } = useCherry();
 
   const [tab, setTab] = useState<EditorTab>('photos');
@@ -99,6 +105,21 @@ export function ProviderProfileEditor() {
     setMpesaPhone(payoutAccount?.mpesaPhone ?? '');
     setAccountName(payoutAccount?.accountName ?? activeProvider?.displayName ?? '');
   }, [payoutAccount?.mpesaPhone, payoutAccount?.accountName, activeProvider?.displayName]);
+
+  useEffect(() => {
+    if (!providerEditorFocusSection) return;
+    if (providerEditorFocusSection === 'payout') {
+      setPayoutEditorOpen(true);
+    } else if (
+      providerEditorFocusSection === 'photos' ||
+      providerEditorFocusSection === 'details' ||
+      providerEditorFocusSection === 'boundaries' ||
+      providerEditorFocusSection === 'schedule'
+    ) {
+      setTab(providerEditorFocusSection);
+    }
+    setProviderEditorFocusSection(null);
+  }, [providerEditorFocusSection, setProviderEditorFocusSection]);
 
   if (!activeProvider) {
     return <CherryLoading message="Loading companion profile" />;
@@ -287,67 +308,113 @@ export function ProviderProfileEditor() {
 
   const primaryPortrait = getPrimaryPhoto(activeProvider);
 
-  const hasPrimaryPhoto = activeProvider.photos.some((p) => p.isPrimary && p.url.trim());
-  const photosDone = hasPrimaryPhoto && activeProvider.photos.length >= 2;
-  const verificationStatus = activeProvider.verificationStatus;
-  const verifiedDone = verificationStatus === 'verified';
-  const payoutDone = Boolean(payoutAccount?.mpesaPhone?.trim());
-  const activeScheduleDays = activeProvider.availability.filter(
+  const completion = calculateProfileCompletion(activeProvider, { payoutAccount });
+
+  const activeScheduleDays = normalizeWeeklyAvailability(activeProvider.availability).filter(
     (d) => d.enabled && d.slots.length > 0
   );
-  const availabilityDone = activeScheduleDays.length > 0;
+
+  const handleNavigateSection = (section: ProfileCompletionSection) => {
+    if (section === 'payout') {
+      setPayoutEditorOpen(true);
+    } else {
+      setTab(section);
+    }
+  };
 
   const checklistItems = [
     {
       id: 'photos',
-      label: 'Photos added',
-      done: photosDone,
-      statusText: photosDone
-        ? `${activeProvider.photos.length} photos · Cover set`
-        : activeProvider.photos.length === 0
-        ? 'Add 2+ photos & cover'
-        : `${activeProvider.photos.length}/2 min · ${hasPrimaryPhoto ? 'Add 1 more' : 'Set primary'}`,
+      label: 'Cover & gallery photos',
+      section: 'photos' as const,
+      done: Boolean(
+        completion.checks.find((c) => c.id === 'primary_photo')?.done &&
+          completion.checks.find((c) => c.id === 'gallery_photos')?.done
+      ),
+      statusText:
+        activeProvider.photos.length >= 2 && activeProvider.photos.some((p) => p.isPrimary && p.url.trim())
+          ? `${activeProvider.photos.length} photos · Cover set`
+          : activeProvider.photos.length === 0
+          ? 'Add 2+ photos & set cover'
+          : `${activeProvider.photos.length}/2 min · ${activeProvider.photos.some((p) => p.isPrimary && p.url.trim()) ? 'Add 1 more' : 'Set cover photo'}`,
       onClick: () => setTab('photos'),
       Icon: Images,
     },
     {
-      id: 'verification',
-      label: 'ID & verification',
-      done: verifiedDone,
+      id: 'details',
+      label: 'Identity & starting rate',
+      section: 'details' as const,
+      done: Boolean(
+        completion.checks.find((c) => c.id === 'identity_and_location')?.done &&
+          completion.checks.find((c) => c.id === 'starting_rate')?.done
+      ),
       statusText:
-        verificationStatus === 'verified'
-          ? 'Verified · Live on Cherry'
-          : verificationStatus === 'pending'
-          ? 'Pending review'
-          : verificationStatus === 'rejected'
-          ? 'Action needed'
-          : 'Not verified yet',
-      pendingTone: verificationStatus === 'pending' ? 'amber' : verificationStatus === 'rejected' ? 'rose' : 'neutral',
+        activeProvider.startingPriceKes > 0
+          ? `KSh ${activeProvider.startingPriceKes.toLocaleString()} · ${activeProvider.neighborhood}`
+          : 'Set starting hourly rate & location',
+      onClick: () => setTab('details'),
+      Icon: UserRound,
+    },
+    {
+      id: 'bio',
+      label: 'Profile summary bio',
+      section: 'details' as const,
+      done: Boolean(completion.checks.find((c) => c.id === 'bio')?.done),
+      statusText: activeProvider.shortBio.trim()
+        ? 'Summary intro saved'
+        : 'Add card & swipe summary',
+      onClick: () => setTab('details'),
+      Icon: Pencil,
+    },
+    {
+      id: 'languages',
+      label: 'Languages spoken',
+      section: 'details' as const,
+      done: Boolean(completion.checks.find((c) => c.id === 'languages')?.done),
+      statusText:
+        activeProvider.languages.length > 0
+          ? `${activeProvider.languages.join(', ')}`
+          : 'Add at least 1 language',
       onClick: () => setTab('details'),
       Icon: BadgeCheck,
     },
     {
-      id: 'payout',
-      label: 'Payout number',
-      done: payoutDone,
-      statusText: payoutDone ? payoutAccount?.mpesaPhone ?? 'Saved' : 'Add M-Pesa number',
-      onClick: () => setPayoutEditorOpen((prev) => !prev),
-      Icon: Wallet,
+      id: 'boundaries',
+      label: 'Service boundaries',
+      section: 'boundaries' as const,
+      done: Boolean(completion.checks.find((c) => c.id === 'boundaries')?.done),
+      statusText:
+        activeProvider.boundaries.length > 0
+          ? `${activeProvider.boundaries.length} boundary rule${activeProvider.boundaries.length === 1 ? '' : 's'}`
+          : 'Add public venue boundaries',
+      onClick: () => setTab('boundaries'),
+      Icon: ShieldCheck,
     },
     {
       id: 'availability',
-      label: 'Availability hours',
-      done: availabilityDone,
-      statusText: availabilityDone
-        ? `${activeScheduleDays.length} active day${activeScheduleDays.length === 1 ? '' : 's'}`
-        : 'Set weekly schedule',
+      label: 'Weekly schedule',
+      section: 'schedule' as const,
+      done: Boolean(completion.checks.find((c) => c.id === 'availability')?.done),
+      statusText:
+        activeScheduleDays.length > 0
+          ? `${activeScheduleDays.length} active day${activeScheduleDays.length === 1 ? '' : 's'}`
+          : 'Set available booking hours',
       onClick: () => setTab('schedule'),
       Icon: Clock,
     },
-  ] as const;
+    {
+      id: 'payout',
+      label: 'M-Pesa payout number',
+      section: 'payout' as const,
+      done: Boolean(completion.checks.find((c) => c.id === 'payout_number')?.done),
+      statusText: payoutAccount?.mpesaPhone?.trim() ? payoutAccount.mpesaPhone : 'Add M-Pesa mobile number',
+      onClick: () => setPayoutEditorOpen((prev) => !prev),
+      Icon: Wallet,
+    },
+  ];
 
   const completedChecklistCount = checklistItems.filter((item) => item.done).length;
-  const readinessPercent = Math.round((completedChecklistCount / checklistItems.length) * 100);
+  const readinessPercent = completion.percent;
 
   return (
     <div data-provider-profile="" className="space-y-7 sm:space-y-8 max-w-6xl">
@@ -494,36 +561,94 @@ export function ProviderProfileEditor() {
         </div>
       </section>
 
-      {/* Companion onboarding readiness checklist */}
-      <section className="rounded-[22px] border border-[#EFE0E7] bg-white/95 p-4 sm:p-5 shadow-[0_6px_22px_rgba(53,25,35,0.045)] space-y-3.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+      {/* Companion profile completion & activation status */}
+      <section className="rounded-[22px] border border-[#EFE0E7] bg-white/95 p-4 sm:p-5 shadow-[0_6px_22px_rgba(53,25,35,0.045)] space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h2 className="text-sm font-semibold text-[#25131F]">
-              Onboarding &amp; profile readiness
-            </h2>
-            <p className="text-xs text-[#6B5362] mt-0.5">
-              {completedChecklistCount === checklistItems.length
-                ? 'All companion onboarding checks are complete.'
-                : 'Complete these essentials so your profile passes review smoothly.'}
+            <div className="flex items-center gap-2">
+              <h2 className="text-sm font-semibold text-[#25131F]">
+                Companion profile completion
+              </h2>
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold tabular-nums ${
+                  completion.isComplete
+                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                    : 'bg-[#FFF1F6] text-[#8F294E] border border-[#F6D6E2]'
+                }`}
+              >
+                {completion.percent}% Complete
+              </span>
+            </div>
+            <p className="text-xs text-[#6B5362] mt-1 max-w-2xl">
+              {completion.isComplete
+                ? 'Your profile is 100% complete and eligible to be visible to clients on discovery, search, and maps.'
+                : 'Your profile must reach 100% completion before becoming visible to clients. Outstanding sections are highlighted below.'}
             </p>
           </div>
-          <span
-            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold tabular-nums ${
-              completedChecklistCount === checklistItems.length
-                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                : 'bg-[#FFF1F6] text-[#8F294E] border border-[#F6D6E2]'
-            }`}
-          >
-            {completedChecklistCount} of {checklistItems.length} ready
-          </span>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {!completion.isComplete ? (
+              <button
+                type="button"
+                onClick={() => {
+                  if (completion.firstIncompleteSection) {
+                    handleNavigateSection(completion.firstIncompleteSection);
+                  }
+                }}
+                className="h-9 px-4 rounded-xl bg-[#C13F69] hover:bg-[#9F3154] text-white text-xs font-semibold shadow-xs transition-colors inline-flex items-center gap-1.5"
+              >
+                Complete Profile
+                <ChevronRight className="h-3.5 w-3.5" />
+              </button>
+            ) : (
+              <div className="flex items-center gap-2">
+                <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 bg-emerald-50 px-3 py-1.5 rounded-xl border border-emerald-200">
+                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                  Eligible for client discovery
+                </span>
+                {!activeProvider.isOnline && (
+                  <button
+                    type="button"
+                    onClick={() => void activateCompanionProfile()}
+                    className="h-9 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-colors"
+                  >
+                    Activate Profile
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
         </div>
+
+        {/* Outstanding information required */}
+        {!completion.isComplete && completion.missingChecks.length > 0 && (
+          <div className="rounded-xl bg-[#FFF6F9] border border-[#FAD7E4] p-3 text-xs space-y-2">
+            <p className="font-semibold text-[#8F294E] flex items-center gap-1.5">
+              <AlertCircle className="w-3.5 h-3.5" />
+              Outstanding information required ({completion.missingChecks.length} remaining):
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {completion.missingChecks.map((chk) => (
+                <button
+                  key={chk.id}
+                  type="button"
+                  onClick={() => handleNavigateSection(chk.section)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-[#F3C2D5] text-[#8F294E] text-[11px] font-medium hover:bg-[#FFEBF2] transition-colors"
+                >
+                  <span>{chk.label}</span>
+                  <ChevronRight className="w-3 h-3 text-[#B3456D]" />
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#F4EAEF]">
           <div
             className={`h-full rounded-full transition-all duration-300 ${
-              completedChecklistCount === checklistItems.length ? 'bg-emerald-500' : 'bg-[#C13F69]'
+              completion.isComplete ? 'bg-emerald-500' : 'bg-[#C13F69]'
             }`}
-            style={{ width: `${readinessPercent}%` }}
+            style={{ width: `${completion.percent}%` }}
           />
         </div>
 
@@ -668,7 +793,7 @@ export function ProviderProfileEditor() {
         </div>
         <button
           type="button"
-          onClick={() => void logout()}
+          onClick={requestSignOut}
           className="inline-flex h-10 items-center justify-center gap-2 rounded-full border border-[#E8DCE1] px-4 text-xs font-semibold text-[#7A2949] transition-colors hover:border-[#C13F69] hover:bg-[#FFF4F8]"
         >
           <LogOut className="h-4 w-4" />
@@ -1025,103 +1150,106 @@ export function ProviderProfileEditor() {
       )}
 
       {/* Weekly availability schedule */}
-      {tab === 'schedule' && (
-        <div className="bg-white border border-[#EFE0E7] rounded-2xl p-6 space-y-4 max-w-2xl">
-          <div>
-            <h2 className="font-display text-xl font-semibold text-[#25131F]">
-              Weekly availability hours
-            </h2>
-            <p className="text-xs text-[#6B5362] mt-1">
-              Toggle the days and typical booking hours when clients can request engagements.
-            </p>
-          </div>
+      {tab === 'schedule' && (() => {
+        const normalizedSchedule = normalizeWeeklyAvailability(activeProvider.availability);
+        return (
+          <div className="bg-white border border-[#EFE0E7] rounded-2xl p-6 space-y-4 max-w-2xl">
+            <div>
+              <h2 className="font-display text-xl font-semibold text-[#25131F]">
+                Weekly availability hours
+              </h2>
+              <p className="text-xs text-[#6B5362] mt-1">
+                Toggle the days and typical booking hours when clients can request engagements.
+              </p>
+            </div>
 
-          <div className="divide-y divide-[#EFE0E7] border border-[#EFE0E7] rounded-xl">
-            {activeProvider.availability.map((day, idx) => (
-              <div
-                key={day.day}
-                className="px-4 py-3 flex flex-wrap items-center justify-between gap-3"
-              >
-                <div>
-                  <p className="text-sm font-semibold text-[#25131F]">{day.day}</p>
-                  <p className="text-xs text-[#6B5362]">
-                    {day.enabled
-                      ? day.slots.length > 0
-                        ? day.slots.join(', ')
-                        : '18:00, 20:00'
-                      : 'Unavailable'}
-                  </p>
-                </div>
+            <div className="divide-y divide-[#EFE0E7] border border-[#EFE0E7] rounded-xl">
+              {normalizedSchedule.map((day, idx) => (
+                <div
+                  key={day.day}
+                  className="px-4 py-3 flex flex-wrap items-center justify-between gap-3"
+                >
+                  <div>
+                    <p className="text-sm font-semibold text-[#25131F]">{day.day}</p>
+                    <p className="text-xs text-[#6B5362]">
+                      {day.enabled
+                        ? day.slots.length > 0
+                          ? day.slots.join(', ')
+                          : '18:00, 20:00'
+                        : 'Unavailable'}
+                    </p>
+                  </div>
 
-                <div className="flex items-center gap-2">
-                  {day.enabled && (
-                    <div className="flex flex-wrap gap-1">
-                      {['14:00', '18:00', '20:00', '22:00'].map((slot) => {
-                        const activeSlot = day.slots.includes(slot);
-                        return (
-                          <button
-                            key={slot}
-                            type="button"
-                            onClick={() => {
-                              const nextSlots = activeSlot
-                                ? day.slots.filter((s) => s !== slot)
-                                : [...day.slots, slot].sort();
-                              const updated = activeProvider.availability.map((d, i) =>
-                                i === idx
-                                  ? {
-                                      ...d,
-                                      enabled: nextSlots.length > 0,
-                                      slots: nextSlots,
-                                    }
-                                  : d
-                              );
-                              void updateProviderAvailability(updated);
-                            }}
-                            className={`h-7 px-2 rounded-lg text-[11px] font-medium tabular-nums transition-colors ${
-                              activeSlot
-                                ? 'bg-[#FCE7EF] text-[#9F3154] border border-[#F3C6D7]'
-                                : 'bg-[#FAF6F8] text-[#6B5362] border border-[#EFE0E7] hover:text-[#25131F]'
-                            }`}
-                          >
-                            {slot}
-                          </button>
+                  <div className="flex items-center gap-2">
+                    {day.enabled && (
+                      <div className="flex flex-wrap gap-1">
+                        {['14:00', '18:00', '20:00', '22:00'].map((slot) => {
+                          const activeSlot = day.slots.includes(slot);
+                          return (
+                            <button
+                              key={slot}
+                              type="button"
+                              onClick={() => {
+                                const nextSlots = activeSlot
+                                  ? day.slots.filter((s) => s !== slot)
+                                  : [...day.slots, slot].sort();
+                                const updated = normalizedSchedule.map((d, i) =>
+                                  i === idx
+                                    ? {
+                                        ...d,
+                                        enabled: nextSlots.length > 0,
+                                        slots: nextSlots,
+                                      }
+                                    : d
+                                );
+                                void updateProviderAvailability(updated);
+                              }}
+                              className={`h-7 px-2 rounded-lg text-[11px] font-medium tabular-nums transition-colors ${
+                                activeSlot
+                                  ? 'bg-[#FCE7EF] text-[#9F3154] border border-[#F3C6D7]'
+                                  : 'bg-[#FAF6F8] text-[#6B5362] border border-[#EFE0E7] hover:text-[#25131F]'
+                              }`}
+                            >
+                              {slot}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={day.enabled}
+                      aria-label={`Toggle ${day.day} availability`}
+                      onClick={() => {
+                        const updated = normalizedSchedule.map((d, i) =>
+                          i === idx
+                            ? {
+                                ...d,
+                                enabled: !d.enabled,
+                                slots: d.slots.length > 0 ? d.slots : ['18:00', '20:00'],
+                              }
+                            : d
                         );
-                      })}
-                    </div>
-                  )}
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={day.enabled}
-                    aria-label={`Toggle ${day.day} availability`}
-                    onClick={() => {
-                      const updated = activeProvider.availability.map((d, i) =>
-                        i === idx
-                          ? {
-                              ...d,
-                              enabled: !d.enabled,
-                              slots: d.slots.length > 0 ? d.slots : ['18:00', '20:00'],
-                            }
-                          : d
-                      );
-                      void updateProviderAvailability(updated);
-                    }}
-                    className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
-                      day.enabled ? 'bg-[#C13F69]' : 'bg-[#DFD2D8]'
-                    }`}
-                  >
-                    <span
-                      className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${
-                        day.enabled ? 'translate-x-5' : 'translate-x-0.5'
+                        void updateProviderAvailability(updated);
+                      }}
+                      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
+                        day.enabled ? 'bg-[#C13F69]' : 'bg-[#DFD2D8]'
                       }`}
-                    />
-                  </button>
+                    >
+                      <span
+                        className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${
+                          day.enabled ? 'translate-x-5' : 'translate-x-0.5'
+                        }`}
+                      />
+                    </button>
+                  </div>
                 </div>
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {photoToRemove && (
         <div

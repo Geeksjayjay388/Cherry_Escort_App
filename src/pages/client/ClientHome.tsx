@@ -21,6 +21,7 @@ import {
   BOOKING_STATUS_META,
   formatDate,
   formatTime12h,
+  isProviderPubliclyVisible,
 } from '../../utils/format';
 
 export function ClientHome() {
@@ -48,7 +49,7 @@ export function ClientHome() {
     const selected = selectedLocation.toLowerCase();
     return providers
       .filter((provider) => {
-        if (provider.accountStatus !== 'active' || blockedIds.includes(provider.id)) {
+        if (!isProviderPubliclyVisible(provider) || blockedIds.includes(provider.id)) {
           return false;
         }
         if (selectedLocation === 'All Kenya') return true;

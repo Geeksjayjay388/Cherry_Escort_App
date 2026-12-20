@@ -30,6 +30,7 @@ import { LegalInfoModal } from './src/components/LegalInfoModal';
 import { EmergencyModal, ReportModal } from './src/components/SafetyModals';
 import { BookingWizardModal } from './src/components/BookingWizardModal';
 import { ActiveCallOverlay, GlobalIncomingCallSheet } from './src/components/CallOverlays';
+import { SignOutConfirmModal } from './src/components/SignOutConfirmModal';
 import { AuthExperienceScreen } from './src/screens/AuthExperienceScreen';
 import { SuspendedAccountScreen } from './src/screens/SuspendedAccountScreen';
 import { NotificationsScreen } from './src/screens/NotificationsScreen';
@@ -354,6 +355,7 @@ function CherryRootRouter() {
         <GoogleAuthDropUpModal />
         <LegalInfoModal />
         <ToastContainer />
+        <SignOutConfirmModal />
       </View>
     );
   }
@@ -364,6 +366,7 @@ function CherryRootRouter() {
         <StatusBar barStyle="dark-content" />
         <SuspendedAccountScreen />
         <ToastContainer />
+        <SignOutConfirmModal />
       </View>
     );
   }
@@ -447,6 +450,7 @@ function CherryRootRouter() {
       <ActiveCallOverlay />
       <LiveNotificationBannerOverlay />
       <ToastContainer />
+      <SignOutConfirmModal />
     </View>
   );
 }

@@ -7,6 +7,7 @@ import { SuspendedAccountPage } from './pages/shared/SuspendedAccountPage';
 import { LegalInfoPage } from './pages/shared/LegalInfoPage';
 import { AgeGateModal, AgeGateStatus } from './components/AgeGateModal';
 import { CherryLoading } from './components/CherryLoading';
+import { SignOutConfirmModal } from './components/SignOutConfirmModal';
 
 const AuthExperience = lazy(() => import('./pages/auth/AuthExperience').then((m) => ({ default: m.AuthExperience })));
 const ClientHome = lazy(() => import('./pages/client/ClientHome').then((m) => ({ default: m.ClientHome })));
@@ -164,12 +165,18 @@ function CherryRouter() {
         <AuthExperience />
         <FloatingCherryInstall />
         <ToastContainer />
+        <SignOutConfirmModal />
       </>
     );
   }
 
   if (accountIsSuspended) {
-    return <SuspendedAccountPage />;
+    return (
+      <>
+        <SuspendedAccountPage />
+        <SignOutConfirmModal />
+      </>
+    );
   }
 
   const renderScreen = () => {
@@ -227,6 +234,7 @@ function CherryRouter() {
       <GlobalIncomingCallSheet />
       <FloatingCherryInstall />
       <ToastContainer />
+      <SignOutConfirmModal />
       {showRecoveryNotice && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-[#25131F]/40 px-5 py-8 backdrop-blur-sm" role="presentation">
           <section role="dialog" aria-modal="true" aria-labelledby="account-recovered-title" className="cherry-sheet-enter relative w-full max-w-sm rounded-2xl border border-[#EEE6E9] bg-white p-7 text-center shadow-[0_20px_60px_rgba(37,19,31,0.18)]">

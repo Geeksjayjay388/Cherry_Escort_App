@@ -16,7 +16,7 @@ import { ProviderCard } from '../../components/ProviderCard';
 import { ProviderFeedSkeleton } from '../../components/CherrySkeletons';
 import { NairobiMap } from '../../components/NairobiMap';
 import { NearbySwipeDeck } from '../../components/NearbySwipeDeck';
-import { formatCurrency } from '../../utils/format';
+import { formatCurrency, isProviderPubliclyVisible } from '../../utils/format';
 
 const DISCOVER_FILTERS_KEY = 'cherry_discover_filters_v1';
 
@@ -114,10 +114,7 @@ export function ClientDiscover() {
   const blockedIds = userAccount?.blockedIds ?? [];
   const savedIds = userAccount?.savedProviderIds ?? [];
   const listedProviders = useMemo(
-    () =>
-      providers.filter(
-        (provider) => provider.accountStatus === 'active'
-      ),
+    () => providers.filter((provider) => isProviderPubliclyVisible(provider)),
     [providers]
   );
 
@@ -461,7 +458,7 @@ export function ClientDiscover() {
                       onChange={(e) => setOnlyVerified(e.target.checked)}
                       className="h-4 w-4 accent-[#F42E85]"
                     />
-                    <span>Verified identity only</span>
+                    <span>Verified companions only</span>
                   </label>
                 </div>
 

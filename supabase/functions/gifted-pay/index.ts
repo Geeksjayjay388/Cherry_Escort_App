@@ -501,7 +501,7 @@ serve(async (req) => {
           statusText === 'reversed' ||
           statusText === 'error' ||
           (hasResultCode && resultCodeStr !== '0') ||
-          /insufficient\s+(balance|funds)|wrong\s+pin|invalid\s+pin|transaction\s+failed|payment\s+failed|rejected/i.test(resultDesc));
+          /insufficient\s+(balance|funds)|wrong\s+pin|invalid\s+pin|transaction\s+failed|payment\s+failed|rejected|cannot\s+complete\s+payment|please\s+try\s+again\s+shortly/i.test(resultDesc));
 
       const isPendingStatus =
         !isCancelled &&
@@ -681,13 +681,15 @@ serve(async (req) => {
 
       if (isCancelled || isTimeout || isFailed) {
         const finalStatus = isCancelled ? 'cancelled' : 'failed';
-        const failMessage =
-          resultDesc ||
-          (isCancelled
-            ? 'M-Pesa prompt was cancelled. No money was charged.'
-            : isTimeout
-            ? 'M-Pesa prompt timed out. No money was charged — please try again.'
-            : 'M-Pesa payment was not completed. No money was charged.');
+        const isBankChannelError = /im\s+bank|i&m\s+bank|cannot\s+complete\s+payment/i.test(resultDesc);
+        const failMessage = isBankChannelError
+          ? `${resultDesc} No money was charged. This is a temporary Safaricom M-Pesa / I&M Bank C2B gateway error — wait a few minutes and retry, or contact GiftedPay support if it keeps happening.`
+          : resultDesc ||
+            (isCancelled
+              ? 'M-Pesa prompt was cancelled. No money was charged.'
+              : isTimeout
+              ? 'M-Pesa prompt timed out. No money was charged — please try again.'
+              : 'M-Pesa payment was not completed. No money was charged.');
         await admin
           .from('payment_transactions')
           .update({

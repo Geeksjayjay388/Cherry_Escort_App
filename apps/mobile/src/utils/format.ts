@@ -1,4 +1,4 @@
-import { BookingStatus, CurrencyCode, ProviderProfile } from '../types';
+import { AvailabilityDay, BookingStatus, CurrencyCode, ProviderPayoutAccount, ProviderProfile } from '../types';
 
 export const KES_PER_USD = 129;
 export const MAX_PROVIDER_PHOTOS = 5;
@@ -121,27 +121,171 @@ export function getPrimaryPhoto(provider: ProviderProfile): string | undefined {
   return primary?.url ?? provider.photos[0]?.url;
 }
 
-export function calculateProfileCompletion(provider: ProviderProfile): {
+export type ProfileCompletionSection = 'photos' | 'details' | 'boundaries' | 'schedule' | 'payout';
+
+export interface ProfileCompletionCheck {
+  id: string;
+  label: string;
+  description: string;
+  done: boolean;
+  section: ProfileCompletionSection;
+}
+
+export interface ProfileCompletionResult {
   percent: number;
+  isComplete: boolean;
+  completedCount: number;
+  totalCount: number;
   missing: string[];
-} {
-  const checks: Array<{ ok: boolean; label: string }> = [
+  missingChecks: ProfileCompletionCheck[];
+  checks: ProfileCompletionCheck[];
+  firstIncompleteSection: ProfileCompletionSection;
+}
+
+export const WEEKDAY_ORDER = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
+
+export function createDefaultWeeklyAvailability(): AvailabilityDay[] {
+  return WEEKDAY_ORDER.map((day) => ({
+    day,
+    enabled: false,
+    slots: ['18:00', '20:00'],
+  }));
+}
+
+export function normalizeWeeklyAvailability(availability?: AvailabilityDay[]): AvailabilityDay[] {
+  const existing = Array.isArray(availability) ? availability : [];
+  const byDay = new Map(existing.map((entry) => [entry.day, entry]));
+  return WEEKDAY_ORDER.map((day) => {
+    const match = byDay.get(day);
+    if (!match) {
+      return { day, enabled: false, slots: ['18:00', '20:00'] };
+    }
+    return {
+      day,
+      enabled: Boolean(match.enabled),
+      slots: Array.isArray(match.slots) && match.slots.length > 0 ? match.slots : ['18:00', '20:00'],
+    };
+  });
+}
+
+export function calculateProfileCompletion(
+  provider: ProviderProfile,
+  options?: { payoutAccount?: ProviderPayoutAccount | null; includePayoutCheck?: boolean }
+): ProfileCompletionResult {
+  const includePayoutCheck = options?.includePayoutCheck !== false;
+  const payoutDigits = (options?.payoutAccount?.mpesaPhone ?? '').replace(/\D/g, '');
+
+  const validPhotos = provider.photos.filter((photo) => Boolean(photo.url?.trim()));
+  const hasPrimaryPhoto = provider.photos.some((photo) => photo.isPrimary && Boolean(photo.url?.trim()));
+  const hasGalleryPhotos = validPhotos.length >= 2;
+  const hasBasics =
+    provider.displayName.trim().length >= 2 &&
+    Number(provider.age || 0) >= 18 &&
+    Boolean(provider.neighborhood.trim()) &&
+    provider.serviceAreas.some((area) => Boolean(area.trim()));
+  const hasBio = Boolean(provider.shortBio.trim());
+  const hasRate = Number.isFinite(provider.startingPriceKes) && provider.startingPriceKes > 0;
+  const hasLanguages = provider.languages.some((lang) => Boolean(lang.trim()));
+  const hasBoundaries = provider.boundaries.some((boundary) => Boolean(boundary.trim()));
+  const hasAvailability = provider.availability.some(
+    (day) => day.enabled && Array.isArray(day.slots) && day.slots.length > 0
+  );
+
+  const checks: ProfileCompletionCheck[] = [
     {
-      ok: provider.photos.some((photo) => photo.isPrimary && Boolean(photo.url.trim())),
-      label: 'Profile picture',
+      id: 'primary_photo',
+      label: 'Primary profile picture',
+      description: 'Set a clear cover photo for your card',
+      done: hasPrimaryPhoto,
+      section: 'photos',
     },
     {
-      ok: provider.photos.length >= MAX_PROVIDER_PHOTOS,
-      label: `${MAX_PROVIDER_PHOTOS} profile photos`,
+      id: 'gallery_photos',
+      label: 'At least 2 gallery photos',
+      description: 'Upload 2 or more tasteful photos',
+      done: hasGalleryPhotos,
+      section: 'photos',
     },
-    { ok: Boolean(provider.shortBio.trim()), label: 'Profile bio' },
-    { ok: provider.boundaries.some((boundary) => Boolean(boundary.trim())), label: 'Service boundaries' },
+    {
+      id: 'basics',
+      label: 'Name, age (18+) & location',
+      description: 'Display name, primary area & service areas',
+      done: hasBasics,
+      section: 'details',
+    },
+    {
+      id: 'bio',
+      label: 'Profile bio',
+      description: 'Add a short introduction for clients',
+      done: hasBio,
+      section: 'details',
+    },
+    {
+      id: 'rate',
+      label: 'Starting hourly rate (KES)',
+      description: 'Set your hourly companionship rate',
+      done: hasRate,
+      section: 'details',
+    },
+    {
+      id: 'languages',
+      label: 'Spoken languages',
+      description: 'Add at least 1 language you speak',
+      done: hasLanguages,
+      section: 'details',
+    },
+    {
+      id: 'boundaries',
+      label: 'Service boundaries',
+      description: 'Specify at least 1 boundary for bookings',
+      done: hasBoundaries,
+      section: 'boundaries',
+    },
+    {
+      id: 'availability',
+      label: 'Weekly availability hours',
+      description: 'Enable at least 1 day with booking slots',
+      done: hasAvailability,
+      section: 'schedule',
+    },
   ];
-  const done = checks.filter((c) => c.ok).length;
+
+  if (includePayoutCheck) {
+    checks.push({
+      id: 'payout',
+      label: 'M-Pesa payout number',
+      description: 'Save a valid M-Pesa number for escrow payouts',
+      done: payoutDigits.length >= 9,
+      section: 'payout',
+    });
+  }
+
+  const completedCount = checks.filter((c) => c.done).length;
+  const totalCount = checks.length;
+  const percent = Math.round((completedCount / totalCount) * 100);
+  const missingChecks = checks.filter((c) => !c.done);
+
   return {
-    percent: Math.round((done / checks.length) * 100),
-    missing: checks.filter((c) => !c.ok).map((c) => c.label),
+    percent,
+    isComplete: completedCount === totalCount,
+    completedCount,
+    totalCount,
+    missing: missingChecks.map((c) => c.label),
+    missingChecks,
+    checks,
+    firstIncompleteSection: missingChecks[0]?.section ?? 'photos',
   };
+}
+
+export function isProviderPubliclyVisible(provider: ProviderProfile): boolean {
+  if (provider.accountStatus !== 'active') return false;
+  if (
+    provider.availabilityLabel === 'Inactive · Complete profile' ||
+    provider.availabilityLabel === 'Account suspended'
+  ) {
+    return false;
+  }
+  return calculateProfileCompletion(provider, { includePayoutCheck: false }).isComplete;
 }
 
 export const BOOKING_STATUS_META: Record<
