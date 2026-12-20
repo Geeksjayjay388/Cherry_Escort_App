@@ -103,6 +103,20 @@ function normalizeEndpointPath(raw: string | undefined, fallback: string): strin
   return withLeadingSlash.replace(/\/+$/, '') || fallback;
 }
 
+function sanitizeGatewayAccountReference(raw: string): string {
+  const alnum = raw.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+  return (alnum || 'CHERRYESCROW').slice(0, 12);
+}
+
+function sanitizeGatewayTransactionDesc(raw: string): string {
+  const cleaned = raw
+    .replace(/&/g, ' and ')
+    .replace(/[^A-Za-z0-9 ]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return (cleaned.slice(0, 13).trim() || 'Cherry Escrow');
+}
+
 function extractReadableErrorText(text: string): string {
   const trimmed = text.trim();
   if (!trimmed) return '';
@@ -192,8 +206,8 @@ export async function initiateStkPush(
     const stkPayload: Record<string, unknown> = {
       phone_number: phone,
       amount: Math.round(options.amountKes),
-      account_reference: options.accountReference || 'CHERRY ESCROW',
-      transaction_desc: options.transactionDesc || 'Cherry Escrow Booking Payment',
+      account_reference: sanitizeGatewayAccountReference(options.accountReference || 'CHERRY ESCROW'),
+      transaction_desc: sanitizeGatewayTransactionDesc(options.transactionDesc || 'Cherry Escrow'),
     };
     if (options.callbackUrl) {
       stkPayload.callback_url = options.callbackUrl;
@@ -248,6 +262,8 @@ export async function initiateStkPush(
       ? `GiftedPay STK Push endpoint (${stkPushPath}) was not found on ${baseUrl}. Confirm the exact endpoint path in your GiftedPay API Docs and set GIFTED_STK_PUSH_PATH.`
       : response.status === 401
       ? `GiftedPay rejected the API key (${rawMsg}). Verify GIFTED_API_KEY matches your app key with no extra quotes or spaces.`
+      : response.status >= 500 || /request failed with status code 5\d\d/i.test(rawMsg)
+      ? 'M-Pesa gateway (GiftedPay / I&M Bank) returned a temporary server error (500). Please wait a moment and try again.'
       : rawMsg;
 
     return {

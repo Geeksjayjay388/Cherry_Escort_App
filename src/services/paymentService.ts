@@ -205,6 +205,15 @@ export async function requestMpesaStkPush(payload: StkRequestPayload): Promise<S
     };
   }
 
+  const cleanRef = (payload.accountReference || 'CHERRYESCROW').replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 12) || 'CHERRYESCROW';
+  const cleanDesc = (payload.transactionDesc || 'Cherry Escrow')
+    .replace(/&/g, ' and ')
+    .replace(/[^A-Za-z0-9 ]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 13)
+    .trim() || 'Cherry Escrow';
+
   const headers = await getAuthHeaders();
   const result = await callPaymentEndpoint('/stk-push', {
     method: 'POST',
@@ -212,8 +221,8 @@ export async function requestMpesaStkPush(payload: StkRequestPayload): Promise<S
     body: JSON.stringify({
       phoneNumber: phone,
       amountKes: Math.round(payload.amountKes),
-      accountReference: payload.accountReference,
-      transactionDesc: payload.transactionDesc,
+      accountReference: cleanRef,
+      transactionDesc: cleanDesc,
       callbackUrl: payload.callbackUrl,
       paymentRequestId: payload.paymentRequestId,
       bookingId: payload.bookingId,
@@ -224,12 +233,18 @@ export async function requestMpesaStkPush(payload: StkRequestPayload): Promise<S
     }),
   });
 
+  const rawMsg = String(result.data.message || (result.ok ? 'STK Push sent.' : 'Could not initiate M-Pesa payment.'));
+  const friendlyMsg =
+    !result.data.success && /request failed with status code 5\d\d/i.test(rawMsg)
+      ? 'M-Pesa gateway (GiftedPay / I&M Bank) returned a temporary server error (500). Please wait a moment and try again.'
+      : rawMsg;
+
   return {
     success: Boolean(result.data.success),
     transactionId: String(result.data.transactionId || ''),
     checkoutRequestId: result.data.checkoutRequestId,
     mpesaReceiptNumber: result.data.mpesaReceiptNumber,
-    message: String(result.data.message || (result.ok ? 'STK Push sent.' : 'Could not initiate M-Pesa payment.')),
+    message: friendlyMsg,
     code: result.data.code,
     recordedByServer: Boolean(result.data.recordedByServer),
   };

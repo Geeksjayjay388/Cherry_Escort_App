@@ -51,6 +51,20 @@ function normalizeEndpointPath(raw: string | undefined, fallback: string): strin
   return withLeadingSlash.replace(/\/+$/, '') || fallback;
 }
 
+function sanitizeGatewayAccountReference(raw: string): string {
+  const alnum = raw.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+  return (alnum || 'CHERRYESCROW').slice(0, 12);
+}
+
+function sanitizeGatewayTransactionDesc(raw: string): string {
+  const cleaned = raw
+    .replace(/&/g, ' and ')
+    .replace(/[^A-Za-z0-9 ]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return (cleaned.slice(0, 13).trim() || 'Cherry Escrow');
+}
+
 function extractReadableErrorText(text: string): string {
   const trimmed = text.trim();
   if (!trimmed) return '';
@@ -217,11 +231,14 @@ serve(async (req) => {
       const callbackToken = randomHex(24);
       const callbackTokenHash = await sha256Hex(callbackToken);
 
+      const gatewayAccountRef = sanitizeGatewayAccountReference(accountReference);
+      const gatewayDesc = sanitizeGatewayTransactionDesc(transactionDesc);
+
       const stkPayload: Record<string, unknown> = {
         phone_number: phone,
         amount: amountKes,
-        account_reference: accountReference,
-        transaction_desc: transactionDesc,
+        account_reference: gatewayAccountRef,
+        transaction_desc: gatewayDesc,
       };
       // Per GiftedPay API guide: passing callback_url sends M-Pesa callbacks directly to us
       // INSTEAD of GiftedPay, which breaks /payments/verify polling. Only attach when explicitly opted in.
@@ -274,6 +291,8 @@ serve(async (req) => {
         ? `GiftedPay STK Push endpoint (${stkPushPath}) was not found on ${baseUrl}. Confirm the exact endpoint path in your GiftedPay API Docs and set GIFTED_STK_PUSH_PATH in Supabase secrets.`
         : !ok && gatewayRes.status === 401
         ? `GiftedPay rejected the API key (${rawErrorMsg}). Verify GIFTED_API_KEY in Supabase Edge Function secrets matches your app key with no extra quotes or spaces.`
+        : !ok && (gatewayRes.status >= 500 || /request failed with status code 5\d\d/i.test(rawErrorMsg))
+        ? 'M-Pesa gateway (GiftedPay / I&M Bank) returned a temporary server error (500). Please wait a moment and try again.'
         : rawErrorMsg;
 
       const nowIso = new Date().toISOString();
