@@ -51,7 +51,7 @@ import {
   getPrimaryPhoto,
   MAX_PROVIDER_PHOTOS,
 } from '../utils/format';
-import { C, CherryAvatar, IosSwitch, VerifiedCheck, triggerSelectionHaptic } from '../components/CherryUI';
+import { C, CherryAvatar, CherryLoadingScreen, IosSwitch, VerifiedCheck, triggerSelectionHaptic } from '../components/CherryUI';
 
 type EditorTab = 'photos' | 'details' | 'boundaries' | 'services' | 'reviews' | 'schedule';
 
@@ -145,11 +145,7 @@ export function ProviderProfileEditorScreen() {
   };
 
   if (!activeProvider) {
-    return (
-      <View style={styles.loadingCard}>
-        <Text style={styles.loadingTitle}>Loading companion profile...</Text>
-      </View>
-    );
+    return <CherryLoadingScreen message="Loading companion profile" />;
   }
 
   const handlePrimaryAvatarUpload = async () => {

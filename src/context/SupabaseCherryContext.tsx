@@ -3902,15 +3902,15 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
       }
 
       pushToast({
-        title: 'Check your phone for M-Pesa prompt',
-        description: `Enter your M-Pesa PIN to confirm KSh ${pr.amountKes.toLocaleString()}.`,
+        title: 'Prompt sent',
+        description: `Waiting for the user to confirm KSh ${pr.amountKes.toLocaleString()}.`,
         variant: 'info',
       });
 
       return {
         success: true,
         transactionId: txId,
-        message: stkRes.message || 'STK Push sent. Enter your M-Pesa PIN to complete payment.',
+        message: stkRes.message || 'Waiting for the user...',
         pending: true,
       };
     },
@@ -3967,15 +3967,15 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
       }
 
       pushToast({
-        title: 'Check your phone for M-Pesa prompt',
-        description: `Enter your M-Pesa PIN to confirm KSh ${bk.totalAmountKes.toLocaleString()}.`,
+        title: 'Prompt sent',
+        description: `Waiting for the user to confirm KSh ${bk.totalAmountKes.toLocaleString()}.`,
         variant: 'info',
       });
 
       return {
         success: true,
         transactionId: txId,
-        message: stkRes.message || 'STK Push sent. Waiting for M-Pesa confirmation.',
+        message: stkRes.message || 'Waiting for the user...',
         pending: true,
       };
     },
@@ -4001,7 +4001,7 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
           ? res.message || 'M-Pesa payment was cancelled. No money was charged.'
           : res.status === 'failed'
           ? res.message || 'M-Pesa payment failed. No money was charged — please try again.'
-          : 'Waiting for you to enter your M-Pesa PIN...';
+          : 'Waiting for the user...';
       return {
         success: res.success,
         completed: res.status === 'completed',

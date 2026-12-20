@@ -21,6 +21,7 @@ import {
 import { useCherry } from '../../hooks/useCherry';
 import { useTimeGreeting } from '../../hooks/useTimeGreeting';
 import { SafeImage } from '../../components/SafeImage';
+import { CherryLoading } from '../../components/CherryLoading';
 import { ASSET_IMAGES, getKenyaCityLabel } from '../../services/marketplaceData';
 import {
   BOOKING_STATUS_META,
@@ -105,16 +106,7 @@ export function ProviderDashboard() {
   );
 
   if (!activeProvider) {
-    return (
-      <div className="bg-white border border-[#EFE0E7] rounded-3xl p-10 text-center space-y-3">
-        <p className="font-display text-2xl font-semibold text-[#25131F]">
-          Setting up your companion studio...
-        </p>
-        <p className="text-sm text-[#6B5362]">
-          Your companion profile is syncing live with Cherry.
-        </p>
-      </div>
-    );
+    return <CherryLoading message="Loading companion profile" />;
   }
 
   const firstName = activeProvider.displayName.split(' ')[0];

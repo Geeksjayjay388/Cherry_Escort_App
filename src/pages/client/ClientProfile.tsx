@@ -187,7 +187,7 @@ export function ClientProfile() {
       : `${userAccount.neighborhood}, ${userAccount.city}`;
 
   return (
-    <div className="space-y-6 w-full max-w-[1440px]">
+    <div className="mx-auto space-y-6 w-full max-w-[1440px]">
       {/* iOS Profile Hero Card */}
       <section className="relative overflow-hidden rounded-[28px] bg-white border border-[#EDE3E7] shadow-[0_14px_38px_-14px_rgba(53,25,35,0.12)]">
         <div className="h-24 sm:h-28 bg-gradient-to-r from-[#351923] via-[#6D223D] to-[#9F3154] relative overflow-hidden">

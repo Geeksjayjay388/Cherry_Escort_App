@@ -286,7 +286,7 @@ export function AppShell({ children }: AppShellProps) {
       {/* Desktop Sidebar ONLY (hidden on mobile & small tablet) - Luxury Noir Dark Theme */}
       <aside
         data-cherry-sidebar="dark"
-        className="hidden lg:flex lg:flex-col lg:w-[272px] lg:fixed lg:inset-y-0 lg:left-0 z-30 border-r shadow-[8px_0_30px_rgba(20,8,16,0.35)] text-white border-white/10"
+        className="hidden lg:flex lg:flex-col lg:w-[264px] lg:fixed lg:inset-y-0 lg:left-0 z-30 border-r text-white border-white/10"
       >
         <div className="px-4 h-[78px] flex items-center border-b border-white/10">
           <button
@@ -458,9 +458,9 @@ export function AppShell({ children }: AppShellProps) {
       </aside>
 
       {/* Main Content Area */}
-        <div className="flex-1 flex flex-col min-w-0 lg:pl-[272px]">
+      <div className="flex-1 flex flex-col min-w-0 lg:pl-[264px] overflow-x-clip">
         {/* iOS-style contextual top bar */}
-        <header data-cherry-header="" className="sticky top-0 z-30 h-16 lg:h-[72px] bg-white/88 backdrop-blur-xl border-b border-[#EEE6E9] px-3.5 sm:px-6 lg:px-8 flex items-center justify-between gap-2.5 sm:gap-4 shadow-[0_2px_14px_rgba(53,25,35,0.035)]">
+        <header data-cherry-header="" className="sticky top-0 z-30 h-16 lg:h-[72px] bg-white/85 backdrop-blur-xl border-b border-[#EEE6E9] px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-2.5 sm:gap-4">
           <div className="flex min-w-0 items-center gap-2.5 sm:gap-3.5">
             <button
               type="button"
@@ -488,22 +488,26 @@ export function AppShell({ children }: AppShellProps) {
             <div
               title={cityLabel}
               aria-label={`Location: ${cityLabel}`}
-              className="hidden sm:inline-flex h-8 max-w-[82px] sm:h-9 sm:max-w-none items-center gap-1 sm:gap-1.5 rounded-full border border-[#F0DEE5] bg-gradient-to-b from-white to-[#FFF5F8] px-2 sm:px-3 text-[10px] sm:text-[11px] font-semibold text-[#71364C] shadow-[0_3px_10px_rgba(53,25,35,0.045)]"
+              className="hidden sm:inline-flex h-8 sm:h-9 items-center gap-1.5 rounded-full border border-[#EEE6E9] bg-[#FAF6F8] px-3 text-[11px] font-medium text-[#6B5362]"
             >
-              <MapPin className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0 text-[#C13F69]" />
+              <MapPin className="h-3.5 w-3.5 shrink-0 text-[#C13F69]" />
               <span className="truncate">{cityName}</span>
-              <span className="hidden sm:inline shrink-0 text-[#A98B98]">· Kenya</span>
+              <span className="hidden md:inline shrink-0 text-[#9B8D94]">· Kenya</span>
             </div>
 
             {isSystemAdmin && (
               <button
                 type="button"
-                onClick={() => setAdminMode(true)}
-                className="flex min-h-[38px] min-w-[38px] items-center justify-center rounded-[13px] text-[19px] transition-colors hover:bg-[#FFF4D6] focus:outline-none focus:ring-2 focus:ring-amber-400/50"
-                aria-label="Open admin dashboard"
-                title="Admin dashboard"
+                onClick={() => setAdminMode(!isAdmin)}
+                className={`flex min-h-[38px] min-w-[38px] items-center justify-center rounded-xl transition-colors focus:outline-none focus:ring-2 focus:ring-[#C13F69]/30 ${
+                  isAdmin
+                    ? 'bg-[#F7E9ED] text-[#9F3154]'
+                    : 'text-[#5F4A52] hover:bg-[#F7E9ED] hover:text-[#9F3154]'
+                }`}
+                aria-label={isAdmin ? 'Exit admin dashboard' : 'Open admin dashboard'}
+                title={isAdmin ? 'Exit admin dashboard' : 'Admin dashboard'}
               >
-                👑
+                <ShieldCheck className="h-5 w-5" />
               </button>
             )}
 
@@ -511,12 +515,12 @@ export function AppShell({ children }: AppShellProps) {
             <button
               type="button"
               onClick={toggleCurrency}
-              className="hidden lg:inline-flex h-9 px-3 rounded-[13px] border border-[#EEE6E9] bg-white/75 hover:border-[#C13F69] text-xs font-semibold text-[#351923] items-center gap-1 transition-colors whitespace-nowrap shrink-0 shadow-[0_2px_8px_rgba(53,25,35,0.035)]"
+              className="hidden lg:inline-flex h-9 px-3 rounded-xl border border-[#EEE6E9] bg-white hover:border-[#C13F69] text-xs font-semibold text-[#351923] items-center gap-1 transition-colors whitespace-nowrap shrink-0"
               aria-label="Toggle currency between KES and USD"
             >
-              <span className={currency === 'KES' ? 'text-[#F42E85]' : 'text-[#6B5362]'}>KES</span>
-              <span className="text-[#EFE0E7]">/</span>
-              <span className={currency === 'USD' ? 'text-[#F42E85]' : 'text-[#6B5362]'}>USD</span>
+              <span className={currency === 'KES' ? 'text-[#C13F69]' : 'text-[#8D8187]'}>KES</span>
+              <span className="text-[#E0D6DA]">/</span>
+              <span className={currency === 'USD' ? 'text-[#C13F69]' : 'text-[#8D8187]'}>USD</span>
             </button>
 
             {role === 'provider' && (
@@ -590,7 +594,7 @@ export function AppShell({ children }: AppShellProps) {
           className={
             isMessagesRoute
               ? 'flex-1 w-full min-h-0 max-w-none mx-0 px-0 py-0 pb-0'
-              : `flex-1 w-full max-w-[1480px] mx-auto px-3.5 sm:px-6 lg:px-6 py-4 sm:py-5 lg:py-7 pb-28 lg:pb-12 ${
+              : `flex-1 w-full max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-6 lg:py-8 pb-28 lg:pb-12 ${
                   (role === 'client' && clientRoute === 'home') ||
                   (role === 'provider' && providerRoute === 'dashboard')
                     ? 'client-home-main'
@@ -624,7 +628,7 @@ export function AppShell({ children }: AppShellProps) {
         }`}
         aria-label="Mobile navigation"
       >
-        <div className={`flex h-[66px] w-full max-w-[720px] items-center gap-0.5 rounded-[25px] border border-white/80 bg-[#FFFCFD]/90 px-1.5 shadow-[0_12px_34px_rgba(53,25,35,0.13),0_2px_8px_rgba(53,25,35,0.04)] backdrop-blur-2xl supports-[backdrop-filter]:bg-white/78 ${role === 'admin' ? 'overflow-x-auto no-scrollbar' : ''}`}>
+        <div className={`flex h-[64px] w-full max-w-[680px] items-center gap-0.5 rounded-[22px] border border-[#E9E0E4]/90 bg-white/88 px-1.5 shadow-[0_8px_28px_rgba(37,19,31,0.10)] backdrop-blur-2xl supports-[backdrop-filter]:bg-white/78 ${role === 'admin' ? 'overflow-x-auto no-scrollbar' : ''}`}>
           {role === 'client' &&
             clientNav.map((item) => {
               const Icon = item.icon;

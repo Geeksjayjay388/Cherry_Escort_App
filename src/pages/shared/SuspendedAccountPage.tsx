@@ -36,12 +36,7 @@ export function SuspendedAccountPage() {
   };
 
   return (
-    <main className="min-h-screen overflow-y-auto bg-[#FFF7FA] px-4 py-8 sm:px-6 sm:py-12">
-      <div className="pointer-events-none fixed inset-0 opacity-50" aria-hidden="true" style={{
-        backgroundImage: 'radial-gradient(circle at 1px 1px, rgba(143,41,78,.10) 1px, transparent 1.4px), radial-gradient(ellipse at 18% 10%, rgba(255,220,232,.7), transparent 38%), radial-gradient(ellipse at 88% 85%, rgba(248,220,230,.8), transparent 36%)',
-        backgroundSize: '22px 22px, auto, auto',
-      }} />
-
+    <main className="min-h-screen overflow-y-auto bg-[#FAF8F9] px-4 py-8 sm:px-6 sm:py-12">
       <div className="relative mx-auto max-w-[940px] space-y-5 sm:space-y-6">
         <header className="flex items-center justify-between gap-4 rounded-[22px] border border-white/90 bg-white/80 px-4 py-3 shadow-[0_10px_28px_-18px_rgba(53,25,35,.25)] backdrop-blur-xl sm:px-5">
           <CherryLogo size="md" variant="dark" showTagline />

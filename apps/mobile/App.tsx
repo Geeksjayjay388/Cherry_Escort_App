@@ -1,7 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
+  Animated,
   BackHandler,
+  Easing,
   Image,
+  PanResponder,
   StatusBar,
   StyleSheet,
   Text,
@@ -17,7 +20,10 @@ import {
   LiveNotificationBannerOverlay,
   ToastContainer,
   TopHeader,
+  triggerSelectionHaptic,
+  useReducedMotion,
 } from './src/components/CherryUI';
+import type { ClientRoute, ProviderRoute } from './src/types';
 import { AgeGateModal, UnderageBlockedScreen } from './src/components/AgeGateModal';
 import { GoogleAuthDropUpModal } from './src/components/GoogleAuthDropUpModal';
 import { LegalInfoModal } from './src/components/LegalInfoModal';
@@ -44,6 +50,15 @@ WebBrowser.maybeCompleteAuthSession();
 
 type AgeStatus = 'pending' | 'verified' | 'denied';
 
+const CLIENT_SWIPE_TABS: ClientRoute[] = ['home', 'explore', 'bookings', 'messages', 'profile'];
+const PROVIDER_SWIPE_TABS: ProviderRoute[] = [
+  'dashboard',
+  'requests',
+  'bookings',
+  'earnings',
+  'profile',
+];
+
 function CherryRootRouter() {
   const {
     authReady,
@@ -64,12 +79,168 @@ function CherryRootRouter() {
     setEmergencyModalOpen,
     closeLegalModal,
     closeMobileChat,
+    navigateClient,
+    navigateProvider,
     goBack,
     logout,
   } = useCherry();
 
   const [ageStatus, setAgeStatus] = useState<AgeStatus>('pending');
   const [homeScrolled, setHomeScrolled] = useState(false);
+  const reducedMotion = useReducedMotion();
+
+  const stageTranslateX = useRef(new Animated.Value(0)).current;
+  const stageOpacity = useRef(new Animated.Value(1)).current;
+  const prevTabKeyRef = useRef<string>('');
+  const swipeDirRef = useRef<number>(0);
+
+  const navStateRef = useRef({
+    activeRole,
+    clientRoute,
+    providerRoute,
+    mobileChatOpen,
+    modalOpen: false,
+    reducedMotion,
+    navigateClient,
+    navigateProvider,
+  });
+  navStateRef.current = {
+    activeRole,
+    clientRoute,
+    providerRoute,
+    mobileChatOpen,
+    modalOpen: Boolean(
+      bookingModalProviderId || reportTarget || emergencyModalOpen || legalModalTab
+    ),
+    reducedMotion,
+    navigateClient,
+    navigateProvider,
+  };
+
+  const tabSwipeResponder = useRef(
+    PanResponder.create({
+      onMoveShouldSetPanResponder: (_evt, gesture) => {
+        const s = navStateRef.current;
+        if (s.activeRole === 'admin' || s.modalOpen) return false;
+        if (
+          s.mobileChatOpen &&
+          ((s.activeRole === 'client' && s.clientRoute === 'messages') ||
+            (s.activeRole === 'provider' && s.providerRoute === 'messages'))
+        ) {
+          return false;
+        }
+        if (s.activeRole === 'client' && !CLIENT_SWIPE_TABS.includes(s.clientRoute)) return false;
+        if (s.activeRole === 'provider' && !PROVIDER_SWIPE_TABS.includes(s.providerRoute)) {
+          return false;
+        }
+        // Only claim clearly horizontal drags; child ScrollViews and NearbySwipeDeck win first
+        return Math.abs(gesture.dx) > 26 && Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.8;
+      },
+      onPanResponderTerminationRequest: () => true,
+      onPanResponderMove: (_evt, gesture) => {
+        const s = navStateRef.current;
+        if (s.reducedMotion) return;
+        const clamped = Math.max(-42, Math.min(42, gesture.dx * 0.28));
+        stageTranslateX.setValue(clamped);
+      },
+      onPanResponderRelease: (_evt, gesture) => {
+        const s = navStateRef.current;
+        const isSwipeLeft = gesture.dx < -58 || (gesture.dx < -32 && gesture.vx < -0.35);
+        const isSwipeRight = gesture.dx > 58 || (gesture.dx > 32 && gesture.vx > 0.35);
+
+        if (isSwipeLeft || isSwipeRight) {
+          const delta = isSwipeLeft ? 1 : -1;
+          if (s.activeRole === 'client') {
+            const idx = CLIENT_SWIPE_TABS.indexOf(s.clientRoute);
+            const nextIdx = idx + delta;
+            if (idx >= 0 && nextIdx >= 0 && nextIdx < CLIENT_SWIPE_TABS.length) {
+              swipeDirRef.current = delta;
+              triggerSelectionHaptic();
+              s.navigateClient(CLIENT_SWIPE_TABS[nextIdx]);
+              return;
+            }
+          } else if (s.activeRole === 'provider') {
+            const idx = PROVIDER_SWIPE_TABS.indexOf(s.providerRoute);
+            const nextIdx = idx + delta;
+            if (idx >= 0 && nextIdx >= 0 && nextIdx < PROVIDER_SWIPE_TABS.length) {
+              swipeDirRef.current = delta;
+              triggerSelectionHaptic();
+              s.navigateProvider(PROVIDER_SWIPE_TABS[nextIdx]);
+              return;
+            }
+          }
+        }
+
+        Animated.spring(stageTranslateX, {
+          toValue: 0,
+          friction: 8,
+          tension: 110,
+          useNativeDriver: true,
+        }).start();
+      },
+      onPanResponderTerminate: () => {
+        Animated.spring(stageTranslateX, {
+          toValue: 0,
+          friction: 8,
+          tension: 110,
+          useNativeDriver: true,
+        }).start();
+      },
+    })
+  ).current;
+
+  const currentTabKey =
+    activeRole === 'provider'
+      ? `provider:${providerRoute}`
+      : activeRole === 'client'
+      ? `client:${clientRoute}`
+      : `admin`;
+
+  useEffect(() => {
+    const prevKey = prevTabKeyRef.current;
+    prevTabKeyRef.current = currentTabKey;
+    if (!prevKey || prevKey === currentTabKey) return;
+
+    if (reducedMotion) {
+      stageTranslateX.setValue(0);
+      stageOpacity.setValue(1);
+      swipeDirRef.current = 0;
+      return;
+    }
+
+    let dir = swipeDirRef.current;
+    swipeDirRef.current = 0;
+    if (dir === 0) {
+      const [prevRole, prevRoute] = prevKey.split(':');
+      const [nextRole, nextRoute] = currentTabKey.split(':');
+      if (prevRole === nextRole && nextRole === 'client') {
+        const a = CLIENT_SWIPE_TABS.indexOf(prevRoute as ClientRoute);
+        const b = CLIENT_SWIPE_TABS.indexOf(nextRoute as ClientRoute);
+        if (a >= 0 && b >= 0 && a !== b) dir = b > a ? 1 : -1;
+      } else if (prevRole === nextRole && nextRole === 'provider') {
+        const a = PROVIDER_SWIPE_TABS.indexOf(prevRoute as ProviderRoute);
+        const b = PROVIDER_SWIPE_TABS.indexOf(nextRoute as ProviderRoute);
+        if (a >= 0 && b >= 0 && a !== b) dir = b > a ? 1 : -1;
+      }
+    }
+
+    stageTranslateX.setValue(dir === 0 ? 0 : dir * 22);
+    stageOpacity.setValue(0.86);
+    Animated.parallel([
+      Animated.timing(stageTranslateX, {
+        toValue: 0,
+        duration: 220,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+      Animated.timing(stageOpacity, {
+        toValue: 1,
+        duration: 200,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+    ]).start();
+  }, [currentTabKey, reducedMotion, stageOpacity, stageTranslateX]);
 
   // Android hardware back button handling matching browser back behavior
   useEffect(() => {
@@ -147,13 +318,14 @@ function CherryRootRouter() {
   }
 
   if (!authReady) {
-    return <CherryLoadingScreen message="Loading Kenya-wide marketplace..." />;
+    return <CherryLoadingScreen message="Loading account information" />;
   }
 
   if (!firebaseUser && ageStatus !== 'verified') {
     if (ageStatus === 'denied') {
       return (
         <View style={styles.ageBackdrop}>
+          <StatusBar barStyle="dark-content" />
           <UnderageBlockedScreen onReturn={() => setAgeStatus('pending')} />
           <ToastContainer />
         </View>
@@ -161,12 +333,7 @@ function CherryRootRouter() {
     }
     return (
       <View style={styles.ageBackdrop}>
-        <Image
-          source={require('./assets/hero-sunset.webp')}
-          style={styles.ageBgImage}
-          resizeMode="cover"
-          blurRadius={8}
-        />
+        <StatusBar barStyle="dark-content" />
         <AgeGateModal
           onConfirm={() => setAgeStatus('verified')}
           onDecline={() => {
@@ -257,7 +424,18 @@ function CherryRootRouter() {
     <View style={styles.shell}>
       <StatusBar barStyle={isHeroHomeScreen ? 'light-content' : 'dark-content'} />
       <TopHeader transparentOverlay={isHeroHomeScreen} scrolled={homeScrolled} />
-      <View style={styles.mainStage}>{renderScreen()}</View>
+      <Animated.View
+        style={[
+          styles.mainStage,
+          {
+            opacity: stageOpacity,
+            transform: [{ translateX: stageTranslateX }],
+          },
+        ]}
+        {...tabSwipeResponder.panHandlers}
+      >
+        {renderScreen()}
+      </Animated.View>
       <FloatingBottomTabBar />
 
       {/* Global Interactive Overlays & Modals */}
@@ -298,15 +476,7 @@ const styles = StyleSheet.create({
   },
   ageBackdrop: {
     flex: 1,
-    backgroundColor: '#25131F',
-  },
-  ageBgImage: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    opacity: 0.35,
+    backgroundColor: '#FAF9FA',
   },
   configScreen: {
     flex: 1,

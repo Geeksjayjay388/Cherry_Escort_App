@@ -54,8 +54,7 @@ export function GetAppPage() {
           </a>
         </div>
 
-        <section className="relative mt-6 sm:mt-8 overflow-hidden rounded-[30px] bg-gradient-to-br from-[#281721] via-[#3A1C2C] to-[#64223F] px-6 py-8 sm:px-10 sm:py-11 text-white shadow-[0_22px_60px_rgba(53,25,35,0.2)]">
-          <div className="pointer-events-none absolute -right-12 -top-24 h-80 w-80 rounded-full bg-[#E05285]/20 blur-3xl" />
+        <section className="relative mt-6 sm:mt-8 overflow-hidden rounded-2xl bg-[#2A1722] px-6 py-8 sm:px-10 sm:py-11 text-white shadow-[0_14px_40px_rgba(37,19,31,0.14)]">
           <div className="relative max-w-2xl">
             <CherryLogo size="md" variant="light" showTagline />
             <p className="mt-8 text-[11px] font-semibold uppercase tracking-[0.2em] text-[#F2B4C9]">Cherry for your device</p>

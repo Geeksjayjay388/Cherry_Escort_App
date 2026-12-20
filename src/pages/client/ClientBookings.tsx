@@ -87,7 +87,7 @@ export function ClientBookings() {
   };
 
   return (
-    <div className="space-y-8 sm:space-y-9 max-w-6xl">
+    <div className="mx-auto w-full space-y-8 sm:space-y-9 max-w-6xl">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <p className="text-[11px] uppercase tracking-[0.18em] text-[#9F3154] font-semibold mb-1">Your plans</p>

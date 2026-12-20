@@ -1,11 +1,12 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react';
-import { CheckCircle2, Sparkles } from 'lucide-react';
+import { CheckCircle2 } from 'lucide-react';
 import { CherryProvider, useCherry } from './context/CherryContext';
 import { AppShell } from './layouts/AppShell';
 import { ToastContainer } from './components/ToastContainer';
 import { SuspendedAccountPage } from './pages/shared/SuspendedAccountPage';
 import { LegalInfoPage } from './pages/shared/LegalInfoPage';
 import { AgeGateModal, AgeGateStatus } from './components/AgeGateModal';
+import { CherryLoading } from './components/CherryLoading';
 
 const AuthExperience = lazy(() => import('./pages/auth/AuthExperience').then((m) => ({ default: m.AuthExperience })));
 const ClientHome = lazy(() => import('./pages/client/ClientHome').then((m) => ({ default: m.ClientHome })));
@@ -29,7 +30,6 @@ const GlobalIncomingCallSheet = lazy(() =>
 );
 const FloatingCherryInstall = lazy(() => import('./components/FloatingCherryInstall').then((m) => ({ default: m.FloatingCherryInstall })));
 const GetAppPage = lazy(() => import('./pages/shared/GetAppPage').then((m) => ({ default: m.GetAppPage })));
-import { ASSET_IMAGES } from './services/marketplaceData';
 
 const AGE_VERIFIED_SESSION_KEY = 'cherry_age_verified_v1';
 
@@ -137,28 +137,12 @@ function CherryRouter() {
 
 
   if (!authReady) {
-    return (
-      <div className="min-h-screen bg-[#FFF9FA] flex flex-col items-center justify-center gap-4 px-4">
-        <div className="relative flex h-32 w-32 items-center justify-center">
-          <div className="absolute inset-0 rounded-full border-[3px] border-[#FCE7EF]/45 border-t-[#F42E85] animate-spin" />
-          <img src="/cherry.png" alt="Cherry" className="h-20 w-20 object-contain" />
-        </div>
-        <p className="text-xs text-[#6B5362]">Loading Kenya-wide marketplace...</p>
-      </div>
-    );
+    return <CherryLoading fullScreen message="Loading account information" />;
   }
 
   if (!firebaseUser && ageStatus !== 'verified') {
     return (
-      <div className="min-h-screen bg-[#25131F] relative overflow-hidden">
-        {ageStatus === 'pending' && (
-          <img
-            src={ASSET_IMAGES.heroSunset}
-            alt=""
-            aria-hidden="true"
-            className="absolute inset-0 w-full h-full object-cover opacity-35 scale-105 blur-xs pointer-events-none select-none"
-          />
-        )}
+      <div className="min-h-screen bg-[#FAF9FA] relative">
         <AgeGateModal
           status={ageStatus}
           onConfirmAdult={handleConfirmAdult}
@@ -244,19 +228,17 @@ function CherryRouter() {
       <FloatingCherryInstall />
       <ToastContainer />
       {showRecoveryNotice && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-[#25131F]/50 px-5 py-8 backdrop-blur-md" role="presentation">
-          <section role="dialog" aria-modal="true" aria-labelledby="account-recovered-title" className="relative w-full max-w-md overflow-hidden rounded-[30px] border border-white/80 bg-gradient-to-b from-white to-[#FFF5F8] p-7 text-center shadow-[0_28px_90px_rgba(37,19,31,.32)] sm:p-9">
-            <div className="pointer-events-none absolute -right-10 -top-12 h-36 w-36 rounded-full bg-[#F7E9ED]/70" />
-            <div className="relative mx-auto flex h-16 w-16 items-center justify-center rounded-[22px] bg-gradient-to-br from-emerald-100 to-[#D9F5E5] text-emerald-700 shadow-inner">
-              <CheckCircle2 className="h-9 w-9" />
-              <Sparkles className="absolute -right-2 -top-2 h-5 w-5 text-[#C13F69]" />
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-[#25131F]/40 px-5 py-8 backdrop-blur-sm" role="presentation">
+          <section role="dialog" aria-modal="true" aria-labelledby="account-recovered-title" className="cherry-sheet-enter relative w-full max-w-sm rounded-2xl border border-[#EEE6E9] bg-white p-7 text-center shadow-[0_20px_60px_rgba(37,19,31,0.18)]">
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-[#ECFDF5] text-[#059669]">
+              <CheckCircle2 className="h-7 w-7" />
             </div>
-            <p className="relative mt-5 text-[10px] font-semibold uppercase tracking-[0.2em] text-[#C13F69]">Welcome back to Cherry</p>
-            <h2 id="account-recovered-title" className="relative mt-1 font-display text-2xl font-semibold tracking-tight text-[#351923] sm:text-3xl">
-              Account successfully recovered
+            <p className="mt-4 text-[11px] font-semibold uppercase tracking-[0.14em] text-[#8D8187]">Welcome back</p>
+            <h2 id="account-recovered-title" className="mt-1 font-display text-xl font-semibold tracking-tight text-[#351923]">
+              Account restored
             </h2>
-            <p className="relative mt-2 text-sm leading-relaxed text-[#7D6976]">Your account is active again. You can continue using Cherry.</p>
-            <button type="button" onClick={dismissRecoveryNotice} className="relative mt-6 inline-flex h-11 w-full items-center justify-center rounded-[15px] bg-gradient-to-r from-[#C13F69] to-[#9F3154] px-5 text-sm font-semibold text-white shadow-[0_8px_18px_rgba(159,49,84,.22)] transition hover:brightness-105">
+            <p className="mt-2 text-sm leading-relaxed text-[#6E6268]">Your account is active again. You can continue using Cherry.</p>
+            <button type="button" onClick={dismissRecoveryNotice} className="mt-6 inline-flex h-11 w-full items-center justify-center rounded-xl bg-[#C13F69] hover:bg-[#9F3154] px-5 text-sm font-semibold text-white transition-colors">
               Continue to Cherry
             </button>
           </section>
@@ -268,16 +250,7 @@ function CherryRouter() {
 
 export default function App() {
   return (
-    <Suspense
-      fallback={
-        <div className="min-h-screen bg-[#FFF9FA] flex items-center justify-center">
-          <div className="relative flex h-24 w-24 items-center justify-center">
-            <div className="absolute inset-0 rounded-full border-[3px] border-[#FCE7EF]/45 border-t-[#F42E85] animate-spin" />
-            <img src="/cherry.png" alt="Cherry" className="h-14 w-14 object-contain" />
-          </div>
-        </div>
-      }
-    >
+    <Suspense fallback={<CherryLoading fullScreen message="Refreshing your feed" />}>
       <CherryProvider>
         <CherryRouter />
       </CherryProvider>

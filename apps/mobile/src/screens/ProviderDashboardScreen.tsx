@@ -39,7 +39,7 @@ import {
   formatTime12h,
   getPrimaryPhoto,
 } from '../utils/format';
-import { C, CherryAvatar, FadeInUp, VerifiedCheck, triggerSelectionHaptic } from '../components/CherryUI';
+import { C, CherryAvatar, CherryLoadingScreen, FadeInUp, VerifiedCheck, triggerSelectionHaptic } from '../components/CherryUI';
 
 function getTimeGreeting() {
   const h = new Date().getHours();
@@ -129,12 +129,7 @@ export function ProviderDashboardScreen({
   );
 
   if (!activeProvider) {
-    return (
-      <View style={styles.loadingCard}>
-        <Text style={styles.loadingTitle}>Setting up your companion studio...</Text>
-        <Text style={styles.loadingSub}>Your companion profile is syncing live with Cherry.</Text>
-      </View>
-    );
+    return <CherryLoadingScreen message="Loading companion profile" />;
   }
 
   const firstName = activeProvider.displayName.split(' ')[0];

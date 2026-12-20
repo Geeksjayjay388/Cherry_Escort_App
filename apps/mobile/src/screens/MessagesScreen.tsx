@@ -41,6 +41,7 @@ import {
   Send,
   ShieldCheck,
   Smartphone,
+  Smile,
   Video,
   VideoOff,
   Wallet,
@@ -59,7 +60,15 @@ import {
   formatRelativeTime,
   KES_PER_USD,
 } from '../utils/format';
-import { C, CherryAvatar, triggerImpactHaptic, triggerSelectionHaptic, VerifiedCheck } from '../components/CherryUI';
+import {
+  C,
+  CherryAvatar,
+  PaymentSuccessCheck,
+  triggerImpactHaptic,
+  triggerSelectionHaptic,
+  useReducedMotion,
+  VerifiedCheck,
+} from '../components/CherryUI';
 
 const QUICK_REPLIES_CLIENT = [
   'Hi! Are you free this evening in Westlands?',
@@ -72,6 +81,95 @@ const QUICK_REPLIES_PROVIDER = [
   'I am available — let us confirm the venue and time.',
   'Once we agree, I can send an escrow payment request right here.',
 ];
+
+const ESCROW_PRESET_DESCRIPTIONS = [
+  'Standard companionship booking',
+  'Dinner & social companion',
+  'Evening out or event',
+  'Weekend getaway',
+  'Private time reservation',
+  'Booking deposit',
+];
+
+const QUICK_EMOJIS = ['😊', '❤️', '😘', '🔥', '✨', '🥂', '👋', '👍', '😍', '🙏', '🎉', '💬'];
+
+function WaitingUserPulse({ phone }: { phone: string }) {
+  const reduced = useReducedMotion();
+  const breathe = useRef(new Animated.Value(reduced ? 1 : 0.72)).current;
+  const bar = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (reduced) {
+      breathe.setValue(1);
+      bar.setValue(0.5);
+      return;
+    }
+    const breatheLoop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(breathe, { toValue: 1, duration: 850, useNativeDriver: true }),
+        Animated.timing(breathe, { toValue: 0.7, duration: 850, useNativeDriver: true }),
+      ])
+    );
+    const barLoop = Animated.loop(
+      Animated.timing(bar, { toValue: 1, duration: 1200, useNativeDriver: true })
+    );
+    breatheLoop.start();
+    barLoop.start();
+    return () => {
+      breatheLoop.stop();
+      barLoop.stop();
+    };
+  }, [bar, breathe, reduced]);
+
+  const tx = bar.interpolate({ inputRange: [0, 1], outputRange: [-40, 80] });
+
+  return (
+    <View style={styles.waitingCard}>
+      <Animated.Image
+        source={require('../../assets/cherry.png')}
+        style={{ width: 34, height: 34, opacity: breathe }}
+        resizeMode="contain"
+      />
+      <View style={styles.waitingTrack}>
+        <Animated.View style={[styles.waitingBar, { transform: [{ translateX: tx }] }]} />
+      </View>
+      <Text style={styles.waitingTitle}>Waiting for the user...</Text>
+      <Text style={styles.waitingSub}>
+        Confirm the M-Pesa prompt on {phone} to complete your escrow payment.
+      </Text>
+    </View>
+  );
+}
+
+function MessageEntrance({ children }: { children: React.ReactNode }) {
+  const reduced = useReducedMotion();
+  const anim = useRef(new Animated.Value(reduced ? 1 : 0)).current;
+
+  useEffect(() => {
+    if (reduced) {
+      anim.setValue(1);
+      return;
+    }
+    Animated.timing(anim, {
+      toValue: 1,
+      duration: 210,
+      useNativeDriver: true,
+    }).start();
+  }, [anim, reduced]);
+
+  return (
+    <Animated.View
+      style={{
+        opacity: anim,
+        transform: [
+          { translateY: anim.interpolate({ inputRange: [0, 1], outputRange: [6, 0] }) },
+        ],
+      }}
+    >
+      {children}
+    </Animated.View>
+  );
+}
 
 interface PendingMediaPreview {
   asset: MobileMediaAsset;
@@ -279,6 +377,7 @@ export function MessagesScreen() {
   const [mpesaPhone, setMpesaPhone] = useState(userAccount?.phone || '');
   const [processingPayment, setProcessingPayment] = useState(false);
   const [pendingStkTxId, setPendingStkTxId] = useState<string | null>(null);
+  const [paymentSucceeded, setPaymentSucceeded] = useState(false);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const [checkoutErrorStatus, setCheckoutErrorStatus] = useState<'cancelled' | 'failed' | null>(null);
   const [checkingStkStatus, setCheckingStkStatus] = useState(false);
@@ -289,7 +388,9 @@ export function MessagesScreen() {
   const [keyboardVisible, setKeyboardVisible] = useState(false);
   const [androidKeyboardInset, setAndroidKeyboardInset] = useState(0);
   const [attachmentsOpen, setAttachmentsOpen] = useState(false);
+  const [emojiOpen, setEmojiOpen] = useState(false);
   const [composerFocused, setComposerFocused] = useState(false);
+  const successCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const chatContainerRef = useRef<View | null>(null);
   const scrollRef = useRef<{ scrollToEnd: (opts?: { animated?: boolean }) => void } | null>(null);
@@ -609,7 +710,7 @@ export function MessagesScreen() {
     setReqDescription(
       activeConvBooking
         ? `${activeConvBooking.serviceTitle} (${activeConvBooking.referenceCode})`
-        : ''
+        : ESCROW_PRESET_DESCRIPTIONS[0]
     );
     setReqBookingId(activeConvBooking?.id ?? '');
     setPayReqModalOpen(true);
@@ -638,11 +739,32 @@ export function MessagesScreen() {
   };
 
   const resetCheckoutModal = () => {
+    if (successCloseTimerRef.current) {
+      clearTimeout(successCloseTimerRef.current);
+      successCloseTimerRef.current = null;
+    }
     setCheckoutTarget(null);
     setPendingStkTxId(null);
+    setPaymentSucceeded(false);
     setCheckoutError(null);
     setCheckoutErrorStatus(null);
     setCheckingStkStatus(false);
+  };
+
+  useEffect(() => () => {
+    if (successCloseTimerRef.current) clearTimeout(successCloseTimerRef.current);
+  }, []);
+
+  const triggerConfirmedSuccess = (message: string) => {
+    setPendingStkTxId(null);
+    setCheckoutError(null);
+    setCheckoutErrorStatus(null);
+    setPaymentSucceeded(true);
+    pushToast({ title: 'Payment confirmed', description: message, variant: 'success' });
+    if (successCloseTimerRef.current) clearTimeout(successCloseTimerRef.current);
+    successCloseTimerRef.current = setTimeout(() => {
+      resetCheckoutModal();
+    }, 2200);
   };
 
   useEffect(() => {
@@ -685,12 +807,12 @@ export function MessagesScreen() {
   }, [currentConv?.id, mobileChatOpen, paymentRequests]);
 
   useEffect(() => {
-    if (!checkoutTarget) return;
+    if (!checkoutTarget || paymentSucceeded) return;
     const live = paymentRequests.find((p) => p.id === checkoutTarget.id);
     if (live && live.status === 'held_in_escrow') {
-      resetCheckoutModal();
+      triggerConfirmedSuccess('Funds are secured in Cherry escrow.');
     }
-  }, [checkoutTarget, paymentRequests]);
+  }, [checkoutTarget, paymentRequests, paymentSucceeded]);
 
   useEffect(() => {
     if (!pendingStkTxId || !checkoutTarget) return;
@@ -700,8 +822,7 @@ export function MessagesScreen() {
       void verifyMpesaStkTransaction(pendingStkTxId).then((res) => {
         if (cancelled) return;
         if (res.status === 'completed') {
-          pushToast({ title: 'Payment confirmed', description: res.message, variant: 'success' });
-          resetCheckoutModal();
+          triggerConfirmedSuccess(res.message);
         } else if (res.status === 'cancelled' || res.status === 'failed') {
           const finalStatus = res.status === 'cancelled' ? 'cancelled' : 'failed';
           setPendingStkTxId(null);
@@ -759,8 +880,7 @@ export function MessagesScreen() {
     try {
       const res = await verifyMpesaStkTransaction(pendingStkTxId);
       if (res.status === 'completed') {
-        pushToast({ title: 'Payment confirmed', description: res.message, variant: 'success' });
-        resetCheckoutModal();
+        triggerConfirmedSuccess(res.message);
       } else if (res.status === 'cancelled' || res.status === 'failed') {
         const finalStatus = res.status === 'cancelled' ? 'cancelled' : 'failed';
         setPendingStkTxId(null);
@@ -773,7 +893,7 @@ export function MessagesScreen() {
           }));
         }
       } else {
-        setCheckoutError('Still waiting for M-Pesa PIN confirmation. Enter your PIN on your phone and check again.');
+        setCheckoutError(null);
       }
     } finally {
       setCheckingStkStatus(false);
@@ -1501,23 +1621,15 @@ export function MessagesScreen() {
               );
 
               return (
-                <View
-                  key={msg.id}
-                  style={[styles.bubbleRow, isMine ? styles.bubbleRowMine : styles.bubbleRowOther]}
-                >
-                  {isMine ? (
-                    <LinearGradient
-                      colors={['rgba(216,79,123,0.91)', 'rgba(185,54,97,0.9)']}
-                      start={{ x: 0, y: 0 }}
-                      end={{ x: 1, y: 1 }}
-                      style={[styles.bubble, styles.bubbleMine]}
-                    >
+                <MessageEntrance key={msg.id}>
+                  <View
+                    style={[styles.bubbleRow, isMine ? styles.bubbleRowMine : styles.bubbleRowOther]}
+                  >
+                    <View style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleOther]}>
                       {bubbleBody}
-                    </LinearGradient>
-                  ) : (
-                    <View style={[styles.bubble, styles.bubbleOther]}>{bubbleBody}</View>
-                  )}
-                </View>
+                    </View>
+                  </View>
+                </MessageEntrance>
               );
             })
           )}
@@ -1634,7 +1746,29 @@ export function MessagesScreen() {
             </ScrollView>
           )}
 
-          {!keyboardVisible && !attachmentsOpen && (
+          {emojiOpen && (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={styles.emojiTray}
+            >
+              {QUICK_EMOJIS.map((emoji) => (
+                <Pressable
+                  key={emoji}
+                  onPress={() => {
+                    triggerSelectionHaptic();
+                    setDraft((prev) => `${prev}${emoji}`);
+                  }}
+                  style={({ pressed }) => [styles.emojiChip, pressed && styles.controlPressed]}
+                >
+                  <Text style={styles.emojiText}>{emoji}</Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+          )}
+
+          {!keyboardVisible && !attachmentsOpen && !emojiOpen && (
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
@@ -1655,7 +1789,10 @@ export function MessagesScreen() {
 
           <View style={styles.composerInputRow}>
             <Pressable
-              onPress={() => setAttachmentsOpen((prev) => !prev)}
+              onPress={() => {
+                setEmojiOpen(false);
+                setAttachmentsOpen((prev) => !prev);
+              }}
               style={({ pressed }) => [
                 styles.attachToggleBtn,
                 attachmentsOpen && styles.attachToggleBtnActive,
@@ -1666,34 +1803,45 @@ export function MessagesScreen() {
               {attachmentsOpen ? (
                 <X size={19} color="#FFFFFF" />
               ) : (
-                <Plus size={20} color={C.roseDark} />
+                <Plus size={20} color={C.roseButton} />
               )}
             </Pressable>
 
-            <TextInput
-              value={draft}
-              onChangeText={(next) => {
-                setDraft(next);
-                if (mobileChatOpen) {
-                  setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 40);
-                }
-              }}
-              onFocus={() => {
-                setComposerFocused(true);
-                setAttachmentsOpen(false);
-                setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 100);
-              }}
-              onBlur={() => setComposerFocused(false)}
-              placeholder="Type a message..."
-              placeholderTextColor="#898186"
-              multiline
-              maxLength={2000}
-              textAlignVertical="center"
-              style={[
-                styles.messageInput,
-                composerFocused && styles.messageInputFocused,
-              ]}
-            />
+            <View style={[styles.inputPillWrap, composerFocused && styles.inputPillWrapFocused]}>
+              <TextInput
+                value={draft}
+                onChangeText={(next) => {
+                  setDraft(next);
+                  if (mobileChatOpen) {
+                    setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 40);
+                  }
+                }}
+                onFocus={() => {
+                  setComposerFocused(true);
+                  setAttachmentsOpen(false);
+                  setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 100);
+                }}
+                onBlur={() => setComposerFocused(false)}
+                placeholder="Message"
+                placeholderTextColor="#8D8187"
+                multiline
+                maxLength={2000}
+                textAlignVertical="center"
+                style={styles.messageInput}
+              />
+              <Pressable
+                onPress={() => {
+                  triggerSelectionHaptic();
+                  setAttachmentsOpen(false);
+                  setEmojiOpen((prev) => !prev);
+                }}
+                hitSlop={6}
+                style={styles.emojiToggleBtn}
+                accessibilityLabel={emojiOpen ? 'Hide emoji picker' : 'Show emoji picker'}
+              >
+                <Smile size={20} color={emojiOpen ? C.roseButton : '#75686F'} />
+              </Pressable>
+            </View>
 
             <Pressable
               disabled={!draft.trim() || sendingText}
@@ -1854,57 +2002,49 @@ export function MessagesScreen() {
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
           style={styles.modalBackdrop}
         >
-          <LinearGradient
-            colors={['#2A1722', '#21131C', '#351923']}
-            style={[styles.payReqSheet, { paddingBottom: Math.max(insets.bottom, 18) }]}
-          >
+          <View style={[styles.payReqSheet, { paddingBottom: Math.max(insets.bottom, 18) }]}>
             <View style={styles.payReqHeader}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1 }}>
-                <View style={styles.payReqIconBox}>
-                  <Wallet size={20} color="#FF8BB5" />
-                </View>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
+                <Image
+                  source={require('../../assets/cherry.png')}
+                  style={{ width: 28, height: 28 }}
+                  resizeMode="contain"
+                />
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.payReqTitle}>Request payment</Text>
+                  <Text style={styles.payReqTitle}>Request escrow payment</Text>
                   <Text numberOfLines={1} style={styles.payReqSub}>
-                    Send a secure request to {currentConv.clientName}
+                    Select a description for {currentConv.clientName}
                   </Text>
                 </View>
               </View>
               <Pressable onPress={() => setPayReqModalOpen(false)} style={styles.payReqCloseBtn}>
-                <X size={18} color="#FFFFFF" />
+                <X size={18} color="#75686F" />
               </Pressable>
             </View>
 
             <ScrollView contentContainerStyle={styles.payReqBody} keyboardShouldPersistTaps="handled">
-              <Text style={styles.payReqLabel}>Amount requested</Text>
+              <Text style={styles.payReqLabel}>Amount ({currency})</Text>
               <View style={styles.payReqAmountBox}>
                 <TextInput
                   value={reqAmountInput}
                   onChangeText={setReqAmountInput}
                   keyboardType="numeric"
                   style={styles.payReqAmountInput}
+                  placeholderTextColor="#B5A8AE"
                 />
-                <View style={styles.payReqCurrencyBadge}>
-                  <Text style={styles.payReqCurrencyText}>{currency}</Text>
-                </View>
+                <Text style={styles.payReqCurrencyText}>{currency}</Text>
               </View>
 
               {parsedReqAmountKes > 0 && (
                 <View style={styles.payReqBreakdown}>
                   <View style={styles.breakdownRow}>
-                    <Text style={styles.breakdownLabel}>Client pays</Text>
-                    <Text style={styles.breakdownValue}>
-                      {formatCurrency(parsedReqAmountKes, currency)}
-                    </Text>
-                  </View>
-                  <View style={styles.breakdownRow}>
-                    <Text style={styles.breakdownLabel}>Cherry service fee (10%)</Text>
+                    <Text style={styles.breakdownLabel}>Cherry fee (10%)</Text>
                     <Text style={styles.breakdownValueMuted}>
                       {formatCurrency(Math.round(parsedReqAmountKes * 0.1), currency)}
                     </Text>
                   </View>
                   <View style={[styles.breakdownRow, styles.breakdownTotalRow]}>
-                    <Text style={styles.breakdownTotalLabel}>Estimated payout</Text>
+                    <Text style={styles.breakdownTotalLabel}>Your payout</Text>
                     <Text style={styles.breakdownTotalValue}>
                       {formatCurrency(
                         parsedReqAmountKes - Math.round(parsedReqAmountKes * 0.1),
@@ -1912,31 +2052,61 @@ export function MessagesScreen() {
                       )}
                     </Text>
                   </View>
-                  <Text style={styles.breakdownDual}>
-                    {formatCurrencyDual(parsedReqAmountKes, currency)}
-                  </Text>
                 </View>
               )}
 
-              <Text style={[styles.payReqLabel, { marginTop: 14 }]}>What is this request for?</Text>
-              <TextInput
-                value={reqDescription}
-                onChangeText={setReqDescription}
-                multiline
-                placeholder="Add an agreed service or booking note"
-                placeholderTextColor="rgba(255,255,255,0.4)"
-                style={styles.payReqNoteInput}
-              />
+              <Text style={[styles.payReqLabel, { marginTop: 16 }]}>Select description</Text>
+              <View style={{ gap: 7 }}>
+                {(activeConvBooking
+                  ? [`${activeConvBooking.serviceTitle} (${activeConvBooking.referenceCode})`, ...ESCROW_PRESET_DESCRIPTIONS]
+                  : ESCROW_PRESET_DESCRIPTIONS
+                ).map((option) => {
+                  const selected = reqDescription === option;
+                  return (
+                    <Pressable
+                      key={option}
+                      onPress={() => {
+                        triggerSelectionHaptic();
+                        setReqDescription(option);
+                      }}
+                      style={[
+                        styles.presetOptionRow,
+                        selected && styles.presetOptionRowSelected,
+                      ]}
+                    >
+                      <Text
+                        numberOfLines={1}
+                        style={[
+                          styles.presetOptionText,
+                          selected && styles.presetOptionTextSelected,
+                        ]}
+                      >
+                        {option}
+                      </Text>
+                      <View
+                        style={[
+                          styles.presetRadio,
+                          selected && styles.presetRadioSelected,
+                        ]}
+                      >
+                        {selected ? <Check size={11} color="#FFFFFF" strokeWidth={3} /> : null}
+                      </View>
+                    </Pressable>
+                  );
+                })}
+              </View>
 
               {conversationBookings.length > 0 && (
-                <View style={{ marginTop: 12 }}>
+                <View style={{ marginTop: 14 }}>
                   <Text style={styles.payReqLabel}>Link a booking (optional)</Text>
                   <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
                     <Pressable
                       onPress={() => setReqBookingId('')}
                       style={[styles.bookingLinkPill, !reqBookingId && styles.bookingLinkPillActive]}
                     >
-                      <Text style={styles.bookingLinkText}>Standalone</Text>
+                      <Text style={[styles.bookingLinkText, !reqBookingId && styles.bookingLinkTextActive]}>
+                        Standalone
+                      </Text>
                     </Pressable>
                     {conversationBookings.map((b) => (
                       <Pressable
@@ -1947,7 +2117,12 @@ export function MessagesScreen() {
                           reqBookingId === b.id && styles.bookingLinkPillActive,
                         ]}
                       >
-                        <Text style={styles.bookingLinkText}>
+                        <Text
+                          style={[
+                            styles.bookingLinkText,
+                            reqBookingId === b.id && styles.bookingLinkTextActive,
+                          ]}
+                        >
                           {b.referenceCode} — {b.serviceTitle}
                         </Text>
                       </Pressable>
@@ -1955,13 +2130,6 @@ export function MessagesScreen() {
                   </ScrollView>
                 </View>
               )}
-
-              <View style={styles.payReqNotice}>
-                <ShieldCheck size={15} color="#FF8BB5" style={{ marginTop: 2 }} />
-                <Text style={styles.payReqNoticeText}>
-                  The client can pay into Cherry escrow and confirm completion to release your payout. The estimated payout above includes the 10% service fee.
-                </Text>
-              </View>
 
               <View style={styles.payReqFooter}>
                 <Pressable onPress={() => setPayReqModalOpen(false)} style={styles.payReqCancelBtn}>
@@ -1978,12 +2146,12 @@ export function MessagesScreen() {
                   ]}
                 >
                   <Text style={styles.payReqSubmitText}>
-                    {sendingPayReq ? 'Sending...' : 'Send payment request'}
+                    {sendingPayReq ? 'Sending...' : 'Continue'}
                   </Text>
                 </Pressable>
               </View>
             </ScrollView>
-          </LinearGradient>
+          </View>
         </KeyboardAvoidingView>
       </Modal>
 
@@ -2002,21 +2170,31 @@ export function MessagesScreen() {
           <View style={[styles.checkoutSheet, { paddingBottom: Math.max(insets.bottom, 18) }]}>
             <View style={styles.checkoutHeader}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                <ShieldCheck size={20} color="#FF8DB7" />
+                <Image
+                  source={require('../../assets/cherry.png')}
+                  style={{ width: 26, height: 26 }}
+                  resizeMode="contain"
+                />
                 <View>
-                  <Text style={styles.checkoutTitle}>Cherry Escrow Checkout</Text>
+                  <Text style={styles.checkoutTitle}>Cherry Escrow</Text>
                   <Text style={styles.checkoutSub}>
                     Protected hold for {checkoutTarget?.providerName}
                   </Text>
                 </View>
               </View>
               <Pressable onPress={resetCheckoutModal} style={styles.payReqCloseBtn}>
-                <X size={18} color="#FFFFFF" />
+                <X size={18} color="#75686F" />
               </Pressable>
             </View>
 
             <ScrollView contentContainerStyle={styles.checkoutBody} keyboardShouldPersistTaps="handled">
-              {checkoutTarget && (
+              {checkoutTarget && paymentSucceeded ? (
+                <PaymentSuccessCheck
+                  title="Payment confirmed"
+                  amountLabel={formatCurrency(checkoutTarget.amountKes, currency)}
+                  subtitle={`Secured in Cherry escrow for ${checkoutTarget.providerName}.`}
+                />
+              ) : checkoutTarget ? (
                 <>
                   <View style={styles.checkoutSummary}>
                     <Text style={styles.checkoutDesc}>{checkoutTarget.description}</Text>
@@ -2028,66 +2206,17 @@ export function MessagesScreen() {
                     </Text>
                   </View>
 
-                  <View
-                    style={{
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      borderWidth: 1,
-                      borderColor: 'rgba(244,46,133,0.35)',
-                      backgroundColor: 'rgba(252,231,239,0.55)',
-                      borderRadius: 14,
-                      paddingHorizontal: 14,
-                      paddingVertical: 10,
-                    }}
-                  >
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                      <View
-                        style={{
-                          width: 34,
-                          height: 34,
-                          borderRadius: 10,
-                          backgroundColor: C.roseDark,
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                        }}
-                      >
-                        <Smartphone size={17} color="#FFFFFF" />
-                      </View>
-                      <View>
-                        <Text style={{ fontSize: 13, fontWeight: '700', color: C.inkDark }}>M-Pesa STK Push</Text>
-                        <Text style={{ fontSize: 11, color: '#6B5362' }}>Instant Safaricom mobile prompt</Text>
-                      </View>
-                    </View>
-                    <Text style={{ fontSize: 11, fontWeight: '700', color: '#047857' }}>Only method</Text>
-                  </View>
-
                   {pendingStkTxId ? (
-                    <View
-                      style={{
-                        marginTop: 12,
-                        borderRadius: 14,
-                        borderWidth: 1,
-                        borderColor: '#FCD34D',
-                        backgroundColor: '#FFFBEB',
-                        padding: 14,
-                        gap: 6,
-                      }}
-                    >
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                        <ActivityIndicator size="small" color="#B45309" />
-                        <Text style={{ fontSize: 13, fontWeight: '700', color: '#92400E' }}>
-                          Waiting for your M-Pesa PIN
+                    <WaitingUserPulse phone={mpesaPhone} />
+                  ) : (
+                    <View style={{ gap: 8 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+                        <Smartphone size={15} color={C.roseButton} />
+                        <Text style={{ fontSize: 12, color: '#5F4A52', fontWeight: '500' }}>
+                          Paid securely via M-Pesa
                         </Text>
                       </View>
-                      <Text style={{ fontSize: 12, color: '#78350F', lineHeight: 17 }}>
-                        We sent an M-Pesa prompt for {formatCurrency(checkoutTarget.amountKes, currency)} to {mpesaPhone}. Enter your PIN to secure funds in Cherry escrow.
-                      </Text>
-                      <Text style={{ fontSize: 10, color: '#92400E' }}>Ref: {pendingStkTxId}</Text>
-                    </View>
-                  ) : (
-                    <View style={{ marginTop: 12 }}>
-                      <Text style={styles.methodLabel}>M-Pesa mobile number (Kenya)</Text>
+                      <Text style={styles.methodLabel}>M-Pesa mobile number</Text>
                       <TextInput
                         value={mpesaPhone}
                         onChangeText={(text) => {
@@ -2096,6 +2225,7 @@ export function MessagesScreen() {
                         }}
                         keyboardType="phone-pad"
                         placeholder="07XX XXX XXX"
+                        placeholderTextColor="#9A8C92"
                         style={styles.mpesaInput}
                       />
                     </View>
@@ -2104,7 +2234,7 @@ export function MessagesScreen() {
                   {checkoutError && (
                     <View
                       style={{
-                        marginTop: 10,
+                        marginTop: 12,
                         borderRadius: 12,
                         borderWidth: 1,
                         borderColor: '#FECDD3',
@@ -2129,10 +2259,9 @@ export function MessagesScreen() {
                   )}
 
                   <View style={styles.guaranteeBox}>
-                    <Lock size={15} color="#047857" style={{ marginTop: 2 }} />
+                    <Lock size={14} color="#059669" style={{ marginTop: 2 }} />
                     <Text style={styles.guaranteeText}>
-                      <Text style={{ fontWeight: '700' }}>Escrow Hold Guarantee: </Text>
-                      Cherry holds your M-Pesa payment securely and does not release payout to {checkoutTarget.providerName} until the service is completed.
+                      Held safely in Cherry escrow until the service is completed.
                     </Text>
                   </View>
 
@@ -2146,12 +2275,12 @@ export function MessagesScreen() {
                         onPress={() => void handleManualVerifyStk()}
                         style={[
                           styles.checkoutSubmitBtn,
-                          { backgroundColor: '#047857' },
+                          { backgroundColor: '#059669' },
                           checkingStkStatus && { opacity: 0.6 },
                         ]}
                       >
                         <Text style={styles.checkoutSubmitText}>
-                          {checkingStkStatus ? 'Checking...' : 'Check Payment Status'}
+                          {checkingStkStatus ? 'Checking...' : 'Check status'}
                         </Text>
                       </Pressable>
                     ) : (
@@ -2162,14 +2291,14 @@ export function MessagesScreen() {
                       >
                         <Text style={styles.checkoutSubmitText}>
                           {processingPayment
-                            ? 'Sending M-Pesa Prompt...'
-                            : `Pay via M-Pesa · ${formatCurrency(checkoutTarget.amountKes, currency)}`}
+                            ? 'Waiting for the user...'
+                            : `Continue · ${formatCurrency(checkoutTarget.amountKes, currency)}`}
                         </Text>
                       </Pressable>
                     )}
                   </View>
                 </>
-              )}
+              ) : null}
             </ScrollView>
           </View>
         </KeyboardAvoidingView>
@@ -2382,12 +2511,12 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   chatHeader: {
-    minHeight: 68,
+    minHeight: 64,
     paddingHorizontal: 10,
     paddingVertical: 8,
-    backgroundColor: 'rgba(255,255,255,0.84)',
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255,255,255,0.9)',
+    backgroundColor: Platform.OS === 'ios' ? 'rgba(255,255,255,0.88)' : 'rgba(255,255,255,0.96)',
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: 'rgba(53,25,35,0.10)',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -2675,23 +2804,23 @@ const styles = StyleSheet.create({
     maxWidth: '80%',
     paddingHorizontal: 14,
     paddingVertical: 9,
-    borderRadius: 18,
-    shadowColor: '#000',
-    shadowOpacity: 0.04,
-    shadowRadius: 4,
+    borderRadius: 20,
+    shadowColor: '#25131F',
+    shadowOpacity: 0.05,
+    shadowRadius: 5,
     shadowOffset: { width: 0, height: 1 },
     elevation: 1,
   },
   bubbleMine: {
-    backgroundColor: '#C13F69',
+    backgroundColor: '#D44777',
     borderWidth: 0,
-    borderBottomRightRadius: 4,
+    borderBottomRightRadius: 5,
   },
   bubbleOther: {
-    backgroundColor: '#EFEAEF',
-    borderWidth: 1,
-    borderColor: '#E2D8DD',
-    borderBottomLeftRadius: 4,
+    backgroundColor: '#FFFFFF',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: '#E6DCE0',
+    borderBottomLeftRadius: 5,
   },
   bookingRefLabel: {
     fontSize: 10,
@@ -3091,18 +3220,54 @@ const styles = StyleSheet.create({
     backgroundColor: C.roseDark,
     borderColor: C.roseDark,
   },
-  messageInput: {
+  inputPillWrap: {
     flex: 1,
     minWidth: 0,
     minHeight: 42,
-    maxHeight: 116,
+    flexDirection: 'row',
+    alignItems: 'flex-end',
     borderRadius: 21,
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: '#D8CBD1',
-    paddingHorizontal: 15,
-    paddingTop: Platform.OS === 'ios' ? 11 : 9,
-    paddingBottom: Platform.OS === 'ios' ? 11 : 9,
+    borderColor: '#DED4D8',
+    paddingLeft: 14,
+    paddingRight: 6,
+  },
+  inputPillWrapFocused: {
+    borderColor: C.roseButton,
+  },
+  emojiToggleBtn: {
+    width: 34,
+    height: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  emojiTray: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingBottom: 2,
+    paddingRight: 8,
+  },
+  emojiChip: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: '#FFFFFF',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: '#E5DCE0',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  emojiText: {
+    fontSize: 19,
+  },
+  messageInput: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: 40,
+    maxHeight: 112,
+    paddingVertical: Platform.OS === 'ios' ? 10 : 8,
     fontSize: 15,
     lineHeight: 20,
     color: '#1C1619',
@@ -3237,92 +3402,93 @@ const styles = StyleSheet.create({
     height: '80%',
   },
 
-  // Pay Req Sheet
+  // Pay Req Sheet (clean minimal iOS modal)
   payReqSheet: {
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
+    backgroundColor: '#FFFFFF',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
     maxHeight: '90%',
     overflow: 'hidden',
   },
   payReqHeader: {
-    paddingHorizontal: 18,
+    paddingHorizontal: 20,
     paddingVertical: 16,
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255,255,255,0.1)',
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: '#EAE2E6',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    backgroundColor: '#FFFFFF',
   },
   payReqIconBox: {
-    width: 42,
-    height: 42,
-    borderRadius: 14,
-    backgroundColor: 'rgba(228,62,122,0.18)',
-    borderWidth: 1,
-    borderColor: 'rgba(241,125,165,0.28)',
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: '#F7EEF1',
     alignItems: 'center',
     justifyContent: 'center',
   },
   payReqTitle: {
-    fontSize: 17,
+    fontSize: 16.5,
     fontWeight: '700',
-    color: '#FFFFFF',
+    color: '#1C1619',
   },
   payReqSub: {
     fontSize: 12,
-    color: 'rgba(255,255,255,0.65)',
+    color: '#6E6368',
+    marginTop: 1,
   },
   payReqCloseBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: 'rgba(255,255,255,0.1)',
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: '#F4F1F2',
     alignItems: 'center',
     justifyContent: 'center',
   },
   payReqBody: {
-    padding: 18,
+    padding: 20,
   },
   payReqLabel: {
     fontSize: 12,
     fontWeight: '600',
-    color: 'rgba(255,255,255,0.8)',
+    color: '#5C5055',
     marginBottom: 8,
   },
   payReqAmountBox: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    borderRadius: 18,
+    borderRadius: 14,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.16)',
-    backgroundColor: 'rgba(255,255,255,0.08)',
-    paddingHorizontal: 16,
+    borderColor: '#E4DCDF',
+    backgroundColor: '#FAF9FA',
+    paddingHorizontal: 14,
   },
   payReqAmountInput: {
     flex: 1,
-    height: 60,
-    fontSize: 28,
+    height: 54,
+    fontSize: 26,
     fontWeight: '700',
-    color: '#FFFFFF',
+    color: '#1C1619',
   },
   payReqCurrencyBadge: {
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 12,
-    backgroundColor: 'rgba(255,255,255,0.12)',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 10,
+    backgroundColor: '#EFE9EC',
   },
   payReqCurrencyText: {
     fontSize: 12,
     fontWeight: '700',
-    color: '#FFFFFF',
+    color: '#5C5055',
   },
   payReqBreakdown: {
     marginTop: 12,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
-    backgroundColor: 'rgba(255,255,255,0.06)',
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: '#E8E0E3',
+    backgroundColor: '#FAF9FA',
     padding: 14,
     gap: 8,
   },
@@ -3333,70 +3499,148 @@ const styles = StyleSheet.create({
   },
   breakdownLabel: {
     fontSize: 12,
-    color: 'rgba(255,255,255,0.6)',
+    color: '#6E6368',
   },
   breakdownValue: {
     fontSize: 12,
     fontWeight: '700',
-    color: '#FFFFFF',
+    color: '#1C1619',
   },
   breakdownValueMuted: {
     fontSize: 12,
-    color: 'rgba(255,255,255,0.75)',
+    color: '#6E6368',
   },
   breakdownTotalRow: {
-    borderTopWidth: 1,
-    borderTopColor: 'rgba(255,255,255,0.1)',
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: '#E4DCDF',
     paddingTop: 8,
   },
   breakdownTotalLabel: {
     fontSize: 13.5,
     fontWeight: '700',
-    color: '#FFFFFF',
+    color: '#1C1619',
   },
   breakdownTotalValue: {
     fontSize: 14,
     fontWeight: '800',
-    color: '#FF8BB5',
+    color: C.roseButton,
   },
   breakdownDual: {
     fontSize: 10.5,
-    color: 'rgba(255,255,255,0.5)',
+    color: '#7A6F74',
+  },
+  presetOptionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 13,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#E8E0E3',
+    backgroundColor: '#FFFFFF',
+  },
+  presetOptionRowSelected: {
+    borderColor: C.roseButton,
+    backgroundColor: '#FCF6F8',
+  },
+  presetOptionText: {
+    flex: 1,
+    fontSize: 14,
+    fontWeight: '500',
+    color: '#2B2226',
+  },
+  presetOptionTextSelected: {
+    fontWeight: '600',
+    color: '#1C1619',
+  },
+  presetRadio: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    borderWidth: 1.5,
+    borderColor: '#CFC5C9',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#FFFFFF',
+  },
+  presetRadioSelected: {
+    borderColor: C.roseButton,
+    backgroundColor: C.roseButton,
+  },
+  waitingCard: {
+    borderRadius: 16,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: '#E8E0E3',
+    backgroundColor: '#FAF9FA',
+    paddingVertical: 22,
+    paddingHorizontal: 18,
+    alignItems: 'center',
+    gap: 10,
+  },
+  waitingTrack: {
+    width: 112,
+    height: 3,
+    borderRadius: 2,
+    backgroundColor: '#ECE4E8',
+    overflow: 'hidden',
+  },
+  waitingBar: {
+    width: 48,
+    height: 3,
+    borderRadius: 2,
+    backgroundColor: C.roseButton,
+  },
+  waitingTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#1C1619',
+    marginTop: 2,
+  },
+  waitingSub: {
+    fontSize: 12.5,
+    color: '#6E6368',
+    textAlign: 'center',
+    lineHeight: 18,
   },
   payReqNoteInput: {
     minHeight: 72,
-    borderRadius: 16,
+    borderRadius: 14,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.15)',
-    backgroundColor: 'rgba(255,255,255,0.08)',
+    borderColor: '#E4DCDF',
+    backgroundColor: '#FAF9FA',
     padding: 12,
-    color: '#FFFFFF',
+    color: '#1C1619',
     fontSize: 13.5,
     textAlignVertical: 'top',
   },
   bookingLinkPill: {
     paddingHorizontal: 12,
     paddingVertical: 8,
-    borderRadius: 12,
+    borderRadius: 10,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.18)',
-    backgroundColor: 'rgba(255,255,255,0.06)',
+    borderColor: '#E4DCDF',
+    backgroundColor: '#FFFFFF',
   },
   bookingLinkPillActive: {
-    borderColor: '#FF8BB5',
-    backgroundColor: 'rgba(244,46,133,0.28)',
+    borderColor: C.roseButton,
+    backgroundColor: '#FCF6F8',
   },
   bookingLinkText: {
     fontSize: 11.5,
-    color: '#FFFFFF',
+    color: '#5C5055',
     fontWeight: '600',
+  },
+  bookingLinkTextActive: {
+    color: C.roseButton,
   },
   payReqNotice: {
     marginTop: 14,
-    borderRadius: 14,
-    backgroundColor: 'rgba(244,166,192,0.1)',
-    borderWidth: 1,
-    borderColor: 'rgba(244,166,192,0.2)',
+    borderRadius: 12,
+    backgroundColor: '#FAF9FA',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: '#E8E0E3',
     padding: 12,
     flexDirection: 'row',
     gap: 8,
@@ -3404,7 +3648,7 @@ const styles = StyleSheet.create({
   payReqNoticeText: {
     flex: 1,
     fontSize: 11.5,
-    color: 'rgba(255,255,255,0.75)',
+    color: '#6E6368',
     lineHeight: 17,
   },
   payReqFooter: {
@@ -3415,85 +3659,89 @@ const styles = StyleSheet.create({
   payReqCancelBtn: {
     height: 46,
     paddingHorizontal: 18,
-    borderRadius: 99,
+    borderRadius: 12,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.2)',
+    borderColor: '#E4DCDF',
+    backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
   },
   payReqCancelText: {
-    color: 'rgba(255,255,255,0.85)',
-    fontSize: 13,
+    color: '#3A3034',
+    fontSize: 13.5,
     fontWeight: '600',
   },
   payReqSubmitBtn: {
     flex: 1,
     height: 46,
-    borderRadius: 99,
-    backgroundColor: '#EE4D88',
+    borderRadius: 12,
+    backgroundColor: C.roseButton,
     alignItems: 'center',
     justifyContent: 'center',
   },
   payReqSubmitText: {
     color: '#FFFFFF',
-    fontSize: 13.5,
-    fontWeight: '700',
+    fontSize: 14,
+    fontWeight: '600',
   },
 
   // Escrow Checkout Sheet
   checkoutSheet: {
     backgroundColor: '#FFFFFF',
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
     maxHeight: '90%',
     overflow: 'hidden',
   },
   checkoutHeader: {
-    backgroundColor: '#25131F',
-    paddingHorizontal: 18,
+    backgroundColor: '#FFFFFF',
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: '#EAE2E6',
+    paddingHorizontal: 20,
     paddingVertical: 15,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
   checkoutTitle: {
-    fontSize: 16,
+    fontSize: 16.5,
     fontWeight: '700',
-    color: '#FFFFFF',
+    color: '#1C1619',
   },
   checkoutSub: {
-    fontSize: 11.5,
-    color: 'rgba(255,255,255,0.75)',
+    fontSize: 12,
+    color: '#6E6368',
+    marginTop: 1,
   },
   checkoutBody: {
-    padding: 18,
+    padding: 20,
   },
   checkoutSummary: {
-    borderRadius: 18,
-    backgroundColor: '#FFF8FB',
-    borderWidth: 1,
-    borderColor: C.border,
+    borderRadius: 14,
+    backgroundColor: '#FAF9FA',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: '#E8E0E3',
     padding: 16,
     gap: 4,
     marginBottom: 14,
   },
   checkoutDesc: {
-    fontSize: 12.5,
-    color: C.muted,
+    fontSize: 13,
+    color: '#5C5055',
   },
   checkoutAmount: {
     fontSize: 24,
     fontWeight: '800',
-    color: C.inkDark,
+    color: '#1C1619',
   },
   checkoutDual: {
-    fontSize: 11.5,
-    color: C.muted,
+    fontSize: 12,
+    color: '#6E6368',
   },
   methodLabel: {
     fontSize: 12,
     fontWeight: '700',
-    color: C.inkDark,
+    color: '#1C1619',
     marginBottom: 8,
   },
   methodGrid: {
@@ -3503,35 +3751,36 @@ const styles = StyleSheet.create({
   methodBtn: {
     flex: 1,
     paddingVertical: 12,
-    borderRadius: 14,
+    borderRadius: 12,
     borderWidth: 1,
-    borderColor: C.border,
+    borderColor: '#E4DCDF',
     backgroundColor: '#FFFFFF',
     alignItems: 'center',
     gap: 6,
   },
   methodBtnActive: {
-    borderColor: C.roseBright,
-    backgroundColor: 'rgba(252,231,239,0.55)',
+    borderColor: C.roseButton,
+    backgroundColor: '#FCF6F8',
   },
   methodBtnText: {
     fontSize: 12,
-    color: C.inkDark,
+    color: '#1C1619',
   },
   mpesaInput: {
-    height: 44,
+    height: 46,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: C.border,
-    paddingHorizontal: 12,
-    fontSize: 14,
-    color: C.inkDark,
+    borderColor: '#E4DCDF',
+    backgroundColor: '#FAF9FA',
+    paddingHorizontal: 14,
+    fontSize: 15,
+    color: '#1C1619',
   },
   guaranteeBox: {
     marginTop: 14,
-    borderRadius: 14,
+    borderRadius: 12,
     backgroundColor: '#ECFDF5',
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: '#A7F3D0',
     padding: 12,
     flexDirection: 'row',
@@ -3550,29 +3799,30 @@ const styles = StyleSheet.create({
   },
   checkoutCancelBtn: {
     height: 46,
-    paddingHorizontal: 16,
-    borderRadius: 14,
+    paddingHorizontal: 18,
+    borderRadius: 12,
     borderWidth: 1,
-    borderColor: C.border,
+    borderColor: '#E4DCDF',
+    backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
   },
   checkoutCancelText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: C.inkDark,
+    fontSize: 13.5,
+    fontWeight: '600',
+    color: '#3A3034',
   },
   checkoutSubmitBtn: {
     flex: 1,
     height: 46,
-    borderRadius: 14,
-    backgroundColor: C.roseBright,
+    borderRadius: 12,
+    backgroundColor: C.roseButton,
     alignItems: 'center',
     justifyContent: 'center',
   },
   checkoutSubmitText: {
-    fontSize: 13,
-    fontWeight: '700',
+    fontSize: 14,
+    fontWeight: '600',
     color: '#FFFFFF',
   },
 });

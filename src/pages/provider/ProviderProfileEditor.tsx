@@ -24,6 +24,7 @@ import {
   getKenyaCityLabel,
 } from '../../services/marketplaceData';
 import { SafeImage } from '../../components/SafeImage';
+import { CherryLoading } from '../../components/CherryLoading';
 import {
   compressImageToDataUrl,
   generateId,
@@ -80,13 +81,7 @@ export function ProviderProfileEditor() {
   ]);
 
   if (!activeProvider) {
-    return (
-      <div className="bg-white border border-[#EFE0E7] rounded-2xl p-10 text-center">
-        <p className="font-display text-2xl font-semibold text-[#25131F]">
-          Loading companion profile...
-        </p>
-      </div>
-    );
+    return <CherryLoading message="Loading companion profile" />;
   }
 
   const handlePrimaryAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -590,7 +585,7 @@ export function ProviderProfileEditor() {
                   required
                   min={1}
                   max={1000000}
-                  step={100}
+                  step={1}
                   value={rateKes}
                   onChange={(event) => setRateKes(event.target.value)}
                   placeholder="e.g. 5,000"

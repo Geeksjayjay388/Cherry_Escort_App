@@ -1,8 +1,10 @@
 import React, { useEffect, useRef } from 'react';
 import {
+  AccessibilityInfo,
   Animated,
   Easing,
   Image,
+  Platform,
   Pressable,
   ScrollView,
   StyleProp,
@@ -13,7 +15,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
-import Svg, { Path } from 'react-native-svg';
+import Svg, { Circle, Path } from 'react-native-svg';
 import * as Haptics from 'expo-haptics';
 import {
   AlertTriangle,
@@ -96,44 +98,177 @@ export function GoogleGIcon({ size = 18 }: { size?: number }) {
   );
 }
 
-/**
- * Exact replication of src/App.tsx lines 141-147 loading screen:
- * #FFF9FA background, 128x128 spinning ring (#FCE7EF/45 + top border #F42E85),
- * 80x80 cherry.png inside, and subtle caption below.
- */
+const AnimatedCircle = Animated.createAnimatedComponent(Circle);
+const AnimatedPath = Animated.createAnimatedComponent(Path);
+
+export function useReducedMotion(): boolean {
+  const [reduced, setReduced] = React.useState(false);
+  useEffect(() => {
+    let active = true;
+    AccessibilityInfo.isReduceMotionEnabled()
+      .then((value) => {
+        if (active) setReduced(Boolean(value));
+      })
+      .catch(() => {});
+    const sub = AccessibilityInfo.addEventListener?.('reduceMotionChanged', (value) => {
+      setReduced(Boolean(value));
+    });
+    return () => {
+      active = false;
+      sub?.remove?.();
+    };
+  }, []);
+  return reduced;
+}
+
+export function PaymentSuccessCheck({
+  title = 'Payment confirmed',
+  subtitle = 'Funds are secured in Cherry escrow.',
+  amountLabel,
+}: {
+  title?: string;
+  subtitle?: string;
+  amountLabel?: string;
+}) {
+  const reduced = useReducedMotion();
+  const scale = useRef(new Animated.Value(reduced ? 1 : 0.82)).current;
+  const opacity = useRef(new Animated.Value(reduced ? 1 : 0)).current;
+  const circleOffset = useRef(new Animated.Value(reduced ? 0 : 145)).current;
+  const pathOffset = useRef(new Animated.Value(reduced ? 0 : 34)).current;
+
+  useEffect(() => {
+    if (reduced) {
+      scale.setValue(1);
+      opacity.setValue(1);
+      circleOffset.setValue(0);
+      pathOffset.setValue(0);
+      return;
+    }
+    Animated.parallel([
+      Animated.spring(scale, {
+        toValue: 1,
+        friction: 7,
+        tension: 120,
+        useNativeDriver: true,
+      }),
+      Animated.timing(opacity, {
+        toValue: 1,
+        duration: 240,
+        useNativeDriver: true,
+      }),
+      Animated.timing(circleOffset, {
+        toValue: 0,
+        duration: 420,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: false,
+      }),
+      Animated.sequence([
+        Animated.delay(240),
+        Animated.timing(pathOffset, {
+          toValue: 0,
+          duration: 300,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: false,
+        }),
+      ]),
+    ]).start();
+  }, [circleOffset, opacity, pathOffset, reduced, scale]);
+
+  return (
+    <View style={styles.checkContainer}>
+      <Animated.View style={[styles.checkCircleBg, { opacity, transform: [{ scale }] }]}>
+        <Svg width={52} height={52} viewBox="0 0 52 52" fill="none">
+          <AnimatedCircle
+            cx={26}
+            cy={26}
+            r={23}
+            stroke={C.emerald}
+            strokeWidth={2.8}
+            strokeDasharray="145"
+            strokeDashoffset={circleOffset}
+          />
+          <AnimatedPath
+            d="M15.5 26.8L22.6 33.9L36.8 19.2"
+            stroke={C.emerald}
+            strokeWidth={3.2}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeDasharray="34"
+            strokeDashoffset={pathOffset}
+          />
+        </Svg>
+      </Animated.View>
+      <Text style={styles.checkTitle}>{title}</Text>
+      {amountLabel ? <Text style={styles.checkAmount}>{amountLabel}</Text> : null}
+      <Text style={styles.checkSubtitle}>{subtitle}</Text>
+    </View>
+  );
+}
+
 export function CherryLoadingScreen({
-  message = 'Loading Kenya-wide marketplace...',
+  message = 'Refreshing your feed',
 }: {
   message?: string;
 }) {
-  const spinAnim = useRef(new Animated.Value(0)).current;
+  const reduced = useReducedMotion();
+  const breatheAnim = useRef(new Animated.Value(reduced ? 1 : 0.78)).current;
+  const barAnim = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
-    const loop = Animated.loop(
-      Animated.timing(spinAnim, {
+    if (reduced) {
+      breatheAnim.setValue(1);
+      barAnim.setValue(0.5);
+      return;
+    }
+    const breatheLoop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(breatheAnim, {
+          toValue: 1,
+          duration: 900,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: true,
+        }),
+        Animated.timing(breatheAnim, {
+          toValue: 0.72,
+          duration: 900,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: true,
+        }),
+      ])
+    );
+    const barLoop = Animated.loop(
+      Animated.timing(barAnim, {
         toValue: 1,
-        duration: 1050,
-        easing: Easing.linear,
+        duration: 1250,
+        easing: Easing.inOut(Easing.cubic),
         useNativeDriver: true,
       })
     );
-    loop.start();
-    return () => loop.stop();
-  }, [spinAnim]);
+    breatheLoop.start();
+    barLoop.start();
+    return () => {
+      breatheLoop.stop();
+      barLoop.stop();
+    };
+  }, [barAnim, breatheAnim, reduced]);
 
-  const rotate = spinAnim.interpolate({
+  const barTranslate = barAnim.interpolate({
     inputRange: [0, 1],
-    outputRange: ['0deg', '360deg'],
+    outputRange: [-56, 112],
   });
 
   return (
     <View style={styles.loaderScreen}>
-      <View style={styles.loaderRingWrapper}>
-        <Animated.View style={[styles.loaderSpinRing, { transform: [{ rotate }] }]} />
+      <Animated.View style={{ opacity: breatheAnim, alignItems: 'center' }}>
         <Image
-          source={require('../../assets/cherry.png')}
-          style={styles.loaderCherryLogo}
+          source={require('../../assets/Cherry-Brand-Dark-Aligned.png')}
+          style={styles.loaderWordmark}
           resizeMode="contain"
+        />
+      </Animated.View>
+      <View style={styles.loaderTrack}>
+        <Animated.View
+          style={[styles.loaderBar, { transform: [{ translateX: barTranslate }] }]}
         />
       </View>
       <Text style={styles.loaderCaption}>{message}</Text>
@@ -459,6 +594,95 @@ export function TopHeader({
   );
 }
 
+function SlidingTabRow({
+  tabs,
+  activeIndex,
+  onSelect,
+}: {
+  tabs: Array<{
+    id: string;
+    label: string;
+    icon: (color: string) => React.ReactNode;
+    badge?: number;
+  }>;
+  activeIndex: number;
+  onSelect: (id: string) => void;
+}) {
+  const reduced = useReducedMotion();
+  const [rowWidth, setRowWidth] = React.useState(0);
+  const indicatorX = useRef(new Animated.Value(0)).current;
+  const tabWidth = tabs.length > 0 && rowWidth > 0 ? rowWidth / tabs.length : 0;
+
+  useEffect(() => {
+    if (tabWidth <= 0 || activeIndex < 0) return;
+    const target = activeIndex * tabWidth;
+    if (reduced) {
+      indicatorX.setValue(target);
+      return;
+    }
+    Animated.spring(indicatorX, {
+      toValue: target,
+      friction: 9,
+      tension: 130,
+      useNativeDriver: true,
+    }).start();
+  }, [activeIndex, indicatorX, reduced, tabWidth]);
+
+  return (
+    <View
+      style={styles.tabRow}
+      onLayout={(e) => {
+        const w = e.nativeEvent.layout.width;
+        if (Math.abs(w - rowWidth) > 0.5) {
+          setRowWidth(w);
+          if (activeIndex >= 0 && tabs.length > 0) {
+            indicatorX.setValue((w / tabs.length) * activeIndex);
+          }
+        }
+      }}
+    >
+      {tabWidth > 0 && activeIndex >= 0 ? (
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            styles.slidingTabIndicator,
+            {
+              width: tabWidth,
+              transform: [{ translateX: indicatorX }],
+            },
+          ]}
+        />
+      ) : null}
+      {tabs.map((tab, idx) => {
+        const active = idx === activeIndex;
+        const col = active ? C.roseButton : C.muted;
+        return (
+          <Pressable
+            key={tab.id}
+            onPress={() => {
+              triggerSelectionHaptic();
+              onSelect(tab.id);
+            }}
+            style={({ pressed }) => [styles.tabItem, pressed && styles.tabItemPressed]}
+          >
+            <View style={styles.tabIconWrap}>
+              {tab.icon(col)}
+              {Boolean(tab.badge && tab.badge > 0) && (
+                <View style={styles.tabBadge}>
+                  <Text style={styles.tabBadgeText}>{tab.badge! > 9 ? '9+' : tab.badge}</Text>
+                </View>
+              )}
+            </View>
+            <Text style={[styles.tabLabel, active && styles.tabLabelActive]} numberOfLines={1}>
+              {tab.label}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
 export function FloatingBottomTabBar() {
   const insets = useSafeAreaInsets();
   const {
@@ -581,35 +805,15 @@ export function FloatingBottomTabBar() {
       { id: 'profile', label: 'Profile', icon: (col) => <User size={19} color={col} /> },
     ];
 
+    const provActiveIdx = provTabs.findIndex((t) => t.id === providerRoute);
     return (
       <View style={[styles.floatingDockWrapper, { bottom: bottomOffset }]} pointerEvents="box-none">
-        <View style={[styles.floatingPill, styles.tabRow]}>
-          {provTabs.map((tab) => {
-            const active = providerRoute === tab.id;
-            const col = active ? C.roseButton : C.muted;
-            return (
-              <Pressable
-                key={tab.id}
-                onPress={() => {
-                  triggerSelectionHaptic();
-                  navigateProvider(tab.id);
-                }}
-                style={[styles.tabItem, active && styles.tabItemActive]}
-              >
-                <View style={styles.tabIconWrap}>
-                  {tab.icon(col)}
-                  {Boolean(tab.badge && tab.badge > 0) && (
-                    <View style={styles.tabBadge}>
-                      <Text style={styles.tabBadgeText}>{tab.badge! > 9 ? '9+' : tab.badge}</Text>
-                    </View>
-                  )}
-                </View>
-                <Text style={[styles.tabLabel, active && styles.tabLabelActive]} numberOfLines={1}>
-                  {tab.label}
-                </Text>
-              </Pressable>
-            );
-          })}
+        <View style={styles.floatingPill}>
+          <SlidingTabRow
+            tabs={provTabs}
+            activeIndex={provActiveIdx}
+            onSelect={(id) => navigateProvider(id as ProviderRoute)}
+          />
         </View>
       </View>
     );
@@ -637,36 +841,18 @@ export function FloatingBottomTabBar() {
     { id: 'profile', label: 'Profile', icon: (col) => <User size={19} color={col} /> },
   ];
 
+  const clientActiveIdx = clientTabs.findIndex(
+    (t) => clientRoute === t.id || (t.id === 'explore' && clientRoute === 'provider-detail')
+  );
+
   return (
     <View style={[styles.floatingDockWrapper, { bottom: bottomOffset }]} pointerEvents="box-none">
-      <View style={[styles.floatingPill, styles.tabRow]}>
-        {clientTabs.map((tab) => {
-          const active =
-            clientRoute === tab.id || (tab.id === 'explore' && clientRoute === 'provider-detail');
-          const col = active ? C.roseButton : C.muted;
-          return (
-            <Pressable
-              key={tab.id}
-              onPress={() => {
-                triggerSelectionHaptic();
-                navigateClient(tab.id);
-              }}
-              style={[styles.tabItem, active && styles.tabItemActive]}
-            >
-              <View style={styles.tabIconWrap}>
-                {tab.icon(col)}
-                {Boolean(tab.badge && tab.badge > 0) && (
-                  <View style={styles.tabBadge}>
-                    <Text style={styles.tabBadgeText}>{tab.badge! > 9 ? '9+' : tab.badge}</Text>
-                  </View>
-                )}
-              </View>
-              <Text style={[styles.tabLabel, active && styles.tabLabelActive]} numberOfLines={1}>
-                {tab.label}
-              </Text>
-            </Pressable>
-          );
-        })}
+      <View style={styles.floatingPill}>
+        <SlidingTabRow
+          tabs={clientTabs}
+          activeIndex={clientActiveIdx}
+          onSelect={(id) => navigateClient(id as ClientRoute)}
+        />
       </View>
     </View>
   );
@@ -771,35 +957,65 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 24,
+    gap: 18,
   },
-  loaderRingWrapper: {
-    width: 128,
-    height: 128,
-    alignItems: 'center',
-    justifyContent: 'center',
+  loaderWordmark: {
+    width: 170,
+    height: 46,
   },
-  loaderSpinRing: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    borderRadius: 64,
-    borderWidth: 3,
-    borderColor: 'rgba(252, 231, 239, 0.45)',
-    borderTopColor: '#F42E85',
+  loaderTrack: {
+    width: 112,
+    height: 2.5,
+    borderRadius: 99,
+    backgroundColor: '#ECE3E7',
+    overflow: 'hidden',
   },
-  loaderCherryLogo: {
-    width: 80,
-    height: 80,
+  loaderBar: {
+    width: 56,
+    height: 2.5,
+    borderRadius: 99,
+    backgroundColor: '#C13F69',
   },
   loaderCaption: {
-    marginTop: 18,
     fontSize: 13,
     fontWeight: '500',
-    color: '#6B5362',
-    letterSpacing: 0.2,
+    color: '#75686F',
+    letterSpacing: -0.1,
     textAlign: 'center',
+  },
+  checkContainer: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 22,
+    paddingHorizontal: 16,
+    gap: 8,
+  },
+  checkCircleBg: {
+    width: 78,
+    height: 78,
+    borderRadius: 39,
+    backgroundColor: '#ECFDF5',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 4,
+  },
+  checkTitle: {
+    fontSize: 17,
+    fontWeight: '600',
+    color: C.ink,
+    letterSpacing: -0.3,
+  },
+  checkAmount: {
+    fontSize: 20,
+    fontWeight: '700',
+    color: C.emerald,
+  },
+  checkSubtitle: {
+    fontSize: 13,
+    color: '#75686F',
+    textAlign: 'center',
+    lineHeight: 19,
+    maxWidth: 260,
   },
   switchTrack: {
     width: 48,
@@ -976,38 +1192,51 @@ const styles = StyleSheet.create({
   },
   floatingDockWrapper: {
     position: 'absolute',
-    left: 12,
-    right: 12,
+    left: 14,
+    right: 14,
     alignItems: 'center',
     zIndex: 40,
   },
   floatingPill: {
     width: '100%',
-    backgroundColor: 'rgba(255,255,255,0.96)',
-    borderRadius: 28,
-    borderWidth: 1,
-    borderColor: '#EADCE2',
+    backgroundColor: Platform.OS === 'ios' ? 'rgba(255,255,255,0.88)' : 'rgba(255,255,255,0.95)',
+    borderRadius: 24,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(53,25,35,0.10)',
     paddingHorizontal: 6,
     paddingVertical: 6,
     shadowColor: '#25131F',
-    shadowOpacity: 0.14,
-    shadowRadius: 18,
-    shadowOffset: { width: 0, height: 8 },
-    elevation: 10,
+    shadowOpacity: 0.10,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 8,
   },
   tabRow: {
+    position: 'relative',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
+  slidingTabIndicator: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+    borderRadius: 18,
+    backgroundColor: 'rgba(193,63,105,0.10)',
+  },
   tabItem: {
     flex: 1,
-    minHeight: 50,
-    borderRadius: 22,
+    minHeight: 48,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 3,
     paddingHorizontal: 4,
+  },
+  tabItemPressed: {
+    opacity: 0.72,
+    transform: [{ scale: 0.96 }],
   },
   adminScrollContent: {
     flexDirection: 'row',
@@ -1017,15 +1246,15 @@ const styles = StyleSheet.create({
   },
   adminTabItem: {
     minWidth: 74,
-    minHeight: 48,
-    borderRadius: 20,
+    minHeight: 46,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 3,
     paddingHorizontal: 8,
   },
   tabItemActive: {
-    backgroundColor: '#F7E9ED',
+    backgroundColor: 'rgba(193,63,105,0.10)',
   },
   tabIconWrap: {
     position: 'relative',
@@ -1037,7 +1266,7 @@ const styles = StyleSheet.create({
     minWidth: 16,
     height: 16,
     borderRadius: 8,
-    backgroundColor: '#F42E85',
+    backgroundColor: '#DC2626',
     paddingHorizontal: 3,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1047,16 +1276,17 @@ const styles = StyleSheet.create({
   tabBadgeText: {
     color: '#FFFFFF',
     fontSize: 9,
-    fontWeight: '800',
+    fontWeight: '700',
   },
   tabLabel: {
     fontSize: 10,
-    fontWeight: '600',
-    color: '#7D6976',
+    fontWeight: '500',
+    color: '#75686F',
+    letterSpacing: -0.1,
   },
   tabLabelActive: {
-    color: '#C13F69',
-    fontWeight: '700',
+    color: '#B1325C',
+    fontWeight: '600',
   },
   bannerOverlay: {
     position: 'absolute',

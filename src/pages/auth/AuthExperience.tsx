@@ -14,6 +14,7 @@ import {
   NAIROBI_NEIGHBORHOODS,
 } from '../../services/marketplaceData';
 import { SafeImage } from '../../components/SafeImage';
+import { CherryLoading } from '../../components/CherryLoading';
 
 export function AuthExperience() {
   const {
@@ -111,15 +112,7 @@ export function AuthExperience() {
   // Step 2: Authenticated via Google, create Cherry Client or Companion profile
   if (firebaseUser && needsOnboarding) {
     if (savingOnboarding) {
-      return (
-        <div className="min-h-screen bg-[#FFF9FA] flex flex-col items-center justify-center gap-4 px-4">
-          <div className="relative flex h-32 w-32 items-center justify-center">
-            <div className="absolute inset-0 rounded-full border-[3px] border-[#FCE7EF]/55 border-t-[#F42E85] animate-spin" />
-            <img src="/cherry.png" alt="Cherry" className="h-20 w-20 object-contain" />
-          </div>
-          <p className="text-sm font-medium text-[#6B5362]">Creating your Cherry profile…</p>
-        </div>
-      );
+      return <CherryLoading fullScreen message="Saving your profile" />;
     }
 
     return (

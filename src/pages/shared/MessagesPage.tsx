@@ -39,6 +39,7 @@ import { useCherry } from '../../hooks/useCherry';
 import { useBackOverlay } from '../../hooks/useBackOverlay';
 import { SafeImage } from '../../components/SafeImage';
 import { ChatAttachment } from '../../components/ChatAttachment';
+import { PaymentSuccessCheck } from '../../components/PaymentSuccessCheck';
 import { useChatCall } from '../../hooks/useChatCall';
 import { PaymentRequest } from '../../types';
 import { isValidKenyanPhone } from '../../utils/mpesa';
@@ -60,6 +61,15 @@ const QUICK_REPLIES_PROVIDER = [
   'Hello! Thanks for reaching out on Cherry.',
   'I am available — let us confirm the venue and time.',
   'Once we agree, I can send an escrow payment request right here.',
+];
+
+const ESCROW_PRESET_DESCRIPTIONS = [
+  'Standard companionship booking',
+  'Dinner & social companion',
+  'Evening out or event',
+  'Weekend getaway',
+  'Private time reservation',
+  'Booking deposit',
 ];
 
 export function MessagesPage() {
@@ -230,6 +240,7 @@ export function MessagesPage() {
   const [mpesaPhone, setMpesaPhone] = useState('');
   const [processingPayment, setProcessingPayment] = useState(false);
   const [pendingStkTxId, setPendingStkTxId] = useState<string | null>(null);
+  const [paymentSucceeded, setPaymentSucceeded] = useState(false);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const [checkoutErrorStatus, setCheckoutErrorStatus] = useState<'cancelled' | 'failed' | null>(null);
   const [checkingStkStatus, setCheckingStkStatus] = useState(false);
@@ -783,7 +794,7 @@ export function MessagesPage() {
     setReqDescription(
       activeConvBooking
         ? `${activeConvBooking.serviceTitle} (${activeConvBooking.referenceCode})`
-        : ''
+        : ESCROW_PRESET_DESCRIPTIONS[0]
     );
     setReqBookingId(activeConvBooking?.id ?? '');
     setPayReqModalOpen(true);
@@ -814,21 +825,44 @@ export function MessagesPage() {
     }
   };
 
+  const successCloseTimerRef = useRef<number | null>(null);
+
   const resetCheckoutModal = () => {
+    if (successCloseTimerRef.current !== null) {
+      window.clearTimeout(successCloseTimerRef.current);
+      successCloseTimerRef.current = null;
+    }
     setCheckoutTarget(null);
     setPendingStkTxId(null);
+    setPaymentSucceeded(false);
     setCheckoutError(null);
     setCheckoutErrorStatus(null);
     setCheckingStkStatus(false);
   };
 
+  useEffect(() => () => {
+    if (successCloseTimerRef.current !== null) window.clearTimeout(successCloseTimerRef.current);
+  }, []);
+
+  const triggerConfirmedSuccess = (message: string) => {
+    setPendingStkTxId(null);
+    setCheckoutError(null);
+    setCheckoutErrorStatus(null);
+    setPaymentSucceeded(true);
+    pushToast({ title: 'Payment confirmed', description: message, variant: 'success' });
+    if (successCloseTimerRef.current !== null) window.clearTimeout(successCloseTimerRef.current);
+    successCloseTimerRef.current = window.setTimeout(() => {
+      resetCheckoutModal();
+    }, 2200);
+  };
+
   useEffect(() => {
-    if (!checkoutTarget) return;
+    if (!checkoutTarget || paymentSucceeded) return;
     const live = paymentRequests.find((p) => p.id === checkoutTarget.id);
     if (live && live.status === 'held_in_escrow') {
-      resetCheckoutModal();
+      triggerConfirmedSuccess('Funds are secured in Cherry escrow.');
     }
-  }, [checkoutTarget, paymentRequests]);
+  }, [checkoutTarget, paymentRequests, paymentSucceeded]);
 
   useEffect(() => {
     if (!pendingStkTxId || !checkoutTarget) return;
@@ -839,8 +873,7 @@ export function MessagesPage() {
       const res = await verifyMpesaStkTransaction(pendingStkTxId);
       if (cancelled) return;
       if (res.status === 'completed') {
-        pushToast({ title: 'Payment confirmed', description: res.message, variant: 'success' });
-        resetCheckoutModal();
+        triggerConfirmedSuccess(res.message);
       } else if (res.status === 'cancelled' || res.status === 'failed') {
         const finalStatus = res.status === 'cancelled' ? 'cancelled' : 'failed';
         setPendingStkTxId(null);
@@ -898,8 +931,7 @@ export function MessagesPage() {
     try {
       const res = await verifyMpesaStkTransaction(pendingStkTxId);
       if (res.status === 'completed') {
-        pushToast({ title: 'Payment confirmed', description: res.message, variant: 'success' });
-        resetCheckoutModal();
+        triggerConfirmedSuccess(res.message);
       } else if (res.status === 'cancelled' || res.status === 'failed') {
         const finalStatus = res.status === 'cancelled' ? 'cancelled' : 'failed';
         setPendingStkTxId(null);
@@ -912,7 +944,7 @@ export function MessagesPage() {
           }));
         }
       } else {
-        setCheckoutError('Still waiting for M-Pesa PIN confirmation. Enter your PIN on your phone and check again.');
+        setCheckoutError(null);
       }
     } finally {
       setCheckingStkStatus(false);
@@ -2282,44 +2314,42 @@ export function MessagesPage() {
 
       {/* Companion Modal: Request Payment in Chat */}
       {payReqModalOpen && currentConv && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#11090E]/75 backdrop-blur-md p-2 sm:p-4 pb-[calc(0.5rem+env(safe-area-inset-bottom))]">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#180E14]/55 backdrop-blur-sm p-2 sm:p-4 pb-[calc(0.5rem+env(safe-area-inset-bottom))]">
           <form
             onSubmit={handleSubmitPaymentRequest}
             role="dialog"
             aria-modal="true"
             aria-labelledby="payment-request-title"
-            className="w-full sm:max-w-lg max-h-[min(92dvh,720px)] overflow-y-auto bg-gradient-to-br from-[#2A1722]/95 via-[#21131C]/95 to-[#351923]/95 text-white rounded-t-[28px] sm:rounded-[28px] border border-white/20 shadow-[0_30px_100px_rgba(0,0,0,0.5)] backdrop-blur-2xl"
+            className="cherry-sheet-enter w-full sm:max-w-md max-h-[min(92dvh,720px)] overflow-y-auto bg-white text-[#351923] rounded-t-2xl sm:rounded-2xl border border-[#EEE6E9] shadow-[0_24px_70px_rgba(37,19,31,0.22)]"
           >
-            <div className="sticky top-0 z-10 px-5 sm:px-7 py-5 border-b border-white/10 bg-[#25131F]/80 backdrop-blur-xl flex items-center justify-between">
+            <div className="sticky top-0 z-10 px-5 py-4 border-b border-[#EFE8EB] bg-white/95 backdrop-blur-xl flex items-center justify-between">
               <div className="flex items-center gap-3 min-w-0">
-                <div className="w-11 h-11 rounded-2xl bg-[#E43E7A]/15 border border-[#F17DA5]/25 text-[#FF8BB5] flex items-center justify-center shrink-0">
-                  <Wallet className="w-5 h-5" />
-                </div>
+                <img src="/cherry.png" alt="Cherry" className="h-8 w-8 object-contain shrink-0" />
                 <div className="min-w-0">
-                  <h3 id="payment-request-title" className="text-lg font-semibold text-white">
-                    Request payment
+                  <h3 id="payment-request-title" className="text-base font-semibold text-[#351923]">
+                    Request escrow payment
                   </h3>
-                  <p className="text-xs text-white/65 truncate">
-                    Send a secure request to {currentConv.clientName}
+                  <p className="text-xs text-[#75686F] truncate">
+                    Select a description and enter the agreed amount for {currentConv.clientName}.
                   </p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setPayReqModalOpen(false)}
-                className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-full text-white/70 hover:bg-white/10"
+                className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-full text-[#75686F] hover:bg-[#F5F0F2]"
                 aria-label="Close"
               >
                 <X className="w-4.5 h-4.5" />
               </button>
             </div>
 
-            <div className="p-5 sm:p-7 space-y-5">
+            <div className="p-5 space-y-5">
               <div>
-                <label htmlFor="payment-request-amount" className="block text-xs font-semibold text-white/80 mb-2">
-                  Amount requested
+                <label htmlFor="payment-request-amount" className="block text-xs font-semibold text-[#4A3B42] mb-1.5">
+                  Amount ({currency})
                 </label>
-                <div className="flex items-center gap-3 rounded-[18px] border border-white/15 bg-white/[0.08] px-4 focus-within:border-[#F17DA5]/70 focus-within:ring-2 focus-within:ring-[#E43E7A]/20 backdrop-blur-xl">
+                <div className="flex items-center gap-3 rounded-xl border border-[#E2D8DC] bg-[#FAF8F9] px-3.5 focus-within:border-[#C13F69] focus-within:bg-white focus-within:ring-2 focus-within:ring-[#C13F69]/15">
                   <input
                     id="payment-request-amount"
                     type="number"
@@ -2329,64 +2359,75 @@ export function MessagesPage() {
                     value={reqAmountInput}
                     onChange={(e) => setReqAmountInput(e.target.value)}
                     aria-label={`Amount in ${currency}`}
-                    className="w-full h-16 bg-transparent text-3xl font-semibold text-white tabular-nums placeholder:text-white/35 focus:outline-none"
+                    className="w-full h-12 bg-transparent text-2xl font-semibold text-[#351923] tabular-nums placeholder:text-[#B5A8AE] focus:outline-none"
                   />
-                  <span className="shrink-0 rounded-xl bg-white/10 border border-white/15 px-3 py-2 text-xs font-semibold text-white/85">
+                  <span className="shrink-0 text-xs font-semibold text-[#75686F]">
                     {currency}
                   </span>
                 </div>
                 {parsedReqAmountKes > 0 && (
-                  <div className="mt-3 rounded-[18px] border border-white/10 bg-white/[0.055] p-4 space-y-3 backdrop-blur-xl">
-                    <div className="flex items-center justify-between gap-3 text-xs">
-                      <span className="text-white/60">Client pays</span>
-                      <span className="font-semibold text-white tabular-nums">
-                        {formatCurrency(parsedReqAmountKes, currency)}
-                      </span>
+                  <div className="mt-2.5 rounded-xl bg-[#FAF8F9] border border-[#EFE8EB] px-3.5 py-3 space-y-1.5 text-xs">
+                    <div className="flex items-center justify-between text-[#75686F]">
+                      <span>Cherry fee (10%)</span>
+                      <span className="tabular-nums">{formatCurrency(Math.round(parsedReqAmountKes * 0.1), currency)}</span>
                     </div>
-                    <div className="flex items-center justify-between gap-3 text-xs">
-                      <span className="text-white/60">Cherry service fee (10%)</span>
-                      <span className="text-white/75 tabular-nums">
-                        {formatCurrency(Math.round(parsedReqAmountKes * 0.1), currency)}
-                      </span>
-                    </div>
-                    <div className="border-t border-white/10 pt-3 flex items-center justify-between gap-3 text-sm">
-                      <span className="font-semibold text-white">Estimated payout</span>
-                      <span className="font-semibold text-[#FF8BB5] tabular-nums">
+                    <div className="flex items-center justify-between font-semibold text-[#351923]">
+                      <span>Your payout</span>
+                      <span className="text-[#9F3154] tabular-nums">
                         {formatCurrency(parsedReqAmountKes - Math.round(parsedReqAmountKes * 0.1), currency)}
                       </span>
                     </div>
-                    <p className="text-[10px] text-white/50 tabular-nums">
-                      {formatCurrencyDual(parsedReqAmountKes, currency)}
-                    </p>
                   </div>
                 )}
               </div>
 
               <div>
-                <label htmlFor="payment-request-note" className="block text-xs font-semibold text-white/80 mb-1.5">
-                  What is this request for?
-                </label>
-                <textarea
-                  id="payment-request-note"
-                  rows={2}
-                  required
-                  value={reqDescription}
-                  onChange={(e) => setReqDescription(e.target.value)}
-                  placeholder="Add an agreed service or booking note"
-                  className="w-full px-4 py-3.5 rounded-[16px] border border-white/15 bg-white/[0.07] text-sm text-white placeholder:text-white/40 focus:border-[#F17DA5]/70 focus:outline-none resize-none"
-                />
+                <p className="block text-xs font-semibold text-[#4A3B42] mb-2">
+                  Select description
+                </p>
+                <div className="space-y-1.5" role="radiogroup" aria-label="Payment description">
+                  {(activeConvBooking
+                    ? [`${activeConvBooking.serviceTitle} (${activeConvBooking.referenceCode})`, ...ESCROW_PRESET_DESCRIPTIONS]
+                    : ESCROW_PRESET_DESCRIPTIONS
+                  ).map((option) => {
+                    const selected = reqDescription === option;
+                    return (
+                      <button
+                        key={option}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        onClick={() => setReqDescription(option)}
+                        className={`w-full px-3.5 py-2.5 rounded-xl border text-left text-[13px] font-medium flex items-center justify-between gap-3 transition-colors ${
+                          selected
+                            ? 'border-[#C13F69] bg-[#FDF2F6] text-[#9F3154]'
+                            : 'border-[#E8E0E3] bg-white text-[#4A3B42] hover:bg-[#FAF8F9]'
+                        }`}
+                      >
+                        <span className="truncate">{option}</span>
+                        <span
+                          className={`w-4 h-4 rounded-full border shrink-0 flex items-center justify-center ${
+                            selected ? 'border-[#C13F69] bg-[#C13F69]' : 'border-[#C8BCC1]'
+                          }`}
+                        >
+                          {selected && <Check className="w-2.5 h-2.5 text-white" strokeWidth={3} />}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               {conversationBookings.length > 0 && (
                 <div>
-                  <label htmlFor="payment-request-booking" className="block text-xs font-semibold text-white/80 mb-1.5">
+                  <label htmlFor="payment-request-booking" className="block text-xs font-semibold text-[#4A3B42] mb-1.5">
                     Link a booking <span className="font-normal text-[#8D8187]">(optional)</span>
                   </label>
                   <select
                     id="payment-request-booking"
                     value={reqBookingId}
                     onChange={(e) => setReqBookingId(e.target.value)}
-                    className="w-full h-12 px-3.5 rounded-[16px] border border-white/15 text-sm text-white bg-white/[0.07] focus:border-[#F17DA5]/70 focus:outline-none"
+                    className="w-full h-11 px-3 rounded-xl border border-[#E2D8DC] text-sm text-[#351923] bg-white focus:border-[#C13F69] focus:outline-none"
                   >
                     <option value="">Standalone chat agreement</option>
                     {conversationBookings.map((b) => (
@@ -2398,27 +2439,20 @@ export function MessagesPage() {
                 </div>
               )}
 
-              <div className="rounded-[17px] bg-[#F4A6C0]/[0.08] border border-[#F4A6C0]/15 p-4 text-xs text-white/70 flex items-start gap-2.5">
-                <ShieldCheck className="w-4 h-4 text-[#FF8BB5] shrink-0 mt-0.5" />
-                <p className="leading-relaxed">
-                  The client can pay into Cherry escrow and confirm completion to release your payout. The estimated payout above includes the 10% service fee.
-                </p>
-              </div>
-
-              <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-2">
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#EFE8EB]">
                 <button
                   type="button"
                   onClick={() => setPayReqModalOpen(false)}
-                  className="h-12 px-5 rounded-full border border-white/20 text-sm font-semibold text-white/80 hover:bg-white/10"
+                  className="h-11 px-4 rounded-xl border border-[#DDD5D9] text-sm font-medium text-[#52464C] hover:bg-[#F7F4F5]"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={sendingPayReq || parsedReqAmountKes < 1 || !reqDescription.trim()}
-                  className="h-12 px-6 rounded-full bg-gradient-to-r from-[#EE4D88] to-[#D92368] hover:from-[#F45E96] hover:to-[#E33476] disabled:opacity-50 text-white text-sm font-semibold transition-all shadow-[0_8px_22px_rgba(217,35,104,0.28)]"
+                  className="h-11 px-5 rounded-xl bg-[#C13F69] hover:bg-[#9F3154] disabled:opacity-50 text-white text-sm font-semibold transition-colors"
                 >
-                  {sendingPayReq ? 'Sending...' : 'Send payment request'}
+                  {sendingPayReq ? 'Sending...' : 'Continue'}
                 </button>
               </div>
             </div>
@@ -2428,20 +2462,22 @@ export function MessagesPage() {
 
       {/* Client Modal: Fund Payment into Cherry Escrow */}
       {checkoutTarget && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#25131F]/55 backdrop-blur-sm p-2 sm:p-4 pb-[env(safe-area-inset-bottom)]">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#180E14]/55 backdrop-blur-sm p-2 sm:p-4 pb-[env(safe-area-inset-bottom)]">
           <form
             onSubmit={handleConfirmEscrowPayment}
             role="dialog"
             aria-modal="true"
             aria-labelledby="escrow-checkout-title"
-            className="w-full sm:max-w-md max-h-[min(92dvh,720px)] overflow-y-auto bg-white rounded-[28px] sm:rounded-3xl border border-white/70 shadow-2xl"
+            className="cherry-sheet-enter w-full sm:max-w-md max-h-[min(92dvh,720px)] overflow-y-auto bg-white rounded-t-2xl sm:rounded-2xl border border-[#EEE6E9] shadow-[0_24px_70px_rgba(37,19,31,0.22)]"
           >
-            <div className="sticky top-0 z-10 bg-[#25131F]/95 backdrop-blur-md px-4 sm:px-6 py-4 text-white flex items-center justify-between">
+            <div className="sticky top-0 z-10 bg-white/95 backdrop-blur-xl px-5 py-4 border-b border-[#EFE8EB] flex items-center justify-between">
               <div className="flex items-center gap-2.5">
-                <ShieldCheck className="w-5 h-5 text-[#FF8DB7]" />
+                <img src="/cherry.png" alt="Cherry" className="h-7 w-7 object-contain shrink-0" />
                 <div>
-                  <h3 id="escrow-checkout-title" className="text-base font-semibold">Cherry Escrow Checkout</h3>
-                  <p className="text-[11px] text-white/75">
+                  <h3 id="escrow-checkout-title" className="text-[15px] font-semibold text-[#351923]">
+                    Cherry Escrow
+                  </h3>
+                  <p className="text-[11px] text-[#75686F]">
                     Protected hold for {checkoutTarget.providerName}
                   </p>
                 </div>
@@ -2449,118 +2485,123 @@ export function MessagesPage() {
               <button
                 type="button"
                 onClick={resetCheckoutModal}
-                className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-white/80 hover:bg-white/10"
+                className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-full text-[#75686F] hover:bg-[#F5F0F2]"
                 aria-label="Close"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4.5 h-4.5" />
               </button>
             </div>
 
-            <div className="p-4 sm:p-6 space-y-4">
-              <div className="rounded-2xl bg-[#FFF8FB] border border-[#EFE0E7] p-4 space-y-1.5">
-                <p className="text-xs text-[#6B5362]">{checkoutTarget.description}</p>
-                <p className="font-mono text-2xl font-bold text-[#25131F] tabular-nums">
-                  {formatCurrency(checkoutTarget.amountKes, currency)}
-                </p>
-                <p className="text-[11px] text-[#6B5362] tabular-nums">
-                  {formatCurrencyDual(checkoutTarget.amountKes, currency)}
-                </p>
+            {paymentSucceeded ? (
+              <div className="p-6">
+                <PaymentSuccessCheck
+                  title="Payment confirmed"
+                  amountLabel={formatCurrency(checkoutTarget.amountKes, currency)}
+                  subtitle={`Secured in Cherry escrow for ${checkoutTarget.providerName}.`}
+                />
               </div>
-
-              <div className="rounded-xl border border-[#F42E85]/35 bg-[#FCE7EF]/45 px-3.5 py-2.5 flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-lg bg-[#D91F55] text-white flex items-center justify-center shrink-0">
-                    <Smartphone className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <p className="text-xs font-semibold text-[#25131F]">M-Pesa STK Push</p>
-                    <p className="text-[11px] text-[#6B5362]">Instant Safaricom mobile prompt</p>
-                  </div>
-                </div>
-                <span className="text-[11px] font-semibold text-[#047857]">Only method</span>
-              </div>
-
-              {pendingStkTxId ? (
-                <div className="rounded-2xl bg-amber-50/80 border border-amber-200 p-4 space-y-2 text-xs text-amber-950">
-                  <p className="font-semibold flex items-center gap-2">
-                    <RefreshCw className="w-4 h-4 animate-spin text-amber-700" />
-                    Waiting for your M-Pesa PIN
+            ) : (
+              <div className="p-5 space-y-4">
+                <div className="rounded-xl bg-[#FAF8F9] border border-[#EFE8EB] p-4 space-y-1">
+                  <p className="text-xs text-[#75686F]">{checkoutTarget.description}</p>
+                  <p className="text-2xl font-semibold text-[#351923] tabular-nums">
+                    {formatCurrency(checkoutTarget.amountKes, currency)}
                   </p>
-                  <p className="leading-relaxed text-amber-900/90">
-                    We sent an M-Pesa prompt for <strong>{formatCurrency(checkoutTarget.amountKes, currency)}</strong> to <strong>{mpesaPhone}</strong>. Enter your PIN on your phone to secure funds in Cherry escrow.
-                  </p>
-                  <p className="font-mono text-[10px] text-amber-800/80 break-all">
-                    Ref: {pendingStkTxId}
+                  <p className="text-[11px] text-[#8D8187] tabular-nums">
+                    {formatCurrencyDual(checkoutTarget.amountKes, currency)}
                   </p>
                 </div>
-              ) : (
-                <div>
-                  <label className="block text-xs font-medium text-[#25131F] mb-1">
-                    M-Pesa mobile number (Kenya)
-                  </label>
-                  <input
-                    type="tel"
-                    required
-                    value={mpesaPhone}
-                    onChange={(e) => {
-                      setMpesaPhone(e.target.value);
-                      if (checkoutError) setCheckoutError(null);
-                    }}
-                    placeholder="07XX XXX XXX"
-                    className="w-full h-11 px-3.5 rounded-xl border border-[#EFE0E7] text-sm focus:border-[#F42E85] focus:outline-none"
-                  />
-                </div>
-              )}
 
-              {checkoutError && (
-                <div className="rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs text-rose-800 leading-relaxed space-y-0.5">
-                  {checkoutErrorStatus === 'cancelled' && (
-                    <p className="font-bold text-rose-900">Payment Cancelled</p>
-                  )}
-                  {checkoutErrorStatus === 'failed' && (
-                    <p className="font-bold text-rose-900">Payment Not Completed</p>
-                  )}
-                  <p>{checkoutError}</p>
-                </div>
-              )}
-
-              <div className="rounded-xl bg-emerald-50/70 border border-emerald-200 p-3.5 text-xs text-emerald-950 flex items-start gap-2">
-                <Lock className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
-                <p className="leading-relaxed">
-                  <strong>Escrow Hold Guarantee:</strong> Cherry holds your M-Pesa payment securely and does not release payout to {checkoutTarget.providerName} until the service is completed.
-                </p>
-              </div>
-
-              <div className="flex justify-end gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={resetCheckoutModal}
-                  className="h-11 px-4 rounded-xl border border-[#EFE0E7] text-xs font-semibold text-[#25131F]"
-                >
-                  {pendingStkTxId ? 'Close' : 'Cancel'}
-                </button>
                 {pendingStkTxId ? (
+                  <div className="rounded-xl bg-[#FAF8F9] border border-[#EAE1E5] p-6 text-center space-y-3">
+                    <div className="cherry-logo-breathe flex justify-center">
+                      <img src="/cherry.png" alt="Cherry" className="h-9 w-9 object-contain" />
+                    </div>
+                    <div className="mx-auto h-[2px] w-20 overflow-hidden rounded-full bg-[#ECE3E7]">
+                      <div className="cherry-loading-bar h-full w-1/2 rounded-full bg-[#C13F69]" />
+                    </div>
+                    <p className="text-sm font-semibold text-[#351923]">
+                      Waiting for the user...
+                    </p>
+                    <p className="text-xs text-[#75686F] leading-relaxed max-w-[260px] mx-auto">
+                      Confirm the M-Pesa prompt on <strong>{mpesaPhone}</strong> to complete your escrow payment.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    <div className="flex items-center gap-2.5 text-xs text-[#5F4A52]">
+                      <Smartphone className="w-4 h-4 text-[#C13F69] shrink-0" />
+                      <span>Paid securely via M-Pesa</span>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-[#351923] mb-1">
+                        M-Pesa mobile number
+                      </label>
+                      <input
+                        type="tel"
+                        required
+                        value={mpesaPhone}
+                        onChange={(e) => {
+                          setMpesaPhone(e.target.value);
+                          if (checkoutError) setCheckoutError(null);
+                        }}
+                        placeholder="07XX XXX XXX"
+                        className="w-full h-11 px-3.5 rounded-xl border border-[#E2D8DC] text-sm text-[#351923] focus:border-[#C13F69] focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {checkoutError && (
+                  <div className="rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs text-rose-800 leading-relaxed space-y-0.5">
+                    {checkoutErrorStatus === 'cancelled' && (
+                      <p className="font-semibold text-rose-900">Payment Cancelled</p>
+                    )}
+                    {checkoutErrorStatus === 'failed' && (
+                      <p className="font-semibold text-rose-900">Payment Not Completed</p>
+                    )}
+                    <p>{checkoutError}</p>
+                  </div>
+                )}
+
+                <div className="rounded-xl bg-[#ECFDF5]/70 border border-[#D1FAE5] p-3 text-xs text-[#065F46] flex items-start gap-2">
+                  <Lock className="w-3.5 h-3.5 text-[#059669] shrink-0 mt-0.5" />
+                  <p className="leading-relaxed">
+                    Held safely in Cherry escrow until the service is completed.
+                  </p>
+                </div>
+
+                <div className="flex justify-end gap-2 pt-2 border-t border-[#EFE8EB]">
                   <button
                     type="button"
-                    disabled={checkingStkStatus}
-                    onClick={() => void handleManualVerifyStk()}
-                    className="h-11 px-5 rounded-xl bg-[#047857] hover:bg-[#065F46] disabled:opacity-55 text-white text-xs font-semibold transition-colors"
+                    onClick={resetCheckoutModal}
+                    className="h-11 px-4 rounded-xl border border-[#DDD5D9] text-xs font-semibold text-[#52464C] hover:bg-[#F7F4F5]"
                   >
-                    {checkingStkStatus ? 'Checking...' : 'Check Payment Status'}
+                    {pendingStkTxId ? 'Close' : 'Cancel'}
                   </button>
-                ) : (
-                  <button
-                    type="submit"
-                    disabled={processingPayment}
-                    className="h-11 px-5 rounded-xl bg-[#F42E85] hover:bg-[#D91F55] disabled:opacity-55 text-white text-xs font-semibold transition-colors"
-                  >
-                    {processingPayment
-                      ? 'Sending M-Pesa Prompt...'
-                      : `Pay via M-Pesa · ${formatCurrency(checkoutTarget.amountKes, currency)}`}
-                  </button>
-                )}
+                  {pendingStkTxId ? (
+                    <button
+                      type="button"
+                      disabled={checkingStkStatus}
+                      onClick={() => void handleManualVerifyStk()}
+                      className="h-11 px-5 rounded-xl bg-[#059669] hover:bg-[#047857] disabled:opacity-55 text-white text-xs font-semibold transition-colors"
+                    >
+                      {checkingStkStatus ? 'Checking...' : 'Check status'}
+                    </button>
+                  ) : (
+                    <button
+                      type="submit"
+                      disabled={processingPayment}
+                      className="h-11 px-5 rounded-xl bg-[#C13F69] hover:bg-[#9F3154] disabled:opacity-55 text-white text-xs font-semibold transition-colors"
+                    >
+                      {processingPayment
+                        ? 'Waiting for the user...'
+                        : `Continue · ${formatCurrency(checkoutTarget.amountKes, currency)}`}
+                    </button>
+                  )}
+                </div>
               </div>
-            </div>
+            )}
           </form>
         </div>
       )}
