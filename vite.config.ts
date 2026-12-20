@@ -77,7 +77,11 @@ export default defineConfig(({mode}) => {
           ],
         },
         workbox: {
-          globPatterns: ['**/*.{js,css,html,ico,png,webp,svg,woff,woff2}'],
+          cleanupOutdatedCaches: true,
+          skipWaiting: true,
+          clientsClaim: true,
+          globPatterns: ['**/*.{ico,png,webp,svg,woff,woff2}'],
+          navigateFallback: null,
           maximumFileSizeToCacheInBytes: 10 * 1024 * 1024,
           navigateFallbackDenylist: [/^\/__\/auth/, /^\/api\//],
           runtimeCaching: [

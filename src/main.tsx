@@ -8,6 +8,9 @@ import './index.css';
 if (import.meta.env.PROD) {
   registerSW({
     immediate: true,
+    onRegisteredSW(_swUrl, registration) {
+      void registration?.update();
+    },
     onNeedRefresh() {},
     onNeedReload() {},
   });
