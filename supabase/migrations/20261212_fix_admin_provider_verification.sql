@@ -12,9 +12,6 @@ as $$
     select 1
     from public.admins
     where user_id = auth.uid()
-  ) or lower(coalesce(auth.jwt() ->> 'email', '')) in (
-    'jacegeeks@gmail.com',
-    'jacobsihul911@gmail.com'
   );
 $$;
 

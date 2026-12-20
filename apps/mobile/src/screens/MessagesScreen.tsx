@@ -622,7 +622,7 @@ export function MessagesScreen() {
   }, [reqAmountInput, currency]);
 
   const handleSubmitPaymentRequest = async () => {
-    if (!currentConv || parsedReqAmountKes < 100 || !reqDescription.trim() || sendingPayReq) return;
+    if (!currentConv || parsedReqAmountKes < 1 || !reqDescription.trim() || sendingPayReq) return;
     setSendingPayReq(true);
     try {
       const created = await requestChatPayment({
@@ -1968,11 +1968,11 @@ export function MessagesScreen() {
                   <Text style={styles.payReqCancelText}>Cancel</Text>
                 </Pressable>
                 <Pressable
-                  disabled={sendingPayReq || parsedReqAmountKes < 100 || !reqDescription.trim()}
+                  disabled={sendingPayReq || parsedReqAmountKes < 1 || !reqDescription.trim()}
                   onPress={() => void handleSubmitPaymentRequest()}
                   style={[
                     styles.payReqSubmitBtn,
-                    (sendingPayReq || parsedReqAmountKes < 100 || !reqDescription.trim()) && {
+                    (sendingPayReq || parsedReqAmountKes < 1 || !reqDescription.trim()) && {
                       opacity: 0.5,
                     },
                   ]}

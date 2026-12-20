@@ -13,7 +13,7 @@ create table if not exists public.admins (
   updated_at timestamptz not null default now()
 );
 
--- Helper: check if current authenticated user is an admin
+-- Helper: check if current authenticated user is explicitly listed in public.admins
 create or replace function public.is_admin()
 returns boolean
 language sql
@@ -23,7 +23,7 @@ set search_path = public
 as $$
   select exists (
     select 1 from public.admins where user_id = auth.uid()
-  ) or lower(coalesce(auth.jwt() ->> 'email', '')) in ('jacegeeks@gmail.com', 'jacobsihul911@gmail.com');
+  );
 $$;
 
 -- 2. Users table (clients + provider base accounts)
@@ -295,7 +295,7 @@ create table if not exists public.payment_requests (
   provider_id text not null references public.providers(id) on delete cascade,
   provider_owner_uid uuid not null references public.users(id) on delete cascade,
   provider_name text not null,
-  amount_kes integer not null check (amount_kes >= 100),
+  amount_kes integer not null check (amount_kes >= 1),
   platform_fee_kes integer not null check (platform_fee_kes >= 0),
   provider_payout_kes integer not null check (provider_payout_kes >= 0),
   description text not null,

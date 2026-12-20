@@ -797,7 +797,7 @@ export function MessagesPage() {
 
   const handleSubmitPaymentRequest = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!currentConv || parsedReqAmountKes < 100 || !reqDescription.trim() || sendingPayReq) return;
+    if (!currentConv || parsedReqAmountKes < 1 || !reqDescription.trim() || sendingPayReq) return;
     setSendingPayReq(true);
     try {
       const created = await requestChatPayment({
@@ -2323,7 +2323,7 @@ export function MessagesPage() {
                   <input
                     id="payment-request-amount"
                     type="number"
-                    min={currency === 'USD' ? 2 : 100}
+                    min={currency === 'USD' ? 0.01 : 1}
                     step="any"
                     required
                     value={reqAmountInput}
@@ -2415,7 +2415,7 @@ export function MessagesPage() {
                 </button>
                 <button
                   type="submit"
-                  disabled={sendingPayReq || parsedReqAmountKes < 100 || !reqDescription.trim()}
+                  disabled={sendingPayReq || parsedReqAmountKes < 1 || !reqDescription.trim()}
                   className="h-12 px-6 rounded-full bg-gradient-to-r from-[#EE4D88] to-[#D92368] hover:from-[#F45E96] hover:to-[#E33476] disabled:opacity-50 text-white text-sm font-semibold transition-all shadow-[0_8px_22px_rgba(217,35,104,0.28)]"
                 >
                   {sendingPayReq ? 'Sending...' : 'Send payment request'}

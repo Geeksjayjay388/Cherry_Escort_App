@@ -515,44 +515,32 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
     }
 
     try {
-      const emailLower = (authUser.email || '').toLowerCase();
-      const isBootAdmin = emailLower === 'jacegeeks@gmail.com' || emailLower === 'jacobsihul911@gmail.com';
-      let adminExists = isBootAdmin;
+      if (hydratedUidRef.current !== authUser.id) {
+        setIsSystemAdmin(false);
+        setAdminViewActive(false);
+      }
 
+      // Admin access is granted strictly by an existing row in public.admins.
+      // No account can ever self-promote or auto-elevate by email on sign-in.
+      let adminExists = false;
       try {
-        const { data: adminRow } = await sb
+        const { data: adminRow, error: adminErr } = await sb
           .from('admins')
           .select('user_id')
           .eq('user_id', authUser.id)
           .maybeSingle();
-        if (adminRow) {
+        if (!adminErr && adminRow?.user_id === authUser.id) {
           adminExists = true;
         }
       } catch (err) {
         console.warn('Could not query admins table:', err);
       }
 
-      if (isBootAdmin) {
-        adminExists = true;
-        try {
-          await sb
-            .from('admins')
-            .upsert(
-              {
-                user_id: authUser.id,
-                email: authUser.email || emailLower,
-                role: 'admin',
-                updated_at: new Date().toISOString(),
-              },
-              { onConflict: 'user_id' }
-            );
-        } catch (err) {
-          console.warn('Could not upsert boot admin:', err);
-        }
-      }
       setIsSystemAdmin(adminExists);
       if (adminExists && storedNav && storedNav.uid === authUser.id && storedNav.adminViewActive && hydratedUidRef.current !== authUser.id) {
         setAdminViewActive(true);
+      } else if (!adminExists) {
+        setAdminViewActive(false);
       }
 
       let userRow: Record<string, any> | null = null;
@@ -3155,7 +3143,7 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
       const amountKes = Math.round(Number(input.amountKes));
       const description = input.description.trim().slice(0, 300);
       if (!uid || !conv || conv.isBlocked || conv.providerOwnerUid !== uid) return null;
-      if (Number.isNaN(amountKes) || amountKes < 100 || !description) return null;
+      if (Number.isNaN(amountKes) || amountKes < 1 || !description) return null;
 
       const reqId = generateId('pay');
       const platformFeeKes = Math.round(amountKes * 0.1);
