@@ -26,6 +26,7 @@ import {
   EscrowPaymentMethod,
   Message,
   PaymentRequest,
+  ProviderPayoutAccount,
   ProviderPhoto,
   ProviderProfile,
   ProviderReview,
@@ -166,18 +167,24 @@ export interface CherryContextValue {
   setCurrency: (c: CurrencyCode) => void;
   toggleCurrency: () => void;
   providers: ProviderProfile[];
+  providersLoaded: boolean;
   allUsers: ClientProfile[];
   bookings: Booking[];
+  bookingsLoaded: boolean;
   conversations: Conversation[];
+  conversationsLoaded: boolean;
   activeMessages: Message[];
   activeMessagesLoaded: boolean;
   chatLastSeenMap: Record<string, string | null>;
   paymentRequests: PaymentRequest[];
+  payoutAccount: ProviderPayoutAccount | null;
   notifications: AppNotification[];
   swipes: SwipeRecord[];
   reports: SafetyReport[];
   suspensionAppeals: SuspensionAppeal[];
   providerReviews: ProviderReview[];
+  refreshAllFeeds: () => Promise<void>;
+  saveProviderPayoutAccount: (mpesaPhone: string, accountName: string) => Promise<void>;
   incomingCall: CallInvite | null;
   activeCall: CallInvite | null;
   localCallStream: NativeMediaStream | null;
@@ -652,19 +659,37 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
   const [adminViewActive, setAdminViewActive] = useState(false);
 
   const [currency, setCurrencyState] = useState<CurrencyCode>('KES');
-  const [selectedLocation, setSelectedLocation] = useState<string>('All Kenya');
+  const [selectedLocation, setSelectedLocationState] = useState<string>(() => {
+    try {
+      return globalThis.localStorage?.getItem('cherry_mobile_location_v1') || 'All Kenya';
+    } catch {
+      return 'All Kenya';
+    }
+  });
+  const setSelectedLocation = useCallback((loc: string) => {
+    setSelectedLocationState(loc);
+    try {
+      globalThis.localStorage?.setItem('cherry_mobile_location_v1', loc);
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
   const [userCoords, setUserCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [locationLabel, setLocationLabel] = useState<string>('Nairobi');
 
   const [providers, setProviders] = useState<ProviderProfile[]>([]);
+  const [providersLoaded, setProvidersLoaded] = useState(false);
   const [allUsers, setAllUsers] = useState<ClientProfile[]>([]);
   const [bookings, setBookings] = useState<Booking[]>([]);
+  const [bookingsLoaded, setBookingsLoaded] = useState(false);
   const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [conversationsLoaded, setConversationsLoaded] = useState(false);
   const [activeMessages, setActiveMessages] = useState<Message[]>([]);
   const [activeMessagesLoaded, setActiveMessagesLoaded] = useState(false);
   const activeMessageCacheRef = useRef<Record<string, Message[]>>({});
   const [chatLastSeenMap, setChatLastSeenMap] = useState<Record<string, string | null>>({});
   const [paymentRequests, setPaymentRequests] = useState<PaymentRequest[]>([]);
+  const [payoutAccount, setPayoutAccount] = useState<ProviderPayoutAccount | null>(null);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [swipes, setSwipes] = useState<SwipeRecord[]>([]);
   const [reports, setReports] = useState<SafetyReport[]>([]);
@@ -1067,12 +1092,18 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
         setIsSystemAdmin(false);
         setAdminViewActive(false);
         setProviders([]);
+        setProvidersLoaded(false);
         setAllUsers([]);
         setBookings([]);
+        setBookingsLoaded(false);
         setConversations([]);
+        setConversationsLoaded(false);
         setActiveMessages([]);
+        setActiveMessagesLoaded(false);
+        activeMessageCacheRef.current = {};
         setChatLastSeenMap({});
         setPaymentRequests([]);
+        setPayoutAccount(null);
         setNotifications([]);
         setSwipes([]);
         setReports([]);
@@ -1284,17 +1315,21 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
   // Providers
   const refreshProviders = useCallback(async () => {
     if (!sb) return;
-    const req =
-      isSystemAdmin && adminViewActive
-        ? sb.from('providers').select('*').limit(100)
-        : sb
-            .from('providers')
-            .select('*')
-            .or(`account_status.eq.active,owner_uid.eq.${firebaseUser?.uid ?? ''}`)
-            .limit(100);
-    const { data, error } = await req;
-    if (!error && data) {
-      setProviders(data.map(mapProviderRow));
+    try {
+      const req =
+        isSystemAdmin && adminViewActive
+          ? sb.from('providers').select('*').limit(100)
+          : sb
+              .from('providers')
+              .select('*')
+              .or(`account_status.eq.active,owner_uid.eq.${firebaseUser?.uid ?? ''}`)
+              .limit(100);
+      const { data, error } = await req;
+      if (!error && data) {
+        setProviders(data.map(mapProviderRow));
+      }
+    } finally {
+      setProvidersLoaded(true);
     }
   }, [sb, isSystemAdmin, adminViewActive, firebaseUser?.uid]);
 
@@ -1316,17 +1351,21 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
   const refreshBookings = useCallback(async () => {
     if (!sb || !firebaseUser?.uid) return;
     const uid = firebaseUser.uid;
-    const req =
-      isSystemAdmin && adminViewActive
-        ? sb.from('bookings').select('*').order('created_at', { ascending: false }).limit(100)
-        : sb
-            .from('bookings')
-            .select('*')
-            .or(`client_id.eq.${uid},provider_owner_uid.eq.${uid}`)
-            .order('created_at', { ascending: false })
-            .limit(100);
-    const { data, error } = await req;
-    if (!error && data) setBookings(data.map(mapBookingRow));
+    try {
+      const req =
+        isSystemAdmin && adminViewActive
+          ? sb.from('bookings').select('*').order('created_at', { ascending: false }).limit(100)
+          : sb
+              .from('bookings')
+              .select('*')
+              .or(`client_id.eq.${uid},provider_owner_uid.eq.${uid}`)
+              .order('created_at', { ascending: false })
+              .limit(100);
+      const { data, error } = await req;
+      if (!error && data) setBookings(data.map(mapBookingRow));
+    } finally {
+      setBookingsLoaded(true);
+    }
   }, [sb, firebaseUser?.uid, isSystemAdmin, adminViewActive]);
 
   useEffect(() => {
@@ -1347,13 +1386,17 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
   const refreshConversations = useCallback(async () => {
     if (!sb || !firebaseUser?.uid) return;
     const uid = firebaseUser.uid;
-    const { data, error } = await sb
-      .from('conversations')
-      .select('*')
-      .or(`client_id.eq.${uid},provider_owner_uid.eq.${uid}`)
-      .order('updated_at', { ascending: false })
-      .limit(60);
-    if (!error && data) setConversations(data.map(mapConversationRow));
+    try {
+      const { data, error } = await sb
+        .from('conversations')
+        .select('*')
+        .or(`client_id.eq.${uid},provider_owner_uid.eq.${uid}`)
+        .order('updated_at', { ascending: false })
+        .limit(60);
+      if (!error && data) setConversations(data.map(mapConversationRow));
+    } finally {
+      setConversationsLoaded(true);
+    }
   }, [sb, firebaseUser?.uid]);
 
   useEffect(() => {
@@ -1415,10 +1458,10 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
       .from('messages')
       .select('*')
       .eq('conversation_id', activeConversationId)
-      .order('created_at', { ascending: true })
-      .limit(120);
+      .order('created_at', { ascending: false })
+      .limit(80);
     if (!error && data) {
-      const messages = data.map(mapMessageRow);
+      const messages = data.slice().reverse().map(mapMessageRow);
       activeMessageCacheRef.current[activeConversationId] = messages;
       setActiveMessages(messages);
       setActiveMessagesLoaded(true);
@@ -1485,6 +1528,44 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
       void sb.removeChannel(channel);
     };
   }, [sb, authReady, firebaseUser?.uid, needsOnboarding, adminViewActive, refreshPaymentRequests]);
+
+  // Provider Payout Account (for companion onboarding checklist & payouts)
+  const refreshPayoutAccount = useCallback(async () => {
+    if (!sb || !firebaseUser?.uid || activeRole !== 'provider') return;
+    const { data } = await sb
+      .from('provider_payout_accounts')
+      .select('*')
+      .eq('user_id', firebaseUser.uid)
+      .maybeSingle();
+    if (data) {
+      setPayoutAccount({
+        id: String(data.id || ''),
+        providerId: String(data.provider_id || ''),
+        userId: String(data.user_id || ''),
+        mpesaPhone: String(data.mpesa_phone || ''),
+        accountName: String(data.account_name || ''),
+        verified: Boolean(data.verified),
+        createdAt: String(data.created_at || ''),
+        updatedAt: String(data.updated_at || ''),
+      });
+    } else {
+      setPayoutAccount(null);
+    }
+  }, [sb, firebaseUser?.uid, activeRole]);
+
+  useEffect(() => {
+    if (!sb || !authReady || !firebaseUser?.uid || needsOnboarding || activeRole !== 'provider') return;
+    void refreshPayoutAccount();
+  }, [sb, authReady, firebaseUser?.uid, needsOnboarding, activeRole, refreshPayoutAccount]);
+
+  const refreshAllFeeds = useCallback(async () => {
+    await Promise.all([
+      refreshProviders(),
+      refreshBookings(),
+      refreshConversations(),
+      refreshPaymentRequests(),
+    ]);
+  }, [refreshProviders, refreshBookings, refreshConversations, refreshPaymentRequests]);
 
   // Notifications
   const refreshNotifications = useCallback(async () => {
@@ -3194,9 +3275,43 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
       const recipientId = isSenderProvider ? conv.clientId : conv.providerOwnerUid;
       const recipientRole = isSenderProvider ? 'client' : 'provider';
       const nowIso = new Date().toISOString();
+      const msgId = generateId('msg');
+
+      const optimisticMessage: Message = {
+        id: msgId,
+        conversationId,
+        senderId: uid,
+        senderRole,
+        messageType: 'text',
+        text: cleaned,
+        timestamp: nowIso,
+        read: false,
+        isPending: true,
+      };
+      const prevConvSnapshot = conv;
+
+      const existingCached = activeMessageCacheRef.current[conversationId] ?? [];
+      activeMessageCacheRef.current[conversationId] = [...existingCached, optimisticMessage];
+      setActiveMessages((prev) =>
+        activeConversationId === conversationId ? [...prev, optimisticMessage] : prev
+      );
+      setConversations((prev) =>
+        prev
+          .map((c) =>
+            c.id === conversationId
+              ? {
+                  ...c,
+                  lastMessageText: cleaned.slice(0, 600),
+                  lastMessageSenderId: uid,
+                  lastMessageAt: nowIso,
+                }
+              : c
+          )
+          .sort((a, b) => b.lastMessageAt.localeCompare(a.lastMessageAt))
+      );
 
       const { error: msgErr } = await sb.from('messages').insert({
-        id: generateId('msg'),
+        id: msgId,
         conversation_id: conversationId,
         sender_id: uid,
         sender_role: senderRole,
@@ -3207,9 +3322,25 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
       });
 
       if (msgErr) {
+        activeMessageCacheRef.current[conversationId] = (
+          activeMessageCacheRef.current[conversationId] ?? []
+        ).filter((m) => m.id !== msgId);
+        setActiveMessages((prev) => prev.filter((m) => m.id !== msgId));
+        setConversations((prev) =>
+          prev
+            .map((c) => (c.id === conversationId ? prevConvSnapshot : c))
+            .sort((a, b) => b.lastMessageAt.localeCompare(a.lastMessageAt))
+        );
         pushToast({ title: 'Message failed', description: msgErr.message, variant: 'warning' });
         return;
       }
+
+      activeMessageCacheRef.current[conversationId] = (
+        activeMessageCacheRef.current[conversationId] ?? []
+      ).map((m) => (m.id === msgId ? { ...m, isPending: false } : m));
+      setActiveMessages((prev) =>
+        prev.map((m) => (m.id === msgId ? { ...m, isPending: false } : m))
+      );
 
       await sb
         .from('conversations')
@@ -3243,7 +3374,7 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
       void refreshActiveMessages();
       void refreshConversations();
     },
-    [sb, firebaseUser?.uid, conversations, activeRole, pushToast, refreshActiveMessages, refreshConversations]
+    [sb, firebaseUser?.uid, conversations, activeConversationId, activeRole, pushToast, refreshActiveMessages, refreshConversations]
   );
 
   const sendChatMedia = useCallback(
@@ -3496,6 +3627,8 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
         void refreshBookings();
         void refreshActiveMessages();
         void refreshConversations();
+      } else if (res.status === 'cancelled' || res.status === 'failed') {
+        void refreshPaymentRequests();
       }
       const message =
         res.status === 'completed'
@@ -3504,6 +3637,8 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
           ? res.message || 'M-Pesa payment was cancelled. No money was charged.'
           : res.status === 'failed'
           ? res.message || 'M-Pesa payment failed. No money was charged — please try again.'
+          : !res.success && res.message
+          ? res.message
           : 'Waiting for the user...';
       return {
         success: res.success,
@@ -3524,16 +3659,48 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
 
       const text = `${pr.clientName} declined the KSh ${pr.amountKes.toLocaleString()} payment request.`;
       const nowIso = new Date().toISOString();
+      const prevRequests = paymentRequests;
+      const sysMsgId = generateId('msg');
+
+      setPaymentRequests((prev) =>
+        prev.map((p) => (p.id === pr.id ? { ...p, status: 'declined', updatedAt: nowIso } : p))
+      );
+      if (conv && activeConversationId === conv.id) {
+        setActiveMessages((prev) => [
+          ...prev,
+          {
+            id: sysMsgId,
+            conversationId: conv.id,
+            senderId: uid,
+            senderRole: 'system',
+            messageType: 'system',
+            paymentRequestId: pr.id,
+            text,
+            timestamp: nowIso,
+            read: false,
+            isPending: true,
+          },
+        ]);
+      }
 
       const { error } = await sb
         .from('payment_requests')
         .update({ status: 'declined', updated_at: nowIso })
         .eq('id', pr.id);
-      if (error) return;
+      if (error) {
+        setPaymentRequests(prevRequests);
+        setActiveMessages((prev) => prev.filter((m) => m.id !== sysMsgId));
+        pushToast({ title: 'Could not decline payment request', description: error.message, variant: 'warning' });
+        return;
+      }
+
+      setActiveMessages((prev) =>
+        prev.map((m) => (m.id === sysMsgId ? { ...m, isPending: false } : m))
+      );
 
       if (conv) {
         await sb.from('messages').insert({
-          id: generateId('msg'),
+          id: sysMsgId,
           conversation_id: conv.id,
           sender_id: uid,
           sender_role: 'system',
@@ -3548,7 +3715,7 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
       void refreshActiveMessages();
       pushToast({ title: 'Payment request declined', variant: 'info' });
     },
-    [sb, firebaseUser?.uid, paymentRequests, conversations, pushToast, refreshPaymentRequests, refreshActiveMessages]
+    [sb, firebaseUser?.uid, paymentRequests, conversations, activeConversationId, pushToast, refreshPaymentRequests, refreshActiveMessages]
   );
 
   const releaseEscrowPayment = useCallback(
@@ -3563,12 +3730,53 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
       const releaseActorName = isAdminCaller ? 'Trust & Safety Admin' : pr.clientName;
       const text = `${releaseActorName} released KSh ${pr.providerPayoutKes.toLocaleString()} from escrow to ${pr.providerName}.`;
       const nowIso = new Date().toISOString();
+      const prevRequests = paymentRequests;
+      const prevBookings = bookings;
+      const sysMsgId = generateId('msg');
+
+      setPaymentRequests((prev) =>
+        prev.map((p) =>
+          p.id === paymentRequestId ? { ...p, status: 'released', releasedAt: nowIso, updatedAt: nowIso } : p
+        )
+      );
+      if (pr.bookingId) {
+        setBookings((prev) =>
+          prev.map((b) => (b.id === pr.bookingId ? { ...b, escrowStatus: 'released' } : b))
+        );
+      }
+      if (conv && activeConversationId === conv.id) {
+        setActiveMessages((prev) => [
+          ...prev,
+          {
+            id: sysMsgId,
+            conversationId: conv.id,
+            senderId: uid,
+            senderRole: 'system',
+            messageType: 'system',
+            paymentRequestId: pr.id,
+            text,
+            timestamp: nowIso,
+            read: false,
+            isPending: true,
+          },
+        ]);
+      }
 
       const { error } = await sb
         .from('payment_requests')
         .update({ status: 'released', released_at: nowIso, updated_at: nowIso })
         .eq('id', pr.id);
-      if (error) return;
+      if (error) {
+        setPaymentRequests(prevRequests);
+        setBookings(prevBookings);
+        setActiveMessages((prev) => prev.filter((m) => m.id !== sysMsgId));
+        pushToast({ title: 'Could not release escrow', description: error.message, variant: 'warning' });
+        return;
+      }
+
+      setActiveMessages((prev) =>
+        prev.map((m) => (m.id === sysMsgId ? { ...m, isPending: false } : m))
+      );
 
       if (pr.bookingId && bookings.some((b) => b.id === pr.bookingId)) {
         await sb
@@ -3578,7 +3786,7 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
       }
       if (conv) {
         await sb.from('messages').insert({
-          id: generateId('msg'),
+          id: sysMsgId,
           conversation_id: conv.id,
           sender_id: uid,
           sender_role: 'system',
@@ -3594,7 +3802,32 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
       void refreshActiveMessages();
       pushToast({ title: 'Escrow funds released', variant: 'success' });
     },
-    [sb, firebaseUser?.uid, paymentRequests, conversations, bookings, isSystemAdmin, adminViewActive, pushToast, refreshPaymentRequests, refreshBookings, refreshActiveMessages]
+    [sb, firebaseUser?.uid, paymentRequests, conversations, activeConversationId, bookings, isSystemAdmin, adminViewActive, pushToast, refreshPaymentRequests, refreshBookings, refreshActiveMessages]
+  );
+
+  const saveProviderPayoutAccount = useCallback(
+    async (mpesaPhone: string, accountName: string) => {
+      const uid = firebaseUser?.uid;
+      if (!sb || !uid || activeRole !== 'provider' || !activeProvider) return;
+      const nowIso = new Date().toISOString();
+      const payload = {
+        id: payoutAccount?.id || generateId('po_acc'),
+        provider_id: activeProvider.id,
+        user_id: uid,
+        mpesa_phone: mpesaPhone.trim(),
+        account_name: accountName.trim() || activeProvider.displayName,
+        verified: true,
+        updated_at: nowIso,
+      };
+      const { error } = await sb.from('provider_payout_accounts').upsert(payload);
+      if (error) {
+        pushToast({ title: 'Could not save payout number', description: error.message, variant: 'error' });
+        return;
+      }
+      void refreshPayoutAccount();
+      pushToast({ title: 'Payout M-Pesa number saved', variant: 'success' });
+    },
+    [sb, firebaseUser?.uid, activeRole, activeProvider, payoutAccount, pushToast, refreshPayoutAccount]
   );
 
   const markConversationRead = useCallback(
@@ -4293,18 +4526,24 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
     setCurrency,
     toggleCurrency,
     providers,
+    providersLoaded,
     allUsers,
     bookings,
+    bookingsLoaded,
     conversations,
+    conversationsLoaded,
     activeMessages,
     activeMessagesLoaded,
     chatLastSeenMap,
     paymentRequests,
+    payoutAccount,
     notifications,
     swipes,
     reports,
     suspensionAppeals,
     providerReviews,
+    refreshAllFeeds,
+    saveProviderPayoutAccount,
     incomingCall,
     activeCall,
     localCallStream,

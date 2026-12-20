@@ -8,6 +8,7 @@ import {
   X,
 } from 'lucide-react';
 import { useCherry } from '../../hooks/useCherry';
+import { BookingListSkeleton } from '../../components/CherrySkeletons';
 import {
   formatCurrency,
   formatDate,
@@ -27,6 +28,7 @@ export function ProviderRequests() {
     firebaseUser,
     activeProvider,
     bookings,
+    bookingsLoaded,
     conversations,
     currency,
     acceptBookingRequest,
@@ -83,7 +85,9 @@ export function ProviderRequests() {
         </span>
       </div>
 
-      {pendingRequests.length === 0 ? (
+      {!bookingsLoaded && pendingRequests.length === 0 ? (
+        <BookingListSkeleton count={3} />
+      ) : pendingRequests.length === 0 ? (
         <div className="bg-white border border-[#EFE0E7] rounded-2xl p-12 text-center space-y-4">
           <h2 className="font-display text-2xl font-semibold text-[#25131F]">
             Queue is clear

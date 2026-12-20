@@ -427,12 +427,16 @@ export async function queryTransactionStatus(
       success: false,
       status: 'pending',
       transactionId,
+      message:
+        String(data.detail || data.message || data.error || data.errorMessage || '').trim() ||
+        `Payment verification returned HTTP ${response.status}.`,
     };
-  } catch {
+  } catch (error) {
     return {
       success: false,
       status: 'pending',
       transactionId,
+      message: error instanceof Error ? error.message : 'Unable to reach M-Pesa verification service.',
     };
   }
 }

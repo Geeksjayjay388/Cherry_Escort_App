@@ -17,8 +17,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as ImagePicker from 'expo-image-picker';
 import {
+  AlertCircle,
+  BadgeCheck,
   Camera,
   Check,
+  CheckCircle2,
   ChevronRight,
   Clock,
   ImagePlus,
@@ -32,6 +35,7 @@ import {
   Star,
   Trash2,
   UserRound,
+  Wallet,
   X,
 } from 'lucide-react-native';
 import { useCherry } from '../context/MobileCherryContext';
@@ -60,10 +64,12 @@ export function ProviderProfileEditorScreen() {
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
   const {
     activeProvider,
+    payoutAccount,
     providerReviews,
     currency,
     updateClientProfile,
     updateProviderProfile,
+    saveProviderPayoutAccount,
     removeProviderPhoto,
     setPrimaryProviderPhoto,
     upsertProviderService,
@@ -102,6 +108,14 @@ export function ProviderProfileEditorScreen() {
   const [srvMinHours, setSrvMinHours] = useState('2');
   const [srvDesc, setSrvDesc] = useState('');
 
+  // Onboarding payout editor state
+  const [payoutEditorOpen, setPayoutEditorOpen] = useState(false);
+  const [mpesaPhone, setMpesaPhone] = useState(payoutAccount?.mpesaPhone ?? '');
+  const [accountName, setAccountName] = useState(
+    payoutAccount?.accountName ?? activeProvider?.displayName ?? ''
+  );
+  const [savingPayout, setSavingPayout] = useState(false);
+
   useEffect(() => {
     if (!activeProvider) return;
     setDisplayName(activeProvider.displayName);
@@ -117,6 +131,11 @@ export function ProviderProfileEditorScreen() {
     activeProvider?.shortBio,
     activeProvider?.neighborhood,
   ]);
+
+  useEffect(() => {
+    setMpesaPhone(payoutAccount?.mpesaPhone ?? '');
+    setAccountName(payoutAccount?.accountName ?? activeProvider?.displayName ?? '');
+  }, [payoutAccount?.mpesaPhone, payoutAccount?.accountName, activeProvider?.displayName]);
 
   useEffect(() => {
     const showEvt = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
@@ -353,7 +372,110 @@ export function ProviderProfileEditorScreen() {
     setServiceModalOpen(false);
   };
 
+  const handleSavePayout = async () => {
+    const cleanedPhone = mpesaPhone.trim();
+    if (!cleanedPhone) {
+      pushToast({
+        title: 'M-Pesa number required',
+        description: 'Enter your M-Pesa phone number to receive escrow payouts.',
+        variant: 'warning',
+      });
+      return;
+    }
+    setSavingPayout(true);
+    try {
+      await saveProviderPayoutAccount(
+        cleanedPhone,
+        accountName.trim() || activeProvider.displayName
+      );
+      setPayoutEditorOpen(false);
+    } finally {
+      setSavingPayout(false);
+    }
+  };
+
   const primaryPortrait = getPrimaryPhoto(activeProvider);
+
+  const hasPrimaryPhoto = activeProvider.photos.some((p) => p.isPrimary && p.url.trim());
+  const photosDone = hasPrimaryPhoto && activeProvider.photos.length >= 2;
+  const verificationStatus = activeProvider.verificationStatus;
+  const verifiedDone = verificationStatus === 'verified';
+  const payoutDone = Boolean(payoutAccount?.mpesaPhone?.trim());
+  const activeScheduleDays = activeProvider.availability.filter(
+    (d) => d.enabled && d.slots.length > 0
+  );
+  const availabilityDone = activeScheduleDays.length > 0;
+
+  const checklistItems = [
+    {
+      id: 'photos',
+      label: 'Photos added',
+      done: photosDone,
+      statusText: photosDone
+        ? `${activeProvider.photos.length} photos · Cover set`
+        : activeProvider.photos.length === 0
+        ? 'Add 2+ photos & cover'
+        : `${activeProvider.photos.length}/2 min · ${hasPrimaryPhoto ? 'Add 1 more' : 'Set primary'}`,
+      pendingTone: 'neutral' as const,
+      onPress: () => {
+        triggerSelectionHaptic();
+        setTab('photos');
+      },
+      Icon: Images,
+    },
+    {
+      id: 'verification',
+      label: 'ID & verification',
+      done: verifiedDone,
+      statusText:
+        verificationStatus === 'verified'
+          ? 'Verified · Live on Cherry'
+          : verificationStatus === 'pending'
+          ? 'Pending review'
+          : verificationStatus === 'rejected'
+          ? 'Action needed'
+          : 'Not verified yet',
+      pendingTone: (verificationStatus === 'pending'
+        ? 'amber'
+        : verificationStatus === 'rejected'
+        ? 'rose'
+        : 'neutral') as 'amber' | 'rose' | 'neutral',
+      onPress: () => {
+        triggerSelectionHaptic();
+        setTab('details');
+      },
+      Icon: BadgeCheck,
+    },
+    {
+      id: 'payout',
+      label: 'Payout number',
+      done: payoutDone,
+      statusText: payoutDone ? payoutAccount?.mpesaPhone ?? 'Saved' : 'Add M-Pesa number',
+      pendingTone: 'neutral' as const,
+      onPress: () => {
+        triggerSelectionHaptic();
+        setPayoutEditorOpen((prev) => !prev);
+      },
+      Icon: Wallet,
+    },
+    {
+      id: 'availability',
+      label: 'Availability hours',
+      done: availabilityDone,
+      statusText: availabilityDone
+        ? `${activeScheduleDays.length} active day${activeScheduleDays.length === 1 ? '' : 's'}`
+        : 'Set weekly hours',
+      pendingTone: 'neutral' as const,
+      onPress: () => {
+        triggerSelectionHaptic();
+        setTab('schedule');
+      },
+      Icon: Clock,
+    },
+  ];
+
+  const completedChecklistCount = checklistItems.filter((item) => item.done).length;
+  const readinessPercent = Math.round((completedChecklistCount / checklistItems.length) * 100);
 
   return (
     <KeyboardAvoidingView
@@ -488,6 +610,146 @@ export function ProviderProfileEditorScreen() {
           </View>
         </View>
       </View>
+      </View>
+
+      {/* Companion Onboarding Readiness Checklist */}
+      <View style={styles.checklistCard}>
+        <View style={styles.checklistTopRow}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.checklistTitle}>Onboarding &amp; profile readiness</Text>
+            <Text style={styles.checklistSub}>
+              {completedChecklistCount === checklistItems.length
+                ? 'All companion onboarding checks are complete.'
+                : 'Complete these essentials before review.'}
+            </Text>
+          </View>
+          <View
+            style={[
+              styles.checklistBadge,
+              completedChecklistCount === checklistItems.length && styles.checklistBadgeDone,
+            ]}
+          >
+            <Text
+              style={[
+                styles.checklistBadgeText,
+                completedChecklistCount === checklistItems.length && styles.checklistBadgeTextDone,
+              ]}
+            >
+              {completedChecklistCount} of {checklistItems.length} ready
+            </Text>
+          </View>
+        </View>
+
+        <View style={styles.progressTrack}>
+          <View
+            style={[
+              styles.progressFill,
+              {
+                width: `${readinessPercent}%`,
+                backgroundColor:
+                  completedChecklistCount === checklistItems.length ? '#10B981' : C.roseButton,
+              },
+            ]}
+          />
+        </View>
+
+        <View style={styles.checklistGrid}>
+          {checklistItems.map((item) => {
+            const isAmber = !item.done && item.pendingTone === 'amber';
+            const isRose = !item.done && item.pendingTone === 'rose';
+            return (
+              <Pressable
+                key={item.id}
+                onPress={item.onPress}
+                style={({ pressed }) => [
+                  styles.checklistRow,
+                  item.done && styles.checklistRowDone,
+                  isAmber && styles.checklistRowAmber,
+                  isRose && styles.checklistRowRose,
+                  pressed && { opacity: 0.85 },
+                ]}
+              >
+                <View
+                  style={[
+                    styles.checklistIconCircle,
+                    item.done && { backgroundColor: '#D1FAE5' },
+                    isAmber && { backgroundColor: '#FEF3C7' },
+                    isRose && { backgroundColor: '#FFE4E6' },
+                  ]}
+                >
+                  {item.done ? (
+                    <CheckCircle2 size={15} color="#047857" />
+                  ) : isAmber ? (
+                    <AlertCircle size={15} color="#B45309" />
+                  ) : isRose ? (
+                    <AlertCircle size={15} color="#BE123C" />
+                  ) : (
+                    <item.Icon size={14} color="#9F3154" />
+                  )}
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.checklistItemLabel} numberOfLines={1}>
+                    {item.label}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.checklistItemStatus,
+                      item.done && { color: '#047857', fontWeight: '600' },
+                      isAmber && { color: '#B45309', fontWeight: '600' },
+                      isRose && { color: '#BE123C', fontWeight: '600' },
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {item.statusText}
+                  </Text>
+                </View>
+                <ChevronRight size={14} color="#9B8793" />
+              </Pressable>
+            );
+          })}
+        </View>
+
+        {payoutEditorOpen && (
+          <View style={styles.payoutInlineBox}>
+            <View style={styles.galleryHeader}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.payoutBoxTitle}>M-Pesa payout account</Text>
+                <Text style={styles.payoutBoxSub}>
+                  Used to release Cherry Escrow earnings after completed bookings.
+                </Text>
+              </View>
+              <Pressable onPress={() => setPayoutEditorOpen(false)} hitSlop={8}>
+                <X size={16} color="#6B5362" />
+              </Pressable>
+            </View>
+            <TextInput
+              value={mpesaPhone}
+              onChangeText={setMpesaPhone}
+              keyboardType="phone-pad"
+              placeholder="M-Pesa phone (e.g. 0712 345 678)"
+              placeholderTextColor="#8A7280"
+              onFocus={() => nudgeScrollDown(220)}
+              style={styles.input}
+            />
+            <TextInput
+              value={accountName}
+              onChangeText={setAccountName}
+              placeholder="Registered M-Pesa name"
+              placeholderTextColor="#8A7280"
+              onFocus={() => nudgeScrollDown(260)}
+              style={styles.input}
+            />
+            <Pressable
+              disabled={savingPayout}
+              onPress={() => void handleSavePayout()}
+              style={[styles.uploadBtn, savingPayout && { opacity: 0.6 }]}
+            >
+              <Text style={styles.uploadBtnText}>
+                {savingPayout ? 'Saving payout…' : 'Save M-Pesa payout'}
+              </Text>
+            </Pressable>
+          </View>
+        )}
       </View>
 
       {/* Editor Tabs */}
@@ -1553,4 +1815,88 @@ const styles = StyleSheet.create({
   },
   locOptionActive: { backgroundColor: '#FCE7EF' },
   locText: { fontSize: 14.5, color: C.inkDark },
+  checklistCard: {
+    backgroundColor: 'rgba(255,255,255,0.96)',
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: '#EFE0E7',
+    padding: 15,
+    gap: 11,
+  },
+  checklistTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  checklistTitle: { fontSize: 14, fontWeight: '700', color: C.inkDark },
+  checklistSub: { fontSize: 11.5, color: '#6B5362', marginTop: 2 },
+  checklistBadge: {
+    backgroundColor: '#FFF1F6',
+    borderWidth: 1,
+    borderColor: '#F6D6E2',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 99,
+  },
+  checklistBadgeDone: {
+    backgroundColor: '#ECFDF5',
+    borderColor: '#A7F3D0',
+  },
+  checklistBadgeText: { fontSize: 11.5, fontWeight: '700', color: '#8F294E' },
+  checklistBadgeTextDone: { color: '#047857' },
+  progressTrack: {
+    height: 6,
+    borderRadius: 99,
+    backgroundColor: '#F4EAEF',
+    overflow: 'hidden',
+  },
+  progressFill: {
+    height: '100%',
+    borderRadius: 99,
+  },
+  checklistGrid: { gap: 8 },
+  checklistRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderRadius: 15,
+    borderWidth: 1,
+    borderColor: '#EFE0E7',
+    backgroundColor: '#FFFAFC',
+    paddingHorizontal: 11,
+    paddingVertical: 9,
+  },
+  checklistRowDone: {
+    borderColor: 'rgba(167,243,208,0.9)',
+    backgroundColor: 'rgba(236,253,245,0.55)',
+  },
+  checklistRowAmber: {
+    borderColor: 'rgba(253,230,138,0.95)',
+    backgroundColor: 'rgba(255,251,235,0.65)',
+  },
+  checklistRowRose: {
+    borderColor: 'rgba(254,205,211,0.95)',
+    backgroundColor: 'rgba(255,241,242,0.7)',
+  },
+  checklistIconCircle: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: '#FCE7EF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  checklistItemLabel: { fontSize: 12.5, fontWeight: '700', color: C.inkDark },
+  checklistItemStatus: { fontSize: 11, color: '#6B5362', marginTop: 1 },
+  payoutInlineBox: {
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#EFE0E7',
+    backgroundColor: '#FFF8FB',
+    padding: 12,
+    gap: 9,
+  },
+  payoutBoxTitle: { fontSize: 12.5, fontWeight: '700', color: C.inkDark },
+  payoutBoxSub: { fontSize: 11, color: '#6B5362', marginTop: 1 },
 });

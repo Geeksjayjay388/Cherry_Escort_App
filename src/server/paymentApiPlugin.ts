@@ -274,16 +274,25 @@ export function paymentApiPlugin(options: PaymentApiPluginOptions = {}): Plugin 
             }
 
             let gatewayLookupId = transactionId;
+            let txRecord: Record<string, any> | null = null;
             if (supabaseAdmin) {
               const { data: tx } = await supabaseAdmin
                 .from('payment_transactions')
-                .select('id, user_id, status, gifted_transaction_id, mpesa_receipt_number, amount_kes, phone_number, error_message')
+                .select('*')
                 .eq('id', transactionId)
                 .maybeSingle();
 
               if (tx) {
+                txRecord = tx;
                 if (tx.user_id !== user.id) {
-                  return sendJsonResponse(res, 403, { success: false, status: 'pending', message: 'Forbidden.' });
+                  const { data: adminRow } = await supabaseAdmin
+                    .from('admins')
+                    .select('user_id')
+                    .eq('user_id', user.id)
+                    .maybeSingle();
+                  if (!adminRow) {
+                    return sendJsonResponse(res, 403, { success: false, status: 'pending', message: 'Forbidden.' });
+                  }
                 }
                 if (tx.status === 'completed') {
                   return sendJsonResponse(res, 200, {
@@ -314,6 +323,157 @@ export function paymentApiPlugin(options: PaymentApiPluginOptions = {}): Plugin 
             }
 
             const result = await queryTransactionStatus(gatewayLookupId, giftedConfig);
+
+            if (supabaseAdmin && txRecord && result.success) {
+              const nowIso = new Date().toISOString();
+              const nextMetadata = {
+                ...(txRecord.metadata && typeof txRecord.metadata === 'object' ? txRecord.metadata : {}),
+                last_verify_response: {
+                  checked_at: nowIso,
+                  status: result.status,
+                  has_receipt: Boolean(result.mpesaReceiptNumber),
+                  message: result.message ? String(result.message).slice(0, 180) : null,
+                },
+              };
+
+              if (result.status === 'completed') {
+                if (
+                  result.amountKes !== undefined &&
+                  Number.isFinite(result.amountKes) &&
+                  Math.round(result.amountKes) < Number(txRecord.amount_kes)
+                ) {
+                  const mismatchMsg = `Paid amount (KSh ${Math.round(result.amountKes)}) is less than required amount (KSh ${txRecord.amount_kes}). Escrow was not funded.`;
+                  await supabaseAdmin
+                    .from('payment_transactions')
+                    .update({ status: 'failed', error_message: mismatchMsg, metadata: nextMetadata, updated_at: nowIso })
+                    .eq('id', txRecord.id)
+                    .eq('status', 'pending');
+                  return sendJsonResponse(res, 200, {
+                    success: true,
+                    status: 'failed',
+                    transactionId: txRecord.id,
+                    message: mismatchMsg,
+                  });
+                }
+
+                const { data: transitioned } = await supabaseAdmin
+                  .from('payment_transactions')
+                  .update({
+                    status: 'completed',
+                    mpesa_receipt_number: result.mpesaReceiptNumber || null,
+                    metadata: nextMetadata,
+                    updated_at: nowIso,
+                  })
+                  .eq('id', txRecord.id)
+                  .eq('status', 'pending')
+                  .select('id')
+                  .maybeSingle();
+
+                if (transitioned) {
+                  if (txRecord.payment_request_id) {
+                    const { data: pr } = await supabaseAdmin
+                      .from('payment_requests')
+                      .select('*')
+                      .eq('id', txRecord.payment_request_id)
+                      .maybeSingle();
+
+                    if (pr && pr.status === 'requested') {
+                      const { data: updatedPr } = await supabaseAdmin
+                        .from('payment_requests')
+                        .update({
+                          status: 'held_in_escrow',
+                          payment_method: 'mpesa',
+                          external_reference: result.mpesaReceiptNumber || null,
+                          paid_at: nowIso,
+                          updated_at: nowIso,
+                        })
+                        .eq('id', pr.id)
+                        .eq('status', 'requested')
+                        .select('id')
+                        .maybeSingle();
+
+                      if (updatedPr) {
+                        if (pr.booking_id) {
+                          await supabaseAdmin
+                            .from('bookings')
+                            .update({ escrow_status: 'held_in_escrow', updated_at: nowIso })
+                            .eq('id', pr.booking_id);
+                        }
+                        const receiptNote = result.mpesaReceiptNumber ? ` (${result.mpesaReceiptNumber})` : '';
+                        const systemText = `Payment of KSh ${Number(pr.amount_kes).toLocaleString()} via M-Pesa${receiptNote} received. Cherry is holding these funds safely in escrow and will release payout after the service is completed.`;
+                        await supabaseAdmin.from('messages').insert({
+                          id: `msg_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+                          conversation_id: pr.conversation_id,
+                          sender_id: pr.client_id,
+                          sender_role: 'system',
+                          message_type: 'system',
+                          payment_request_id: pr.id,
+                          text: systemText,
+                          read: false,
+                          created_at: nowIso,
+                        });
+                        const { data: conv } = await supabaseAdmin
+                          .from('conversations')
+                          .select('unread_by_provider')
+                          .eq('id', pr.conversation_id)
+                          .maybeSingle();
+                        await supabaseAdmin
+                          .from('conversations')
+                          .update({
+                            last_message_text: systemText.slice(0, 600),
+                            last_message_sender_id: pr.client_id,
+                            unread_by_provider: Number(conv?.unread_by_provider || 0) + 1,
+                            updated_at: nowIso,
+                          })
+                          .eq('id', pr.conversation_id);
+                        await supabaseAdmin.from('notifications').insert({
+                          id: `ntf_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+                          sender_id: pr.client_id,
+                          recipient_id: pr.provider_owner_uid,
+                          recipient_role: 'provider',
+                          type: 'payment',
+                          title: 'Payment held in Cherry escrow',
+                          body: `${pr.client_name} paid KSh ${Number(pr.amount_kes).toLocaleString()} via M-Pesa. Funds release after service completion.`,
+                          read: false,
+                          related_conversation_id: pr.conversation_id,
+                          related_booking_id: pr.booking_id ?? null,
+                          created_at: nowIso,
+                          updated_at: nowIso,
+                        });
+                      }
+                    }
+                  } else if (txRecord.booking_id) {
+                    await supabaseAdmin
+                      .from('bookings')
+                      .update({ escrow_status: 'held_in_escrow', updated_at: nowIso })
+                      .eq('id', txRecord.booking_id);
+                  }
+                }
+              } else if (result.status === 'failed' || result.status === 'cancelled') {
+                const failMessage =
+                  result.message ||
+                  (result.status === 'cancelled'
+                    ? 'M-Pesa prompt was cancelled. No money was charged.'
+                    : 'M-Pesa payment was not completed. No money was charged.');
+                await supabaseAdmin
+                  .from('payment_transactions')
+                  .update({
+                    status: result.status,
+                    error_message: failMessage,
+                    metadata: nextMetadata,
+                    updated_at: nowIso,
+                  })
+                  .eq('id', txRecord.id)
+                  .eq('status', 'pending');
+              } else {
+                await supabaseAdmin
+                  .from('payment_transactions')
+                  .update({ metadata: nextMetadata, updated_at: nowIso })
+                  .eq('id', txRecord.id)
+                  .eq('status', 'pending');
+              }
+            }
+
             return sendJsonResponse(res, 200, {
               ...result,
               transactionId,

@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   Modal,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -24,6 +25,7 @@ import {
   formatTime12h,
 } from '../utils/format';
 import { C, triggerSelectionHaptic } from '../components/CherryUI';
+import { BookingCardSkeleton } from '../components/CherrySkeletons';
 
 const QUICK_DECLINE_REASONS = [
   'Unavailable for the requested date and time.',
@@ -37,6 +39,8 @@ export function ProviderRequestsScreen() {
     firebaseUser,
     activeProvider,
     bookings,
+    bookingsLoaded,
+    refreshAllFeeds,
     conversations,
     currency,
     acceptBookingRequest,
@@ -46,8 +50,18 @@ export function ProviderRequestsScreen() {
 
   const [rejectModalId, setRejectModalId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState('');
+  const [refreshing, setRefreshing] = useState(false);
 
   const uid = firebaseUser?.uid ?? '';
+
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    try {
+      await refreshAllFeeds();
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   const pendingRequests = useMemo(
     () =>
@@ -82,6 +96,9 @@ export function ProviderRequestsScreen() {
       style={styles.scroll}
       contentContainerStyle={styles.content}
       showsVerticalScrollIndicator={false}
+      refreshControl={
+        <RefreshControl refreshing={refreshing} onRefresh={() => void handleRefresh()} tintColor={C.roseButton} />
+      }
     >
       <View style={styles.header}>
         <Text style={styles.title}>Incoming requests</Text>
@@ -95,7 +112,13 @@ export function ProviderRequestsScreen() {
         <Text style={styles.awaitingText}>{pendingRequests.length} awaiting review</Text>
       </View>
 
-      {pendingRequests.length === 0 ? (
+      {!bookingsLoaded && pendingRequests.length === 0 ? (
+        <View style={{ gap: 12 }}>
+          <BookingCardSkeleton />
+          <BookingCardSkeleton />
+          <BookingCardSkeleton />
+        </View>
+      ) : pendingRequests.length === 0 ? (
         <View style={styles.emptyCard}>
           <Text style={styles.emptyTitle}>Queue is clear</Text>
           <Text style={styles.emptySub}>

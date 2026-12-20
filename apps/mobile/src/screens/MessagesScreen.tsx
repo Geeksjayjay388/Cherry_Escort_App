@@ -4,6 +4,7 @@ import {
   Animated,
   Dimensions,
   Image,
+  InteractionManager,
   Keyboard,
   KeyboardAvoidingView,
   Modal,
@@ -26,6 +27,7 @@ import {
   CalendarPlus,
   Check,
   CheckCheck,
+  Clock,
   Film,
   Flag,
   ImagePlus,
@@ -60,6 +62,7 @@ import {
   formatRelativeTime,
   KES_PER_USD,
 } from '../utils/format';
+import { ConversationRowSkeleton } from '../components/CherrySkeletons';
 import {
   C,
   CherryAvatar,
@@ -184,7 +187,7 @@ function ChatVideoPlayer({ uri, style }: { uri: string; style: object }) {
   return <VideoView player={player} style={style} nativeControls contentFit="contain" />;
 }
 
-function ChatAttachmentBubble({
+const ChatAttachmentBubble = React.memo(function ChatAttachmentBubble({
   conversationId,
   messageId,
   attachmentPath,
@@ -276,7 +279,7 @@ function ChatAttachmentBubble({
       ) : null}
     </View>
   );
-}
+});
 
 function TypingDots() {
   const dot1 = useRef(new Animated.Value(0)).current;
@@ -327,6 +330,7 @@ export function MessagesScreen() {
     bookings,
     providers,
     conversations,
+    conversationsLoaded,
     activeMessages,
     activeMessagesLoaded,
     chatLastSeenMap,
@@ -380,21 +384,35 @@ export function MessagesScreen() {
   const [paymentSucceeded, setPaymentSucceeded] = useState(false);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const [checkoutErrorStatus, setCheckoutErrorStatus] = useState<'cancelled' | 'failed' | null>(null);
+  const [checkoutStatusNote, setCheckoutStatusNote] = useState<string | null>(null);
   const [checkingStkStatus, setCheckingStkStatus] = useState(false);
+  const [checkingBubblePrId, setCheckingBubblePrId] = useState<string | null>(null);
   const [releasingId, setReleasingId] = useState<string | null>(null);
   const [latestAttemptByPrId, setLatestAttemptByPrId] = useState<
-    Record<string, { status: 'pending' | 'completed' | 'failed' | 'cancelled'; message?: string; updatedAt: string }>
+    Record<
+      string,
+      {
+        txId?: string;
+        phoneNumber?: string;
+        status: 'pending' | 'completed' | 'failed' | 'cancelled';
+        message?: string;
+        updatedAt: string;
+      }
+    >
   >({});
   const [keyboardVisible, setKeyboardVisible] = useState(false);
   const [androidKeyboardInset, setAndroidKeyboardInset] = useState(0);
   const [attachmentsOpen, setAttachmentsOpen] = useState(false);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [composerFocused, setComposerFocused] = useState(false);
+  const [visibleMsgCount, setVisibleMsgCount] = useState(36);
   const successCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const chatContainerRef = useRef<View | null>(null);
   const scrollRef = useRef<{ scrollToEnd: (opts?: { animated?: boolean }) => void } | null>(null);
   const lastTypingRef = useRef<{ convId: string; typing: boolean } | null>(null);
+  const initialScrolledConvRef = useRef<string | null>(null);
+  const chatOpenedAtMsRef = useRef<number>(Date.now());
 
   const scopedConversations = useMemo(() => {
     const q = chatSearch.trim().toLowerCase();
@@ -470,20 +488,43 @@ export function MessagesScreen() {
   }, [paymentRequests, currentConv]);
 
   useEffect(() => {
-    if (currentConv && mobileChatOpen) {
-      void markConversationRead(currentConv.id);
+    if (!mobileChatOpen || !activeConversationId) {
+      initialScrolledConvRef.current = null;
+      return;
     }
+    chatOpenedAtMsRef.current = Date.now();
+    setVisibleMsgCount(36);
+  }, [mobileChatOpen, activeConversationId]);
+
+  const visibleMessages = useMemo(
+    () => (activeMessages.length > visibleMsgCount ? activeMessages.slice(-visibleMsgCount) : activeMessages),
+    [activeMessages, visibleMsgCount]
+  );
+
+  useEffect(() => {
+    if (!currentConv || !mobileChatOpen) return;
+    const convId = currentConv.id;
+    const task = InteractionManager.runAfterInteractions(() => {
+      void markConversationRead(convId);
+    });
+    return () => task.cancel();
   }, [currentConv?.id, mobileChatOpen, activeMessages.length, markConversationRead]);
 
   useEffect(() => {
-    if (mobileChatOpen && activeMessages.length > 0) {
-      const timer = setTimeout(() => {
-        scrollRef.current?.scrollToEnd({ animated: true });
-      }, 70);
-      return () => clearTimeout(timer);
+    if (!mobileChatOpen || !currentConv || visibleMessages.length === 0) return;
+    const isFirstScrollForConv = initialScrolledConvRef.current !== currentConv.id;
+    if (isFirstScrollForConv) {
+      initialScrolledConvRef.current = currentConv.id;
+      const frame = requestAnimationFrame(() => {
+        scrollRef.current?.scrollToEnd({ animated: false });
+      });
+      return () => cancelAnimationFrame(frame);
     }
-    return undefined;
-  }, [mobileChatOpen, activeMessages.length, otherPartyTyping]);
+    const frame = requestAnimationFrame(() => {
+      scrollRef.current?.scrollToEnd({ animated: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [mobileChatOpen, currentConv?.id, visibleMessages.length, otherPartyTyping]);
 
   useEffect(() => {
     const showEvt = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
@@ -748,6 +789,7 @@ export function MessagesScreen() {
     setPaymentSucceeded(false);
     setCheckoutError(null);
     setCheckoutErrorStatus(null);
+    setCheckoutStatusNote(null);
     setCheckingStkStatus(false);
   };
 
@@ -759,6 +801,7 @@ export function MessagesScreen() {
     setPendingStkTxId(null);
     setCheckoutError(null);
     setCheckoutErrorStatus(null);
+    setCheckoutStatusNote(null);
     setPaymentSucceeded(true);
     pushToast({ title: 'Payment confirmed', description: message, variant: 'success' });
     if (successCloseTimerRef.current) clearTimeout(successCloseTimerRef.current);
@@ -774,35 +817,49 @@ export function MessagesScreen() {
       .map((pr) => pr.id);
     if (reqIds.length === 0) return;
     let active = true;
-    void supabase
-      .from('payment_transactions')
-      .select('payment_request_id, status, error_message, updated_at')
-      .in('payment_request_id', reqIds)
-      .eq('transaction_type', 'stk_push')
-      .order('updated_at', { ascending: false })
-      .then(({ data }) => {
-        if (!active || !data) return;
-        const nextMap: Record<
-          string,
-          { status: 'pending' | 'completed' | 'failed' | 'cancelled'; message?: string; updatedAt: string }
-        > = {};
-        for (const row of data as Array<{
-          payment_request_id: string | null;
-          status: 'pending' | 'completed' | 'failed' | 'cancelled';
-          error_message: string | null;
-          updated_at: string;
-        }>) {
-          if (!row.payment_request_id || nextMap[row.payment_request_id]) continue;
-          nextMap[row.payment_request_id] = {
-            status: row.status,
-            message: row.error_message || undefined,
-            updatedAt: row.updated_at,
-          };
-        }
-        setLatestAttemptByPrId((prev) => ({ ...prev, ...nextMap }));
-      });
+    const task = InteractionManager.runAfterInteractions(() => {
+      if (!active || !supabase) return;
+      void supabase
+        .from('payment_transactions')
+        .select('id, payment_request_id, phone_number, status, error_message, updated_at')
+        .in('payment_request_id', reqIds)
+        .eq('transaction_type', 'stk_push')
+        .order('updated_at', { ascending: false })
+        .then(({ data }) => {
+          if (!active || !data) return;
+          const nextMap: Record<
+            string,
+            {
+              txId?: string;
+              phoneNumber?: string;
+              status: 'pending' | 'completed' | 'failed' | 'cancelled';
+              message?: string;
+              updatedAt: string;
+            }
+          > = {};
+          for (const row of data as Array<{
+            id: string;
+            payment_request_id: string | null;
+            phone_number: string | null;
+            status: 'pending' | 'completed' | 'failed' | 'cancelled';
+            error_message: string | null;
+            updated_at: string;
+          }>) {
+            if (!row.payment_request_id || nextMap[row.payment_request_id]) continue;
+            nextMap[row.payment_request_id] = {
+              txId: row.id,
+              phoneNumber: row.phone_number || undefined,
+              status: row.status,
+              message: row.error_message || undefined,
+              updatedAt: row.updated_at,
+            };
+          }
+          setLatestAttemptByPrId((prev) => ({ ...prev, ...nextMap }));
+        });
+    });
     return () => {
       active = false;
+      task.cancel();
     };
   }, [currentConv?.id, mobileChatOpen, paymentRequests]);
 
@@ -845,6 +902,7 @@ export function MessagesScreen() {
     if (!checkoutTarget || processingPayment) return;
     setCheckoutError(null);
     setCheckoutErrorStatus(null);
+    setCheckoutStatusNote(null);
 
     if (!isValidKenyanPhone(mpesaPhone)) {
       setCheckoutError('Enter a valid Kenyan M-Pesa phone number (e.g. 0712345678 or 254712345678).');
@@ -859,13 +917,17 @@ export function MessagesScreen() {
         setCheckoutError(res.message || 'Could not initiate M-Pesa STK Push.');
         return;
       }
-      setLatestAttemptByPrId((prev) => {
-        if (!prev[checkoutTarget.id]) return prev;
-        const next = { ...prev };
-        delete next[checkoutTarget.id];
-        return next;
-      });
+      setLatestAttemptByPrId((prev) => ({
+        ...prev,
+        [checkoutTarget.id]: {
+          txId: res.transactionId,
+          phoneNumber: mpesaPhone.trim(),
+          status: 'pending',
+          updatedAt: new Date().toISOString(),
+        },
+      }));
       setPendingStkTxId(res.transactionId);
+      setCheckoutStatusNote('Prompt sent to your phone. Enter your M-Pesa PIN, then tap Check status if needed.');
     } finally {
       setProcessingPayment(false);
     }
@@ -877,6 +939,7 @@ export function MessagesScreen() {
     setCheckingStkStatus(true);
     setCheckoutError(null);
     setCheckoutErrorStatus(null);
+    setCheckoutStatusNote(null);
     try {
       const res = await verifyMpesaStkTransaction(pendingStkTxId);
       if (res.status === 'completed') {
@@ -889,14 +952,69 @@ export function MessagesScreen() {
         if (targetPrId) {
           setLatestAttemptByPrId((prev) => ({
             ...prev,
-            [targetPrId]: { status: finalStatus, message: res.message, updatedAt: new Date().toISOString() },
+            [targetPrId]: {
+              txId: pendingStkTxId,
+              status: finalStatus,
+              message: res.message,
+              updatedAt: new Date().toISOString(),
+            },
           }));
         }
+        pushToast({
+          title: finalStatus === 'cancelled' ? 'Payment cancelled' : 'Payment not completed',
+          description: res.message,
+          variant: 'warning',
+        });
+      } else if (!res.success && res.message) {
+        setCheckoutError(res.message);
       } else {
-        setCheckoutError(null);
+        const checkedAt = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        setCheckoutStatusNote(
+          `Checked at ${checkedAt} — Still awaiting M-Pesa PIN confirmation. Tap Check status again shortly.`
+        );
+        pushToast({
+          title: 'Still awaiting M-Pesa',
+          description: 'No confirmation received yet. Approve the prompt on your phone, then check again.',
+          variant: 'info',
+        });
       }
     } finally {
       setCheckingStkStatus(false);
+    }
+  };
+
+  const handleBubbleCheckStatus = async (pr: PaymentRequest, txId: string) => {
+    if (!txId || checkingBubblePrId) return;
+    setCheckingBubblePrId(pr.id);
+    try {
+      const res = await verifyMpesaStkTransaction(txId);
+      if (res.status === 'completed') {
+        pushToast({ title: 'Payment confirmed', description: res.message, variant: 'success' });
+      } else if (res.status === 'cancelled' || res.status === 'failed') {
+        const finalStatus = res.status === 'cancelled' ? 'cancelled' : 'failed';
+        setLatestAttemptByPrId((prev) => ({
+          ...prev,
+          [pr.id]: {
+            txId,
+            status: finalStatus,
+            message: res.message,
+            updatedAt: new Date().toISOString(),
+          },
+        }));
+        pushToast({
+          title: finalStatus === 'cancelled' ? 'Payment cancelled' : 'Payment not completed',
+          description: res.message,
+          variant: 'warning',
+        });
+      } else {
+        pushToast({
+          title: !res.success && res.message ? 'Could not verify payment' : 'Still awaiting M-Pesa',
+          description: !res.success && res.message ? res.message : 'Approve the M-Pesa prompt on your phone or retry payment.',
+          variant: !res.success && res.message ? 'warning' : 'info',
+        });
+      }
+    } finally {
+      setCheckingBubblePrId(null);
     }
   };
 
@@ -917,7 +1035,17 @@ export function MessagesScreen() {
   if (!mobileChatOpen || !currentConv) {
     return (
       <View style={styles.inboxPage}>
-        {conversations.length === 0 ? (
+        {!conversationsLoaded && conversations.length === 0 ? (
+          <View style={styles.inboxContainer}>
+            <View style={styles.inboxHeader}>
+              <View style={styles.inboxTitleRow}>
+                <Text style={styles.inboxTitle}>Messages</Text>
+                <Text style={styles.inboxCount}>Loading…</Text>
+              </View>
+            </View>
+            <ConversationRowSkeleton count={6} />
+          </View>
+        ) : conversations.length === 0 ? (
           <View style={styles.emptyInboxWrap}>
             <View style={styles.emptyInboxCard}>
               <View style={styles.emptyInboxIcon}>
@@ -1315,7 +1443,9 @@ export function MessagesScreen() {
           keyboardDismissMode="interactive"
           onContentSizeChange={() => {
             if (mobileChatOpen) {
-              scrollRef.current?.scrollToEnd({ animated: true });
+              scrollRef.current?.scrollToEnd({
+                animated: initialScrolledConvRef.current === currentConv?.id && visibleMessages.length > 0,
+              });
             }
           }}
         >
@@ -1328,7 +1458,27 @@ export function MessagesScreen() {
             </View>
           </View>
 
-          {activeMessages.length === 0 ? (
+          {activeMessages.length > visibleMsgCount && (
+            <Pressable
+              onPress={() => setVisibleMsgCount((prev) => prev + 36)}
+              style={{
+                alignSelf: 'center',
+                paddingHorizontal: 14,
+                paddingVertical: 6,
+                borderRadius: 99,
+                backgroundColor: 'rgba(255,255,255,0.9)',
+                borderWidth: 1,
+                borderColor: C.border,
+                marginVertical: 4,
+              }}
+            >
+              <Text style={{ fontSize: 11.5, fontWeight: '600', color: C.roseDark }}>
+                Show earlier messages ({activeMessages.length - visibleMsgCount} more)
+              </Text>
+            </Pressable>
+          )}
+
+          {visibleMessages.length === 0 ? (
             <View style={styles.emptyStreamWrap}>
               {activeMessagesLoaded ? (
                 <Text style={styles.emptyStreamHint}>Send a friendly message to start chatting.</Text>
@@ -1337,7 +1487,7 @@ export function MessagesScreen() {
               )}
             </View>
           ) : (
-            activeMessages.map((msg) => {
+            visibleMessages.map((msg) => {
               if (msg.messageType === 'system') {
                 const isMissedVideo = msg.text.startsWith('Missed video call');
                 const isMissedVoice = msg.text.startsWith('Missed voice call');
@@ -1470,29 +1620,61 @@ export function MessagesScreen() {
                                   </View>
                                 )}
                                 {pr.clientId === uid ? (
-                                  <View style={styles.escrowBtnRow}>
-                                    <Pressable
-                                      onPress={() => {
-                                        setCheckoutError(null);
-                                        setCheckoutErrorStatus(null);
-                                        setPendingStkTxId(null);
-                                        setMpesaPhone((prev) => prev || userAccount?.phone || '');
-                                        setCheckoutTarget(pr);
-                                      }}
-                                      style={styles.escrowPayBtn}
-                                    >
-                                      <Text style={styles.escrowPayBtnText}>
-                                        {wasCancelled || wasFailed
-                                          ? 'Retry M-Pesa Payment'
-                                          : 'Pay & Hold in Escrow'}
-                                      </Text>
-                                    </Pressable>
-                                    <Pressable
-                                      onPress={() => void declinePaymentRequest(pr.id)}
-                                      style={styles.escrowDeclineBtn}
-                                    >
-                                      <Text style={styles.escrowDeclineText}>Decline</Text>
-                                    </Pressable>
+                                  <View style={{ gap: 8 }}>
+                                    {latestAttempt?.status === 'pending' && latestAttempt.txId && (
+                                      <Pressable
+                                        disabled={checkingBubblePrId === pr.id}
+                                        onPress={() => void handleBubbleCheckStatus(pr, latestAttempt.txId!)}
+                                        style={[
+                                          {
+                                            height: 36,
+                                            borderRadius: 11,
+                                            backgroundColor: '#059669',
+                                            alignItems: 'center',
+                                            justifyContent: 'center',
+                                            flexDirection: 'row',
+                                            gap: 6,
+                                          },
+                                          checkingBubblePrId === pr.id && { opacity: 0.6 },
+                                        ]}
+                                      >
+                                        <RefreshCw size={13} color="#FFFFFF" />
+                                        <Text style={{ fontSize: 12, fontWeight: '700', color: '#FFFFFF' }}>
+                                          {checkingBubblePrId === pr.id ? 'Checking M-Pesa...' : 'Check status'}
+                                        </Text>
+                                      </Pressable>
+                                    )}
+                                    <View style={styles.escrowBtnRow}>
+                                      <Pressable
+                                        onPress={() => {
+                                          setCheckoutError(null);
+                                          setCheckoutErrorStatus(null);
+                                          setCheckoutStatusNote(null);
+                                          setPendingStkTxId(
+                                            latestAttempt?.status === 'pending' && latestAttempt.txId
+                                              ? latestAttempt.txId
+                                              : null
+                                          );
+                                          setMpesaPhone((prev) => latestAttempt?.phoneNumber || prev || userAccount?.phone || '');
+                                          setCheckoutTarget(pr);
+                                        }}
+                                        style={styles.escrowPayBtn}
+                                      >
+                                        <Text style={styles.escrowPayBtnText}>
+                                          {wasCancelled || wasFailed
+                                            ? 'Retry M-Pesa Payment'
+                                            : latestAttempt?.status === 'pending' && latestAttempt.txId
+                                            ? 'Resume / Retry M-Pesa'
+                                            : 'Pay & Hold in Escrow'}
+                                        </Text>
+                                      </Pressable>
+                                      <Pressable
+                                        onPress={() => void declinePaymentRequest(pr.id)}
+                                        style={styles.escrowDeclineBtn}
+                                      >
+                                        <Text style={styles.escrowDeclineText}>Decline</Text>
+                                      </Pressable>
+                                    </View>
                                   </View>
                                 ) : (
                                   <Text style={styles.escrowWaitText}>
@@ -1567,9 +1749,14 @@ export function MessagesScreen() {
                             (msg.read ? (
                               <CheckCheck size={15} color="#38BDF8" />
                             ) : msg.isPending ? (
-                              <Check size={14} color="rgba(255,255,255,0.65)" />
+                              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
+                                <Clock size={12} color="rgba(255,255,255,0.78)" />
+                                <Text style={{ fontSize: 10, color: 'rgba(255,255,255,0.78)' }}>
+                                  Sending
+                                </Text>
+                              </View>
                             ) : (
-                              <CheckCheck size={15} color="rgba(255,255,255,0.65)" />
+                              <CheckCheck size={15} color="rgba(255,255,255,0.72)" />
                             ))}
                         </View>
                       </View>
@@ -1612,24 +1799,37 @@ export function MessagesScreen() {
                       (msg.read ? (
                         <CheckCheck size={15} color="#38BDF8" />
                       ) : msg.isPending ? (
-                        <Check size={14} color="rgba(255,255,255,0.72)" />
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
+                          <Clock size={12} color="rgba(255,255,255,0.82)" />
+                          <Text style={{ fontSize: 10, color: 'rgba(255,255,255,0.82)' }}>
+                            Sending
+                          </Text>
+                        </View>
                       ) : (
-                        <CheckCheck size={15} color="rgba(255,255,255,0.72)" />
+                        <CheckCheck size={15} color="rgba(255,255,255,0.76)" />
                       ))}
                   </View>
                 </>
               );
 
-              return (
-                <MessageEntrance key={msg.id}>
-                  <View
-                    style={[styles.bubbleRow, isMine ? styles.bubbleRowMine : styles.bubbleRowOther]}
-                  >
-                    <View style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleOther]}>
-                      {bubbleBody}
-                    </View>
+              const shouldAnimateEntrance =
+                Boolean(msg.isPending) ||
+                new Date(msg.timestamp).getTime() > chatOpenedAtMsRef.current;
+              const bubbleNode = (
+                <View
+                  key={msg.id}
+                  style={[styles.bubbleRow, isMine ? styles.bubbleRowMine : styles.bubbleRowOther]}
+                >
+                  <View style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleOther]}>
+                    {bubbleBody}
                   </View>
-                </MessageEntrance>
+                </View>
+              );
+
+              return shouldAnimateEntrance ? (
+                <MessageEntrance key={msg.id}>{bubbleNode}</MessageEntrance>
+              ) : (
+                bubbleNode
               );
             })
           )}
@@ -2207,7 +2407,20 @@ export function MessagesScreen() {
                   </View>
 
                   {pendingStkTxId ? (
-                    <WaitingUserPulse phone={mpesaPhone} />
+                    <View style={{ gap: 10 }}>
+                      <WaitingUserPulse phone={mpesaPhone} />
+                      <Pressable
+                        onPress={() => {
+                          setPendingStkTxId(null);
+                          setCheckoutStatusNote(null);
+                        }}
+                        style={{ alignSelf: 'center', paddingVertical: 4 }}
+                      >
+                        <Text style={{ fontSize: 12, fontWeight: '600', color: C.roseDark }}>
+                          Change number or send a fresh prompt
+                        </Text>
+                      </Pressable>
+                    </View>
                   ) : (
                     <View style={{ gap: 8 }}>
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
@@ -2228,6 +2441,24 @@ export function MessagesScreen() {
                         placeholderTextColor="#9A8C92"
                         style={styles.mpesaInput}
                       />
+                    </View>
+                  )}
+
+                  {checkoutStatusNote && (
+                    <View
+                      style={{
+                        marginTop: 12,
+                        borderRadius: 12,
+                        borderWidth: 1,
+                        borderColor: '#FDE68A',
+                        backgroundColor: '#FFFBEB',
+                        paddingHorizontal: 12,
+                        paddingVertical: 10,
+                      }}
+                    >
+                      <Text style={{ fontSize: 12, color: '#92400E', lineHeight: 17 }}>
+                        {checkoutStatusNote}
+                      </Text>
                     </View>
                   )}
 

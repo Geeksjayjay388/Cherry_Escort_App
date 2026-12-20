@@ -3,6 +3,11 @@ const webrtcPlugin = '@config-plugins/react-native-webrtc';
 
 module.exports = ({ config }) => {
   const iosClientId = process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID?.trim();
+  const googleMapsApiKey = (
+    process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY ||
+    process.env.GOOGLE_MAPS_API_KEY ||
+    ''
+  ).trim();
   const plugins = (config.plugins ?? []).filter((plugin) =>
     ![googleSignInPlugin, webrtcPlugin].includes(Array.isArray(plugin) ? plugin[0] : plugin)
   );
@@ -25,5 +30,28 @@ module.exports = ({ config }) => {
     ]);
   }
 
-  return { ...config, plugins };
+  const nextAndroid = googleMapsApiKey
+    ? {
+        ...config.android,
+        config: {
+          ...(config.android?.config ?? {}),
+          googleMaps: {
+            ...(config.android?.config?.googleMaps ?? {}),
+            apiKey: googleMapsApiKey,
+          },
+        },
+      }
+    : config.android;
+
+  const nextIos = googleMapsApiKey
+    ? {
+        ...config.ios,
+        config: {
+          ...(config.ios?.config ?? {}),
+          googleMapsApiKey,
+        },
+      }
+    : config.ios;
+
+  return { ...config, android: nextAndroid, ios: nextIos, plugins };
 };

@@ -4,6 +4,7 @@ import {
   Modal,
   Platform,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -31,6 +32,7 @@ import {
   formatTime12h,
 } from '../utils/format';
 import { C, CherryAvatar, VerifiedCheck, triggerSelectionHaptic } from '../components/CherryUI';
+import { BookingCardSkeleton } from '../components/CherrySkeletons';
 
 type BookingTab = 'upcoming' | 'pending' | 'completed' | 'cancelled';
 
@@ -38,6 +40,8 @@ export function ClientBookingsScreen() {
   const {
     firebaseUser,
     bookings,
+    bookingsLoaded,
+    refreshAllFeeds,
     providers,
     currency,
     navigateClient,
@@ -50,12 +54,22 @@ export function ClientBookingsScreen() {
   } = useCherry();
 
   const [tab, setTab] = useState<BookingTab>('upcoming');
+  const [refreshing, setRefreshing] = useState(false);
   const [selectedBookingId, setSelectedBookingId] = useState<string | null>(null);
   const [cancelTargetId, setCancelTargetId] = useState<string | null>(null);
   const [cancelReason, setCancelReason] = useState('');
   const [reviewTarget, setReviewTarget] = useState<Booking | null>(null);
   const [reviewRating, setReviewRating] = useState(5);
   const [reviewComment, setReviewComment] = useState('');
+
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    try {
+      await refreshAllFeeds();
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   const clientBookings = useMemo(
     () => bookings.filter((b) => b.clientId === firebaseUser?.uid),
@@ -97,6 +111,13 @@ export function ClientBookingsScreen() {
       style={styles.scroll}
       contentContainerStyle={styles.content}
       showsVerticalScrollIndicator={false}
+      refreshControl={
+        <RefreshControl
+          refreshing={refreshing}
+          onRefresh={() => void handleRefresh()}
+          tintColor={C.roseButton}
+        />
+      }
     >
       <View style={styles.headerBlock}>
         <Text style={styles.eyebrow}>YOUR PLANS</Text>
@@ -149,7 +170,9 @@ export function ClientBookingsScreen() {
         })}
       </ScrollView>
 
-      {activeList.length === 0 ? (
+      {!bookingsLoaded && clientBookings.length === 0 ? (
+        <BookingCardSkeleton count={3} />
+      ) : activeList.length === 0 ? (
         <View style={styles.emptyCard}>
           <Text style={styles.emptyTitle}>No {tab} bookings</Text>
           <Text style={styles.emptySub}>

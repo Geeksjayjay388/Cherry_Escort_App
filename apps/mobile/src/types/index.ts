@@ -357,3 +357,14 @@ export interface CallInvite {
   status: 'ringing' | 'connected' | 'rejected' | 'ended';
   createdAt: string;
 }
+
+export interface ProviderPayoutAccount {
+  id: string;
+  providerId: string;
+  userId: string;
+  mpesaPhone: string;
+  accountName: string;
+  verified: boolean;
+  createdAt: string;
+  updatedAt: string;
+}

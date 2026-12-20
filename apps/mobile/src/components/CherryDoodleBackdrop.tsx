@@ -10,7 +10,9 @@ const TILE_SIZE = 260;
 const COLS = 3;
 const ROWS = 6;
 
-export function CherryDoodleBackdrop({ variant = 'chat' }: CherryDoodleBackdropProps) {
+export const CherryDoodleBackdrop = React.memo(function CherryDoodleBackdrop({
+  variant = 'chat',
+}: CherryDoodleBackdropProps) {
   const isCall = variant === 'call';
   const strokeColor = isCall ? '#FFB3CA' : '#9A3B60';
   const strokeOpacity = isCall ? 0.115 : 0.205;
@@ -98,7 +100,7 @@ export function CherryDoodleBackdrop({ variant = 'chat' }: CherryDoodleBackdropP
       </Svg>
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   container: {

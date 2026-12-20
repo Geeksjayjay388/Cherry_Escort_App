@@ -247,7 +247,7 @@ export async function verifyMpesaPayment(transactionId: string): Promise<Verific
   });
 
   return {
-    success: Boolean(result.data.success),
+    success: Boolean(result.ok && result.data.success),
     status: result.data.status || 'pending',
     transactionId,
     mpesaReceiptNumber: result.data.mpesaReceiptNumber,

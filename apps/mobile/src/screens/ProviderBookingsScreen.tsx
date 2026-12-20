@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -26,6 +27,7 @@ import {
   formatTime12h,
 } from '../utils/format';
 import { C, triggerSelectionHaptic } from '../components/CherryUI';
+import { BookingCardSkeleton } from '../components/CherrySkeletons';
 
 type ManageTab = 'pending' | 'upcoming' | 'active' | 'completed' | 'cancelled';
 
@@ -34,6 +36,8 @@ export function ProviderBookingsScreen() {
     firebaseUser,
     activeProvider,
     bookings,
+    bookingsLoaded,
+    refreshAllFeeds,
     conversations,
     currency,
     acceptBookingRequest,
@@ -46,7 +50,17 @@ export function ProviderBookingsScreen() {
   } = useCherry();
 
   const [tab, setTab] = useState<ManageTab>('upcoming');
+  const [refreshing, setRefreshing] = useState(false);
   const uid = firebaseUser?.uid ?? '';
+
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    try {
+      await refreshAllFeeds();
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   const myBookings = useMemo(
     () =>
@@ -86,6 +100,9 @@ export function ProviderBookingsScreen() {
       style={styles.scroll}
       contentContainerStyle={styles.content}
       showsVerticalScrollIndicator={false}
+      refreshControl={
+        <RefreshControl refreshing={refreshing} onRefresh={() => void handleRefresh()} tintColor={C.roseButton} />
+      }
     >
       <View style={styles.header}>
         <Text style={styles.eyebrow}>SCHEDULE</Text>
@@ -125,7 +142,13 @@ export function ProviderBookingsScreen() {
         })}
       </ScrollView>
 
-      {activeList.length === 0 ? (
+      {!bookingsLoaded && activeList.length === 0 ? (
+        <View style={{ gap: 12 }}>
+          <BookingCardSkeleton />
+          <BookingCardSkeleton />
+          <BookingCardSkeleton />
+        </View>
+      ) : activeList.length === 0 ? (
         <View style={styles.emptyCard}>
           <Text style={styles.emptyTitle}>No {tab} bookings</Text>
           <Text style={styles.emptySub}>

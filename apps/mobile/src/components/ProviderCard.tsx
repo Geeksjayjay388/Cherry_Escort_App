@@ -77,7 +77,7 @@ export function ProviderCard({ provider, compact = false }: ProviderCardProps) {
             {provider.isOnline ? (
               <View style={styles.onlinePill}>
                 <View style={styles.onlineDot} />
-                <Text style={styles.onlineText}>Online</Text>
+                <Text style={styles.onlineText}>Available now</Text>
               </View>
             ) : (
               <View />
@@ -151,7 +151,7 @@ export function ProviderCard({ provider, compact = false }: ProviderCardProps) {
           {provider.isOnline ? (
             <View style={styles.onlinePill}>
               <View style={styles.onlineDot} />
-              <Text style={styles.onlineText}>Online</Text>
+              <Text style={styles.onlineText}>Available now</Text>
             </View>
           ) : (
             <View />

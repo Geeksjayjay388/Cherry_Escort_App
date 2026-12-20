@@ -12,6 +12,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { useCherry } from '../../hooks/useCherry';
+import { BookingListSkeleton } from '../../components/CherrySkeletons';
 import {
   BOOKING_STATUS_META,
   formatCurrency,
@@ -26,6 +27,7 @@ export function ProviderBookings() {
     firebaseUser,
     activeProvider,
     bookings,
+    bookingsLoaded,
     conversations,
     currency,
     acceptBookingRequest,
@@ -106,7 +108,9 @@ export function ProviderBookings() {
         ))}
       </div>
 
-      {activeList.length === 0 ? (
+      {!bookingsLoaded && activeList.length === 0 ? (
+        <BookingListSkeleton count={3} />
+      ) : activeList.length === 0 ? (
         <div className="bg-white border border-[#EFE0E7] rounded-2xl p-12 text-center">
           <p className="font-display text-2xl font-semibold text-[#25131F]">
             No {tab} bookings

@@ -1,7 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Modal,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -28,12 +29,36 @@ import {
 } from '../services/marketplaceData';
 import { formatCurrency } from '../utils/format';
 import { C, IosSwitch, triggerSelectionHaptic } from '../components/CherryUI';
+import { ProviderFeedSkeleton } from '../components/CherrySkeletons';
 import { ProviderCard } from '../components/ProviderCard';
 import { NearbySwipeDeck } from '../components/NearbySwipeDeck';
 import { KenyaRadarMap } from '../components/KenyaRadarMap';
 
 type ViewMode = 'swipe' | 'grid' | 'list' | 'map';
 type SortKey = 'distance' | 'featured' | 'price-asc' | 'price-desc' | 'rating';
+
+const MOBILE_DISCOVER_FILTERS_KEY = 'cherry_mobile_discover_filters_v1';
+
+interface PersistedMobileFilters {
+  viewMode?: ViewMode;
+  maxPriceKes?: number;
+  onlyAvailable?: boolean;
+  onlyVerified?: boolean;
+  minRating?: number;
+  sortBy?: SortKey;
+  quickFilter?: 'all' | 'online' | 'nearby' | 'verified';
+  category?: string;
+  search?: string;
+}
+
+function readPersistedMobileFilters(): PersistedMobileFilters {
+  try {
+    const raw = globalThis.localStorage?.getItem(MOBILE_DISCOVER_FILTERS_KEY);
+    return raw ? (JSON.parse(raw) as PersistedMobileFilters) : {};
+  } catch {
+    return {};
+  }
+}
 
 const SORT_LABELS: Record<SortKey, string> = {
   distance: 'Nearest first',
@@ -46,6 +71,8 @@ const SORT_LABELS: Record<SortKey, string> = {
 export function ClientDiscoverScreen() {
   const {
     providers,
+    providersLoaded,
+    refreshAllFeeds,
     userAccount,
     currency,
     selectedLocation,
@@ -57,16 +84,61 @@ export function ClientDiscoverScreen() {
     setExploreCategoryFilter,
   } = useCherry();
 
-  const [viewMode, setViewMode] = useState<ViewMode>('grid');
+  const initialFilters = useMemo(() => readPersistedMobileFilters(), []);
+  const didHydrateRef = useRef(false);
+
+  const [viewMode, setViewMode] = useState<ViewMode>(initialFilters.viewMode ?? 'grid');
   const [showFilters, setShowFilters] = useState(false);
-  const [maxPriceKes, setMaxPriceKes] = useState<number>(35000);
-  const [onlyAvailable, setOnlyAvailable] = useState(false);
-  const [onlyVerified, setOnlyVerified] = useState(false);
-  const [minRating, setMinRating] = useState<number>(0);
-  const [sortBy, setSortBy] = useState<SortKey>('distance');
-  const [quickFilter, setQuickFilter] = useState<'all' | 'online' | 'nearby' | 'verified'>('all');
+  const [maxPriceKes, setMaxPriceKes] = useState<number>(initialFilters.maxPriceKes ?? 35000);
+  const [onlyAvailable, setOnlyAvailable] = useState(Boolean(initialFilters.onlyAvailable));
+  const [onlyVerified, setOnlyVerified] = useState(Boolean(initialFilters.onlyVerified));
+  const [minRating, setMinRating] = useState<number>(initialFilters.minRating ?? 0);
+  const [sortBy, setSortBy] = useState<SortKey>(initialFilters.sortBy ?? 'distance');
+  const [quickFilter, setQuickFilter] = useState<'all' | 'online' | 'nearby' | 'verified'>(
+    initialFilters.quickFilter ?? 'all'
+  );
   const [locModalOpen, setLocModalOpen] = useState(false);
   const [sortModalOpen, setSortModalOpen] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+
+  useEffect(() => {
+    if (didHydrateRef.current) return;
+    didHydrateRef.current = true;
+    if (!exploreSearchQuery && initialFilters.search) {
+      setExploreSearchQuery(initialFilters.search);
+    }
+    if (exploreCategoryFilter === 'All' && initialFilters.category && initialFilters.category !== 'All') {
+      setExploreCategoryFilter(initialFilters.category);
+    }
+  }, [exploreSearchQuery, exploreCategoryFilter, initialFilters, setExploreSearchQuery, setExploreCategoryFilter]);
+
+  useEffect(() => {
+    try {
+      const payload: PersistedMobileFilters = {
+        viewMode,
+        maxPriceKes,
+        onlyAvailable,
+        onlyVerified,
+        minRating,
+        sortBy,
+        quickFilter,
+        category: exploreCategoryFilter,
+        search: exploreSearchQuery,
+      };
+      globalThis.localStorage?.setItem(MOBILE_DISCOVER_FILTERS_KEY, JSON.stringify(payload));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [viewMode, maxPriceKes, onlyAvailable, onlyVerified, minRating, sortBy, quickFilter, exploreCategoryFilter, exploreSearchQuery]);
+
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    try {
+      await refreshAllFeeds();
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   const blockedIds = userAccount?.blockedIds ?? [];
   const listedProviders = useMemo(
@@ -146,6 +218,11 @@ export function ClientDiscoverScreen() {
     (onlyVerified ? 1 : 0) +
     (minRating > 0 ? 1 : 0);
 
+  const availableNowCount = useMemo(
+    () => listedProviders.filter((p) => p.isOnline && !blockedIds.includes(p.id)).length,
+    [listedProviders, blockedIds]
+  );
+
   const resetFilters = () => {
     setExploreSearchQuery('');
     setExploreCategoryFilter('All');
@@ -156,6 +233,11 @@ export function ClientDiscoverScreen() {
     setMinRating(0);
     setSortBy('distance');
     setQuickFilter('all');
+    try {
+      globalThis.localStorage?.removeItem(MOBILE_DISCOVER_FILTERS_KEY);
+    } catch {
+      // Ignore storage errors
+    }
   };
 
   return (
@@ -163,6 +245,13 @@ export function ClientDiscoverScreen() {
       style={styles.scroll}
       contentContainerStyle={styles.content}
       showsVerticalScrollIndicator={false}
+      refreshControl={
+        <RefreshControl
+          refreshing={refreshing}
+          onRefresh={() => void handleRefresh()}
+          tintColor={C.roseButton}
+        />
+      }
     >
       {/* Page Heading & iOS Segmented View Switcher */}
       <View style={styles.headerBlock}>
@@ -220,7 +309,11 @@ export function ClientDiscoverScreen() {
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
           {[
             { id: 'all' as const, label: 'All' },
-            { id: 'online' as const, label: 'Online' },
+            {
+              id: 'online' as const,
+              label: availableNowCount > 0 ? `Available now (${availableNowCount})` : 'Available now',
+              isOnlineChip: true,
+            },
             { id: 'nearby' as const, label: 'Nearby' },
             { id: 'verified' as const, label: 'Verified' },
           ].map((f) => {
@@ -233,11 +326,33 @@ export function ClientDiscoverScreen() {
                   setQuickFilter(f.id);
                   if (f.id === 'nearby') setSortBy('distance');
                 }}
-                style={[styles.quickChip, active && styles.quickChipActive]}
+                style={[
+                  styles.quickChip,
+                  f.isOnlineChip && !active && styles.quickChipOnlineIdle,
+                  active && (f.isOnlineChip ? styles.quickChipOnlineActive : styles.quickChipActive),
+                ]}
               >
-                <Text style={[styles.quickChipText, active && styles.quickChipTextActive]}>
-                  {f.label}
-                </Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                  {f.isOnlineChip && (
+                    <View
+                      style={{
+                        width: 6,
+                        height: 6,
+                        borderRadius: 3,
+                        backgroundColor: active ? '#FFFFFF' : '#10B981',
+                      }}
+                    />
+                  )}
+                  <Text
+                    style={[
+                      styles.quickChipText,
+                      f.isOnlineChip && !active && { color: '#065F46' },
+                      active && styles.quickChipTextActive,
+                    ]}
+                  >
+                    {f.label}
+                  </Text>
+                </View>
               </Pressable>
             );
           })}
@@ -366,7 +481,12 @@ export function ClientDiscoverScreen() {
       </View>
 
       {/* Main Results */}
-      {filteredProviders.length === 0 ? (
+      {!providersLoaded && listedProviders.length === 0 ? (
+        <ProviderFeedSkeleton
+          layout={viewMode === 'list' ? 'list' : 'grid'}
+          count={viewMode === 'list' ? 3 : 4}
+        />
+      ) : filteredProviders.length === 0 ? (
         <View style={styles.emptyBox}>
           <Text style={styles.emptyTitle}>
             {listedProviders.length === 0 ? 'No profiles yet' : 'No matching profiles'}
@@ -573,6 +693,12 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   quickChipActive: { backgroundColor: C.ink },
+  quickChipOnlineIdle: {
+    backgroundColor: '#ECFDF5',
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+  },
+  quickChipOnlineActive: { backgroundColor: '#059669' },
   quickChipText: { fontSize: 12, fontWeight: '600', color: '#5F4A52' },
   quickChipTextActive: { color: '#FFFFFF' },
   dropdownRow: { flexDirection: 'row', gap: 7 },

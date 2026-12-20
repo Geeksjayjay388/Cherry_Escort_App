@@ -21,6 +21,7 @@ import {
   formatTime12h,
 } from '../../utils/format';
 import { SafeImage } from '../../components/SafeImage';
+import { BookingListSkeleton } from '../../components/CherrySkeletons';
 
 type BookingTab = 'upcoming' | 'pending' | 'completed' | 'cancelled';
 
@@ -28,6 +29,7 @@ export function ClientBookings() {
   const {
     firebaseUser,
     bookings,
+    bookingsLoaded,
     providers,
     currency,
     navigateClient,
@@ -134,7 +136,9 @@ export function ClientBookings() {
       </div>
 
       {/* Bookings list */}
-      {activeList.length === 0 ? (
+      {!bookingsLoaded && clientBookings.length === 0 ? (
+        <BookingListSkeleton count={3} />
+      ) : activeList.length === 0 ? (
         <div className="bg-white border border-[#EEE6E9] rounded-[24px] p-10 sm:p-14 text-center space-y-3 shadow-[0_8px_28px_rgba(53,25,35,0.045)]">
           <p className="font-display text-2xl font-semibold text-[#25131F]">
             No {tab} bookings

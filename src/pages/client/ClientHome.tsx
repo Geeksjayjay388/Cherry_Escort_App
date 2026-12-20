@@ -16,6 +16,7 @@ import {
 } from '../../services/marketplaceData';
 import { SafeImage } from '../../components/SafeImage';
 import { ProviderCard } from '../../components/ProviderCard';
+import { ProviderFeedSkeleton } from '../../components/CherrySkeletons';
 import {
   BOOKING_STATUS_META,
   formatDate,
@@ -27,6 +28,7 @@ export function ClientHome() {
     firebaseUser,
     userAccount,
     providers,
+    providersLoaded,
     bookings,
     selectedLocation,
     setSelectedLocation,
@@ -132,10 +134,26 @@ export function ClientHome() {
               <span>{locationLabel}</span>
             </button>
 
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-black/20 px-3 py-2 text-white/90 backdrop-blur-xl border border-white/10">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-300 shadow-[0_0_8px_rgba(110,231,183,.9)]" />
+            <button
+              type="button"
+              onClick={() => {
+                try {
+                  const raw = window.localStorage.getItem('cherry_discover_filters_v1');
+                  const parsed = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+                  window.localStorage.setItem(
+                    'cherry_discover_filters_v1',
+                    JSON.stringify({ ...parsed, quickFilter: 'online' })
+                  );
+                } catch {
+                  // Ignore storage errors
+                }
+                navigateClient('explore');
+              }}
+              className="inline-flex items-center gap-1.5 rounded-full bg-black/25 hover:bg-emerald-950/60 px-3 py-2 text-white/95 backdrop-blur-xl border border-emerald-300/30 transition-colors cursor-pointer"
+            >
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-300 animate-pulse shadow-[0_0_8px_rgba(110,231,183,.9)]" />
               {availableCount} available nearby
-            </span>
+            </button>
           </div>
 
           <div>
@@ -228,7 +246,9 @@ export function ClientHome() {
           </button>
         </div>
 
-        {nearbyProviders.length > 0 ? (
+        {!providersLoaded && nearbyProviders.length === 0 ? (
+          <ProviderFeedSkeleton layout="grid" count={4} />
+        ) : nearbyProviders.length > 0 ? (
           <div className="grid grid-cols-2 sm:grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-5 xl:gap-4">
             {nearbyProviders.map((provider) => (
               <ProviderCard

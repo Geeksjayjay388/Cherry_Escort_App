@@ -33,6 +33,8 @@ export default defineConfig(({mode}) => {
   const resolvedGoogleMapsKey = (
     env.VITE_GOOGLE_MAPS_API_KEY ||
     process.env.VITE_GOOGLE_MAPS_API_KEY ||
+    env.GOOGLE_MAPS_API_KEY ||
+    process.env.GOOGLE_MAPS_API_KEY ||
     ''
   ).trim();
 

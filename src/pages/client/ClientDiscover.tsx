@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   BadgeCheck,
@@ -13,13 +13,39 @@ import {
 import { useCherry } from '../../hooks/useCherry';
 import { KENYA_CITIES, NAIROBI_NEIGHBORHOODS, SERVICE_CATEGORIES } from '../../services/marketplaceData';
 import { ProviderCard } from '../../components/ProviderCard';
+import { ProviderFeedSkeleton } from '../../components/CherrySkeletons';
 import { NairobiMap } from '../../components/NairobiMap';
 import { NearbySwipeDeck } from '../../components/NearbySwipeDeck';
 import { formatCurrency } from '../../utils/format';
 
+const DISCOVER_FILTERS_KEY = 'cherry_discover_filters_v1';
+
+interface PersistedDiscoverFilters {
+  viewMode?: 'swipe' | 'grid' | 'list' | 'map';
+  maxPriceKes?: number;
+  onlyAvailable?: boolean;
+  onlyVerified?: boolean;
+  minRating?: number;
+  sortBy?: 'distance' | 'featured' | 'price-asc' | 'price-desc' | 'rating';
+  quickFilter?: 'all' | 'online' | 'nearby' | 'verified';
+  category?: string;
+  search?: string;
+}
+
+function readPersistedFilters(): PersistedDiscoverFilters {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(DISCOVER_FILTERS_KEY);
+    return raw ? (JSON.parse(raw) as PersistedDiscoverFilters) : {};
+  } catch {
+    return {};
+  }
+}
+
 export function ClientDiscover() {
   const {
     providers,
+    providersLoaded,
     userAccount,
     currency,
     selectedLocation,
@@ -35,15 +61,55 @@ export function ClientDiscover() {
     startOrOpenConversation,
   } = useCherry();
 
-  const [viewMode, setViewMode] = useState<'swipe' | 'grid' | 'list' | 'map'>('grid');
+  const initialFilters = useMemo(() => readPersistedFilters(), []);
+  const didHydrateSearchRef = useRef(false);
+
+  const [viewMode, setViewMode] = useState<'swipe' | 'grid' | 'list' | 'map'>(
+    initialFilters.viewMode ?? 'grid'
+  );
   const [showFilters, setShowFilters] = useState(false);
-  const [maxPriceKes, setMaxPriceKes] = useState<number>(35000);
-  const [onlyAvailable, setOnlyAvailable] = useState(false);
-  const [onlyVerified, setOnlyVerified] = useState(false);
-  const [minRating, setMinRating] = useState<number>(0);
-  const [sortBy, setSortBy] = useState<'distance' | 'featured' | 'price-asc' | 'price-desc' | 'rating'>('distance');
+  const [maxPriceKes, setMaxPriceKes] = useState<number>(initialFilters.maxPriceKes ?? 35000);
+  const [onlyAvailable, setOnlyAvailable] = useState(Boolean(initialFilters.onlyAvailable));
+  const [onlyVerified, setOnlyVerified] = useState(Boolean(initialFilters.onlyVerified));
+  const [minRating, setMinRating] = useState<number>(initialFilters.minRating ?? 0);
+  const [sortBy, setSortBy] = useState<'distance' | 'featured' | 'price-asc' | 'price-desc' | 'rating'>(
+    initialFilters.sortBy ?? 'distance'
+  );
   const [mapSelectedId, setMapSelectedId] = useState<string | null>(null);
-  const [quickFilter, setQuickFilter] = useState<'all' | 'online' | 'nearby' | 'verified'>('all');
+  const [quickFilter, setQuickFilter] = useState<'all' | 'online' | 'nearby' | 'verified'>(
+    initialFilters.quickFilter ?? 'all'
+  );
+
+  useEffect(() => {
+    if (didHydrateSearchRef.current) return;
+    didHydrateSearchRef.current = true;
+    if (!exploreSearchQuery && initialFilters.search) {
+      setExploreSearchQuery(initialFilters.search);
+    }
+    if (exploreCategoryFilter === 'All' && initialFilters.category && initialFilters.category !== 'All') {
+      setExploreCategoryFilter(initialFilters.category);
+    }
+  }, [exploreSearchQuery, exploreCategoryFilter, initialFilters, setExploreSearchQuery, setExploreCategoryFilter]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const payload: PersistedDiscoverFilters = {
+        viewMode,
+        maxPriceKes,
+        onlyAvailable,
+        onlyVerified,
+        minRating,
+        sortBy,
+        quickFilter,
+        category: exploreCategoryFilter,
+        search: exploreSearchQuery,
+      };
+      window.localStorage.setItem(DISCOVER_FILTERS_KEY, JSON.stringify(payload));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [viewMode, maxPriceKes, onlyAvailable, onlyVerified, minRating, sortBy, quickFilter, exploreCategoryFilter, exploreSearchQuery]);
 
   const blockedIds = userAccount?.blockedIds ?? [];
   const savedIds = userAccount?.savedProviderIds ?? [];
@@ -126,6 +192,11 @@ export function ClientDiscover() {
     (onlyVerified ? 1 : 0) +
     (minRating > 0 ? 1 : 0);
 
+  const availableNowCount = useMemo(
+    () => listedProviders.filter((p) => p.isOnline && !blockedIds.includes(p.id)).length,
+    [listedProviders, blockedIds]
+  );
+
   const resetFilters = () => {
     setExploreSearchQuery('');
     setExploreCategoryFilter('All');
@@ -136,6 +207,13 @@ export function ClientDiscover() {
     setMinRating(0);
     setSortBy('distance');
     setQuickFilter('all');
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.removeItem(DISCOVER_FILTERS_KEY);
+      } catch {
+        // Ignore storage errors
+      }
+    }
   };
 
   return (
@@ -204,7 +282,11 @@ export function ClientDiscover() {
             <div className="flex gap-2 overflow-x-auto no-scrollbar -mx-1 px-1 pb-1">
               {[
                 { id: 'all' as const, label: 'All' },
-                { id: 'online' as const, label: 'Online' },
+                {
+                  id: 'online' as const,
+                  label: availableNowCount > 0 ? `Available now (${availableNowCount})` : 'Available now',
+                  isOnlineChip: true,
+                },
                 { id: 'nearby' as const, label: 'Nearby' },
                 { id: 'verified' as const, label: 'Verified' },
               ].map((filter) => (
@@ -215,12 +297,23 @@ export function ClientDiscover() {
                     setQuickFilter(filter.id);
                     if (filter.id === 'nearby') setSortBy('distance');
                   }}
-                  className={`h-9 px-4 rounded-full text-xs font-semibold whitespace-nowrap transition-colors ${
+                  className={`h-9 px-4 rounded-full text-xs font-semibold whitespace-nowrap transition-colors inline-flex items-center gap-1.5 ${
                     quickFilter === filter.id
-                      ? 'bg-[#351923] text-white shadow-sm'
+                      ? filter.isOnlineChip
+                        ? 'bg-emerald-600 text-white shadow-sm'
+                        : 'bg-[#351923] text-white shadow-sm'
+                      : filter.isOnlineChip
+                      ? 'bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100'
                       : 'bg-white sm:bg-[#F7E9ED]/70 text-[#5F4A52] hover:bg-[#F7E9ED]'
                   }`}
                 >
+                  {filter.isOnlineChip && (
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full ${
+                        quickFilter === filter.id ? 'bg-white animate-pulse' : 'bg-emerald-500 animate-pulse'
+                      }`}
+                    />
+                  )}
                   {filter.label}
                 </button>
               ))}
@@ -391,13 +484,18 @@ export function ClientDiscover() {
       {/* Results View */}
       <AnimatePresence mode="wait">
         <motion.div
-          key={filteredProviders.length === 0 ? 'empty' : viewMode}
+          key={!providersLoaded && listedProviders.length === 0 ? 'loading' : filteredProviders.length === 0 ? 'empty' : viewMode}
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: -6 }}
           transition={{ duration: 0.24, ease: [0.32, 0.72, 0, 1] }}
         >
-          {filteredProviders.length === 0 ? (
+          {!providersLoaded && listedProviders.length === 0 ? (
+            <ProviderFeedSkeleton
+              layout={viewMode === 'list' ? 'list' : 'grid'}
+              count={viewMode === 'list' ? 4 : 8}
+            />
+          ) : filteredProviders.length === 0 ? (
             <div className="bg-white border border-[#EFE0E7] rounded-[24px] p-12 text-center space-y-3">
               <p className="font-display text-2xl font-semibold text-[#25131F]">
                 {listedProviders.length === 0 ? 'No profiles yet' : 'No matching profiles'}
@@ -468,9 +566,14 @@ export function ClientDiscover() {
                       </div>
                       <p className="text-xs text-[#6B5362] mt-2 line-clamp-2">{p.shortBio}</p>
                       <div className="mt-3 flex items-center justify-between text-xs">
-                        <span className={p.isOnline ? 'text-emerald-700 font-medium' : 'text-[#6B5362]'}>
-                          {p.availabilityLabel}
-                        </span>
+                        {p.isOnline ? (
+                          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 font-semibold">
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                            Available now
+                          </span>
+                        ) : (
+                          <span className="text-[#6B5362]">{p.availabilityLabel}</span>
+                        )}
                         <span
                           onClick={(e) => {
                             e.stopPropagation();

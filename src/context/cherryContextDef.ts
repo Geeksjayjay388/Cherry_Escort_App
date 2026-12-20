@@ -69,9 +69,12 @@ export interface CherryContextValue {
   toggleCurrency: () => void;
   // Data collections
   providers: ProviderProfile[];
+  providersLoaded: boolean;
   allUsers: ClientProfile[];
   bookings: Booking[];
+  bookingsLoaded: boolean;
   conversations: Conversation[];
+  conversationsLoaded: boolean;
   activeMessages: Message[];
   paymentRequests: PaymentRequest[];
   paymentTransactions: PaymentTransaction[];
@@ -82,6 +85,7 @@ export interface CherryContextValue {
   reports: SafetyReport[];
   suspensionAppeals: SuspensionAppeal[];
   providerReviews: ProviderReview[];
+  refreshAllFeeds: () => Promise<void>;
   // Location & Nearby
   selectedLocation: string;
   setSelectedLocation: (loc: string) => void;

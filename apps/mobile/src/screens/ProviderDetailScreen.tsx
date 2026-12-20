@@ -519,7 +519,7 @@ export function ProviderDetailScreen() {
         <Text style={styles.sectionSub}>
           Serves {provider.serviceAreas.join(' · ')}. Exact meeting point is shared securely after booking confirmation.
         </Text>
-        <KenyaRadarMap providers={[provider]} />
+        <KenyaRadarMap providers={[provider]} singleAreaMode />
       </View>
 
       {/* Verified Reviews & Client Rating */}

@@ -6,6 +6,7 @@ import {
   CalendarPlus,
   Check,
   CheckCheck,
+  Clock,
   Film,
   Flag,
   ImagePlus,
@@ -39,6 +40,7 @@ import { useCherry } from '../../hooks/useCherry';
 import { useBackOverlay } from '../../hooks/useBackOverlay';
 import { SafeImage } from '../../components/SafeImage';
 import { ChatAttachment } from '../../components/ChatAttachment';
+import { ConversationListSkeleton } from '../../components/CherrySkeletons';
 import { PaymentSuccessCheck } from '../../components/PaymentSuccessCheck';
 import { useChatCall } from '../../hooks/useChatCall';
 import { PaymentRequest } from '../../types';
@@ -82,6 +84,7 @@ export function MessagesPage() {
     bookings,
     providers,
     conversations,
+    conversationsLoaded,
     activeMessages,
     paymentRequests,
     paymentTransactions,
@@ -243,10 +246,15 @@ export function MessagesPage() {
   const [paymentSucceeded, setPaymentSucceeded] = useState(false);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const [checkoutErrorStatus, setCheckoutErrorStatus] = useState<'cancelled' | 'failed' | null>(null);
+  const [checkoutStatusNote, setCheckoutStatusNote] = useState<string | null>(null);
   const [checkingStkStatus, setCheckingStkStatus] = useState(false);
+  const [checkingBubblePrId, setCheckingBubblePrId] = useState<string | null>(null);
   const [releasingId, setReleasingId] = useState<string | null>(null);
   const [localAttemptByPrId, setLocalAttemptByPrId] = useState<
-    Record<string, { status: 'cancelled' | 'failed'; message?: string; updatedAt: string }>
+    Record<
+      string,
+      { txId?: string; phoneNumber?: string; status: 'pending' | 'cancelled' | 'failed'; message?: string; updatedAt: string }
+    >
   >({});
 
   useBackOverlay(Boolean(pendingMediaPreview), () => {
@@ -258,6 +266,7 @@ export function MessagesPage() {
     setCheckoutTarget(null);
     setPendingStkTxId(null);
     setCheckoutError(null);
+    setCheckoutStatusNote(null);
   });
   useBackOverlay(!isDesktop && chatActionsOpen, () => setChatActionsOpen(false));
 
@@ -438,12 +447,23 @@ export function MessagesPage() {
   );
 
   const latestAttemptByPrId = useMemo(() => {
-    const map: Record<string, { status: 'pending' | 'completed' | 'failed' | 'cancelled'; message?: string; updatedAt: string }> = {};
+    const map: Record<
+      string,
+      {
+        txId?: string;
+        phoneNumber?: string;
+        status: 'pending' | 'completed' | 'failed' | 'cancelled';
+        message?: string;
+        updatedAt: string;
+      }
+    > = {};
     for (const tx of paymentTransactions) {
       if (!tx.paymentRequestId || tx.transactionType !== 'stk_push') continue;
       const prev = map[tx.paymentRequestId];
       if (!prev || tx.updatedAt > prev.updatedAt) {
         map[tx.paymentRequestId] = {
+          txId: tx.id,
+          phoneNumber: tx.phoneNumber,
           status: tx.status,
           message: tx.errorMessage || undefined,
           updatedAt: tx.updatedAt,
@@ -837,6 +857,7 @@ export function MessagesPage() {
     setPaymentSucceeded(false);
     setCheckoutError(null);
     setCheckoutErrorStatus(null);
+    setCheckoutStatusNote(null);
     setCheckingStkStatus(false);
   };
 
@@ -848,6 +869,7 @@ export function MessagesPage() {
     setPendingStkTxId(null);
     setCheckoutError(null);
     setCheckoutErrorStatus(null);
+    setCheckoutStatusNote(null);
     setPaymentSucceeded(true);
     pushToast({ title: 'Payment confirmed', description: message, variant: 'success' });
     if (successCloseTimerRef.current !== null) window.clearTimeout(successCloseTimerRef.current);
@@ -896,6 +918,7 @@ export function MessagesPage() {
     if (!checkoutTarget || processingPayment) return;
     setCheckoutError(null);
     setCheckoutErrorStatus(null);
+    setCheckoutStatusNote(null);
 
     if (!isValidKenyanPhone(mpesaPhone)) {
       setCheckoutError('Enter a valid Kenyan M-Pesa phone number (e.g. 0712345678 or 254712345678).');
@@ -910,13 +933,17 @@ export function MessagesPage() {
         setCheckoutError(res.message || 'Could not initiate M-Pesa STK Push.');
         return;
       }
-      setLocalAttemptByPrId((prev) => {
-        if (!prev[checkoutTarget.id]) return prev;
-        const next = { ...prev };
-        delete next[checkoutTarget.id];
-        return next;
-      });
+      setLocalAttemptByPrId((prev) => ({
+        ...prev,
+        [checkoutTarget.id]: {
+          txId: res.transactionId,
+          phoneNumber: mpesaPhone.trim(),
+          status: 'pending',
+          updatedAt: new Date().toISOString(),
+        },
+      }));
       setPendingStkTxId(res.transactionId);
+      setCheckoutStatusNote('Prompt sent to your phone. Enter your M-Pesa PIN, then tap Check status if needed.');
     } finally {
       setProcessingPayment(false);
     }
@@ -928,6 +955,7 @@ export function MessagesPage() {
     setCheckingStkStatus(true);
     setCheckoutError(null);
     setCheckoutErrorStatus(null);
+    setCheckoutStatusNote(null);
     try {
       const res = await verifyMpesaStkTransaction(pendingStkTxId);
       if (res.status === 'completed') {
@@ -940,14 +968,69 @@ export function MessagesPage() {
         if (targetPrId) {
           setLocalAttemptByPrId((prev) => ({
             ...prev,
-            [targetPrId]: { status: finalStatus, message: res.message, updatedAt: new Date().toISOString() },
+            [targetPrId]: {
+              txId: pendingStkTxId,
+              status: finalStatus,
+              message: res.message,
+              updatedAt: new Date().toISOString(),
+            },
           }));
         }
+        pushToast({
+          title: finalStatus === 'cancelled' ? 'Payment cancelled' : 'Payment not completed',
+          description: res.message,
+          variant: 'warning',
+        });
+      } else if (!res.success && res.message) {
+        setCheckoutError(res.message);
       } else {
-        setCheckoutError(null);
+        const checkedAt = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        setCheckoutStatusNote(
+          `Checked at ${checkedAt} — Still waiting for M-Pesa confirmation. Enter your PIN on your phone or tap Check status again shortly.`
+        );
+        pushToast({
+          title: 'Still awaiting M-Pesa',
+          description: 'No confirmation received yet. Approve the prompt on your phone, then check again.',
+          variant: 'info',
+        });
       }
     } finally {
       setCheckingStkStatus(false);
+    }
+  };
+
+  const handleBubbleCheckStatus = async (pr: PaymentRequest, txId: string) => {
+    if (!txId || checkingBubblePrId) return;
+    setCheckingBubblePrId(pr.id);
+    try {
+      const res = await verifyMpesaStkTransaction(txId);
+      if (res.status === 'completed') {
+        pushToast({ title: 'Payment confirmed', description: res.message, variant: 'success' });
+      } else if (res.status === 'cancelled' || res.status === 'failed') {
+        const finalStatus = res.status === 'cancelled' ? 'cancelled' : 'failed';
+        setLocalAttemptByPrId((prev) => ({
+          ...prev,
+          [pr.id]: {
+            txId,
+            status: finalStatus,
+            message: res.message,
+            updatedAt: new Date().toISOString(),
+          },
+        }));
+        pushToast({
+          title: finalStatus === 'cancelled' ? 'Payment cancelled' : 'Payment not completed',
+          description: res.message,
+          variant: 'warning',
+        });
+      } else {
+        pushToast({
+          title: !res.success && res.message ? 'Could not verify payment' : 'Still awaiting M-Pesa',
+          description: !res.success && res.message ? res.message : 'Approve the M-Pesa prompt on your phone or retry payment.',
+          variant: !res.success && res.message ? 'warning' : 'info',
+        });
+      }
+    } finally {
+      setCheckingBubblePrId(null);
     }
   };
 
@@ -980,7 +1063,14 @@ export function MessagesPage() {
       }
       className="h-[calc(100dvh-116px)] min-h-0 lg:h-[calc(100dvh-64px)]"
     >
-      {conversations.length === 0 ? (
+      {!conversationsLoaded && conversations.length === 0 ? (
+        <div className="h-full min-h-0 bg-white md:rounded-[24px] md:border border-[#E8E3E5] overflow-hidden shadow-[0_12px_40px_rgba(35,23,29,0.07)]">
+          <div className="px-5 pt-5 pb-4 border-b border-[#EEE6E9]">
+            <h1 className="font-display text-[26px] tracking-tight font-semibold text-[#271E22]">Messages</h1>
+          </div>
+          <ConversationListSkeleton count={6} />
+        </div>
+      ) : conversations.length === 0 ? (
         <div className="bg-white border border-[#EFE0E7] rounded-3xl p-10 sm:p-14 text-center space-y-3.5 max-w-lg mx-auto mt-4">
           <div className="w-14 h-14 rounded-full bg-[#FCE7EF] text-[#D91F55] flex items-center justify-center mx-auto">
             <MessageCircle className="w-7 h-7" />
@@ -1541,29 +1631,49 @@ export function MessagesPage() {
                                           </p>
                                         )}
                                         {pr.clientId === uid ? (
-                                          <div className="flex items-center gap-2 pt-0.5">
-                                            <button
-                                              type="button"
-                                              onClick={() => {
-                                                setCheckoutError(null);
-                                                setCheckoutErrorStatus(null);
-                                                setPendingStkTxId(null);
-                                                setMpesaPhone((prev) => prev || userAccount?.phone || '');
-                                                setCheckoutTarget(pr);
-                                              }}
-                                              className="flex-1 h-10 px-3 rounded-xl bg-[#F42E85] hover:bg-[#D91F55] text-white text-xs font-semibold transition-colors shadow-md"
-                                            >
-                                              {wasCancelled || wasFailed
-                                                ? 'Retry M-Pesa Payment'
-                                                : 'Pay & Hold in Escrow'}
-                                            </button>
-                                            <button
-                                              type="button"
-                                              onClick={() => void declinePaymentRequest(pr.id)}
-                                              className="h-10 px-3 rounded-xl border border-white/20 bg-white/5 text-xs font-medium text-white/80 hover:text-white hover:bg-white/10"
-                                            >
-                                              Decline
-                                            </button>
+                                          <div className="space-y-2 pt-0.5">
+                                            {latestAttempt?.status === 'pending' && latestAttempt.txId && (
+                                              <button
+                                                type="button"
+                                                disabled={checkingBubblePrId === pr.id}
+                                                onClick={() => void handleBubbleCheckStatus(pr, latestAttempt.txId!)}
+                                                className="w-full h-9 px-3 rounded-xl bg-emerald-600/90 hover:bg-emerald-500 disabled:opacity-60 text-white text-xs font-semibold transition-colors inline-flex items-center justify-center gap-1.5"
+                                              >
+                                                <RefreshCw className={`w-3.5 h-3.5 ${checkingBubblePrId === pr.id ? 'animate-spin' : ''}`} />
+                                                {checkingBubblePrId === pr.id ? 'Checking M-Pesa...' : 'Check status'}
+                                              </button>
+                                            )}
+                                            <div className="flex items-center gap-2">
+                                              <button
+                                                type="button"
+                                                onClick={() => {
+                                                  setCheckoutError(null);
+                                                  setCheckoutErrorStatus(null);
+                                                  setCheckoutStatusNote(null);
+                                                  setPendingStkTxId(
+                                                    latestAttempt?.status === 'pending' && latestAttempt.txId
+                                                      ? latestAttempt.txId
+                                                      : null
+                                                  );
+                                                  setMpesaPhone((prev) => latestAttempt?.phoneNumber || prev || userAccount?.phone || '');
+                                                  setCheckoutTarget(pr);
+                                                }}
+                                                className="flex-1 h-10 px-3 rounded-xl bg-[#F42E85] hover:bg-[#D91F55] text-white text-xs font-semibold transition-colors shadow-md"
+                                              >
+                                                {wasCancelled || wasFailed
+                                                  ? 'Retry M-Pesa Payment'
+                                                  : latestAttempt?.status === 'pending' && latestAttempt.txId
+                                                  ? 'Resume / Retry M-Pesa'
+                                                  : 'Pay & Hold in Escrow'}
+                                              </button>
+                                              <button
+                                                type="button"
+                                                onClick={() => void declinePaymentRequest(pr.id)}
+                                                className="h-10 px-3 rounded-xl border border-white/20 bg-white/5 text-xs font-medium text-white/80 hover:text-white hover:bg-white/10"
+                                              >
+                                                Decline
+                                              </button>
+                                            </div>
                                           </div>
                                         ) : (
                                           <p className="text-[11px] font-medium text-[#FF8DB7]">
@@ -1641,14 +1751,14 @@ export function MessagesPage() {
                                         aria-label="Read"
                                       />
                                     ) : msg.isPending ? (
-                                      <Check
-                                        className="w-4 h-4 stroke-[2.4] text-white/50 shrink-0"
-                                        aria-label="Sent"
-                                      />
+                                      <span className="inline-flex items-center gap-1 text-[10px] text-white/75" aria-label="Sending">
+                                        <Clock className="w-3.5 h-3.5 stroke-[2.2] shrink-0 animate-pulse" />
+                                        <span>Sending</span>
+                                      </span>
                                     ) : (
                                       <CheckCheck
-                                        className="w-4 h-4 stroke-[2.4] text-white/50 shrink-0"
-                                        aria-label="Delivered"
+                                        className="w-4 h-4 stroke-[2.4] text-white/60 shrink-0"
+                                        aria-label="Sent"
                                       />
                                     ))}
                                 </div>
@@ -1708,14 +1818,14 @@ export function MessagesPage() {
                                     aria-label="Read"
                                   />
                                 ) : msg.isPending ? (
-                                  <Check
-                                    className="w-4 h-4 stroke-[2.4] text-white/70 shrink-0"
-                                    aria-label="Sent"
-                                  />
+                                  <span className="inline-flex items-center gap-1 text-[10px] text-white/80" aria-label="Sending">
+                                    <Clock className="w-3.5 h-3.5 stroke-[2.2] shrink-0 animate-pulse" />
+                                    <span>Sending</span>
+                                  </span>
                                 ) : (
                                   <CheckCheck
-                                    className="w-4 h-4 stroke-[2.4] text-white/70 shrink-0"
-                                    aria-label="Delivered"
+                                    className="w-4 h-4 stroke-[2.4] text-white/75 shrink-0"
+                                    aria-label="Sent"
                                   />
                                 ))}
                             </div>
@@ -2526,6 +2636,16 @@ export function MessagesPage() {
                     <p className="text-xs text-[#75686F] leading-relaxed max-w-[260px] mx-auto">
                       Confirm the M-Pesa prompt on <strong>{mpesaPhone}</strong> to complete your escrow payment.
                     </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPendingStkTxId(null);
+                        setCheckoutStatusNote(null);
+                      }}
+                      className="text-[11px] font-semibold text-[#9F3154] hover:underline"
+                    >
+                      Change number or send a fresh prompt
+                    </button>
                   </div>
                 ) : (
                   <div className="space-y-3">
@@ -2549,6 +2669,12 @@ export function MessagesPage() {
                         className="w-full h-11 px-3.5 rounded-xl border border-[#E2D8DC] text-sm text-[#351923] focus:border-[#C13F69] focus:outline-none"
                       />
                     </div>
+                  </div>
+                )}
+
+                {checkoutStatusNote && (
+                  <div className="rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-xs text-amber-900 leading-relaxed">
+                    {checkoutStatusNote}
                   </div>
                 )}
 

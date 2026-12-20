@@ -45,6 +45,29 @@ function getAnonKey(): string {
   return (process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY || '').trim();
 }
 
+function parseGatewayResponseText(text: string, status: number): Record<string, any> {
+  if (!text) return {};
+  try {
+    const parsed = JSON.parse(text);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    const cleaned =
+      /^<!doctype\s+html|^<html/i.test(text.trim()) || /<pre[\s>]/i.test(text)
+        ? (
+            text.match(/<pre[^>]*>([\s\S]*?)<\/pre>/i)?.[1] ||
+            text
+              .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+              .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+          )
+            .replace(/<[^>]+>/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim()
+            .slice(0, 200)
+        : text.slice(0, 200);
+    return { success: false, message: cleaned || `HTTP ${status}` };
+  }
+}
+
 async function getAuthHeaders(forceRefresh = false): Promise<Record<string, string>> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -53,37 +76,131 @@ async function getAuthHeaders(forceRefresh = false): Promise<Record<string, stri
   if (anonKey) {
     headers.apikey = anonKey;
   }
-  if (supabase) {
-    let token: string | undefined;
-    const { data, error: sessionErr } = await supabase.auth.getSession();
-    if (sessionErr && isInvalidRefreshTokenError(sessionErr)) {
-      await clearCorruptSupabaseSession(supabase);
-      return headers;
-    }
+  if (!supabase) return headers;
 
-    const session = data.session;
-    const nowSec = Math.floor(Date.now() / 1000);
-    if (
-      !forceRefresh &&
-      session?.access_token &&
-      (!session.expires_at || session.expires_at > nowSec + 60)
-    ) {
-      token = session.access_token;
-    } else if (session?.refresh_token) {
+  let token: string | undefined;
+  try {
+    if (forceRefresh) {
       const { data: refreshed, error: refreshErr } = await supabase.auth.refreshSession();
       if (refreshErr && isInvalidRefreshTokenError(refreshErr)) {
         await clearCorruptSupabaseSession(supabase);
         return headers;
       }
-      token = refreshed.session?.access_token || session.access_token;
+      token = refreshed.session?.access_token;
     } else {
-      token = session?.access_token;
+      const { data, error: sessionErr } = await supabase.auth.getSession();
+      if (sessionErr && isInvalidRefreshTokenError(sessionErr)) {
+        await clearCorruptSupabaseSession(supabase);
+        return headers;
+      }
+
+      const session = data.session;
+      const nowSec = Math.floor(Date.now() / 1000);
+      if (
+        session?.access_token &&
+        (!session.expires_at || session.expires_at > nowSec + 180)
+      ) {
+        token = session.access_token;
+      } else if (session?.refresh_token) {
+        const { data: refreshed, error: refreshErr } = await supabase.auth.refreshSession();
+        if (refreshErr && isInvalidRefreshTokenError(refreshErr)) {
+          await clearCorruptSupabaseSession(supabase);
+          return headers;
+        }
+        token = refreshed.session?.access_token;
+      } else {
+        token = session?.access_token;
+      }
     }
-    if (token) {
-      headers.Authorization = `Bearer ${token}`;
+  } catch (err) {
+    if (isInvalidRefreshTokenError(err)) {
+      await clearCorruptSupabaseSession(supabase);
+      return headers;
     }
   }
+
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
   return headers;
+}
+
+async function callMobilePaymentEndpoint(
+  route: string,
+  payload: Record<string, unknown>
+): Promise<{ ok: boolean; status: number; data: Record<string, any> }> {
+  const base = getEdgeFunctionBaseUrl();
+  if (!base) {
+    return {
+      ok: false,
+      status: 503,
+      data: {
+        success: false,
+        message: 'Supabase URL is not configured for M-Pesa checkout.',
+      },
+    };
+  }
+
+  try {
+    let headers = await getAuthHeaders(false);
+    if (!headers.Authorization) {
+      headers = await getAuthHeaders(true);
+    }
+    if (!headers.Authorization) {
+      return {
+        ok: false,
+        status: 401,
+        data: {
+          success: false,
+          message: 'Your sign-in session expired. Please sign out and sign back in to continue.',
+        },
+      };
+    }
+
+    let res = await fetch(`${base}${route}`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload),
+    });
+
+    if (res.status === 401 && supabase) {
+      const refreshedHeaders = await getAuthHeaders(true);
+      if (refreshedHeaders.Authorization) {
+        res = await fetch(`${base}${route}`, {
+          method: 'POST',
+          headers: refreshedHeaders,
+          body: JSON.stringify(payload),
+        });
+      }
+    }
+
+    const text = await res.text();
+    const data = parseGatewayResponseText(text, res.status);
+
+    if (res.status === 401) {
+      return {
+        ok: false,
+        status: 401,
+        data: {
+          success: false,
+          message:
+            'Your session expired or was signed out. Please sign out and sign back in once to pay via M-Pesa.',
+        },
+      };
+    }
+
+    return { ok: res.ok, status: res.status, data };
+  } catch (error) {
+    return {
+      ok: false,
+      status: 0,
+      data: {
+        success: false,
+        message:
+          error instanceof Error ? error.message : 'Network error connecting to M-Pesa service.',
+      },
+    };
+  }
 }
 
 export async function requestMobileMpesaStkPush(
@@ -98,92 +215,38 @@ export async function requestMobileMpesaStkPush(
     };
   }
 
-  const base = getEdgeFunctionBaseUrl();
-  if (!base) {
-    return {
-      success: false,
-      transactionId: '',
-      message: 'Supabase URL is not configured for M-Pesa checkout.',
-    };
-  }
+  const result = await callMobilePaymentEndpoint('/stk-push', {
+    phoneNumber: phone,
+    amountKes: Math.round(payload.amountKes),
+    accountReference: payload.accountReference,
+    transactionDesc: payload.transactionDesc,
+    paymentRequestId: payload.paymentRequestId,
+    bookingId: payload.bookingId,
+  });
 
-  try {
-    const headers = await getAuthHeaders();
-    const res = await fetch(`${base}/stk-push`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        phoneNumber: phone,
-        amountKes: Math.round(payload.amountKes),
-        accountReference: payload.accountReference,
-        transactionDesc: payload.transactionDesc,
-        paymentRequestId: payload.paymentRequestId,
-        bookingId: payload.bookingId,
-      }),
-    });
-
-    const text = await res.text();
-    let data: Record<string, any> = {};
-    try {
-      data = text ? JSON.parse(text) : {};
-    } catch {
-      const cleaned = /^<!doctype\s+html|^<html/i.test(text.trim()) || /<pre[\s>]/i.test(text)
-        ? (text.match(/<pre[^>]*>([\s\S]*?)<\/pre>/i)?.[1] || text.replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' '))
-            .replace(/<[^>]+>/g, ' ')
-            .replace(/\s+/g, ' ')
-            .trim()
-            .slice(0, 200)
-        : text.slice(0, 200);
-      data = { success: false, message: cleaned || `HTTP ${res.status}` };
-    }
-
-    return {
-      success: Boolean(data.success),
-      transactionId: String(data.transactionId || ''),
-      checkoutRequestId: data.checkoutRequestId,
-      message: String(data.message || (res.ok ? 'STK Push sent.' : 'Could not initiate M-Pesa payment.')),
-      code: data.code,
-    };
-  } catch (error) {
-    return {
-      success: false,
-      transactionId: '',
-      message: error instanceof Error ? error.message : 'Network error connecting to M-Pesa service.',
-    };
-  }
+  return {
+    success: Boolean(result.data.success),
+    transactionId: String(result.data.transactionId || ''),
+    checkoutRequestId: result.data.checkoutRequestId,
+    message: String(
+      result.data.message ||
+        (result.ok ? 'STK Push sent.' : 'Could not initiate M-Pesa payment.')
+    ),
+    code: result.data.code,
+  };
 }
 
 export async function verifyMobileMpesaPayment(
   transactionId: string
 ): Promise<MobileVerifyResponse> {
-  const base = getEdgeFunctionBaseUrl();
-  if (!base) {
-    return { success: false, status: 'pending', transactionId };
-  }
+  const result = await callMobilePaymentEndpoint('/verify', { transactionId });
+  const status = result.data.status || 'pending';
 
-  try {
-    const headers = await getAuthHeaders();
-    const res = await fetch(`${base}/verify`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ transactionId }),
-    });
-    const text = await res.text();
-    let data: Record<string, any> = {};
-    try {
-      data = text ? JSON.parse(text) : {};
-    } catch {
-      data = {};
-    }
-
-    return {
-      success: Boolean(data.success),
-      status: data.status || 'pending',
-      transactionId,
-      mpesaReceiptNumber: data.mpesaReceiptNumber,
-      message: data.message,
-    };
-  } catch {
-    return { success: false, status: 'pending', transactionId };
-  }
+  return {
+    success: Boolean(result.ok && result.data.success),
+    status,
+    transactionId,
+    mpesaReceiptNumber: result.data.mpesaReceiptNumber,
+    message: result.data.message,
+  };
 }

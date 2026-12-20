@@ -3,6 +3,7 @@ import {
   Image,
   Modal,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -26,6 +27,7 @@ import { useCherry } from '../context/MobileCherryContext';
 import { KENYA_CITIES, NAIROBI_NEIGHBORHOODS } from '../services/marketplaceData';
 import { BOOKING_STATUS_META, formatDate, formatTime12h } from '../utils/format';
 import { C, FadeInUp, VerifiedCheck, triggerSelectionHaptic } from '../components/CherryUI';
+import { ProviderFeedSkeleton } from '../components/CherrySkeletons';
 import { ProviderCard } from '../components/ProviderCard';
 
 function getTimeGreeting() {
@@ -46,7 +48,9 @@ export function ClientHomeScreen({
     firebaseUser,
     userAccount,
     providers,
+    providersLoaded,
     bookings,
+    refreshAllFeeds,
     selectedLocation,
     setSelectedLocation,
     locationLabel,
@@ -58,6 +62,16 @@ export function ClientHomeScreen({
 
   const [searchInput, setSearchInput] = useState('');
   const [locationModalOpen, setLocationModalOpen] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    try {
+      await refreshAllFeeds();
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   const blockedIds = userAccount?.blockedIds ?? [];
 
@@ -116,6 +130,13 @@ export function ClientHomeScreen({
       contentContainerStyle={styles.content}
       showsVerticalScrollIndicator={false}
       scrollEventThrottle={16}
+      refreshControl={
+        <RefreshControl
+          refreshing={refreshing}
+          onRefresh={() => void handleRefresh()}
+          tintColor={C.roseButton}
+        />
+      }
       onScroll={(event) => {
         const scrolled = event.nativeEvent.contentOffset.y > 36;
         if (lastScrolled.current !== scrolled) {
@@ -168,10 +189,26 @@ export function ClientHomeScreen({
               </Text>
             </Pressable>
 
-            <View style={styles.availPill}>
+            <Pressable
+              onPress={() => {
+                triggerSelectionHaptic();
+                try {
+                  const raw = globalThis.localStorage?.getItem('cherry_mobile_discover_filters_v1');
+                  const parsed = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+                  globalThis.localStorage?.setItem(
+                    'cherry_mobile_discover_filters_v1',
+                    JSON.stringify({ ...parsed, quickFilter: 'online' })
+                  );
+                } catch {
+                  // Ignore storage errors
+                }
+                navigateClient('explore');
+              }}
+              style={styles.availPill}
+            >
               <View style={styles.greenDot} />
               <Text style={styles.availText}>{availableCount} available nearby</Text>
-            </View>
+            </Pressable>
           </View>
 
           <View style={styles.heroGlassCard}>
@@ -269,7 +306,9 @@ export function ClientHomeScreen({
           </Pressable>
         </View>
 
-        {nearbyProviders.length > 0 ? (
+        {!providersLoaded && nearbyProviders.length === 0 ? (
+          <ProviderFeedSkeleton layout="grid" count={4} />
+        ) : nearbyProviders.length > 0 ? (
           <View style={styles.gridTwoCol}>
             {nearbyProviders.map((provider) => (
               <View key={provider.id} style={styles.gridItem}>

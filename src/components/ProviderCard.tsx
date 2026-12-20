@@ -127,9 +127,14 @@ export function ProviderCard({
                 {provider.neighborhood} · ~{distanceKm} km
               </span>
               <span aria-hidden="true">·</span>
-              <span className={provider.isOnline ? 'text-emerald-700 font-semibold' : 'text-[#7D6976]'}>
-                {provider.availabilityLabel}
-              </span>
+              {provider.isOnline ? (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 font-semibold">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                  Available now
+                </span>
+              ) : (
+                <span className="text-[#7D6976]">{provider.availabilityLabel}</span>
+              )}
               <span aria-hidden="true">·</span>
               <span className="truncate">{categorySummary}</span>
             </div>
@@ -203,11 +208,17 @@ export function ProviderCard({
 
         {/* Top frosted HUD */}
         <div className="absolute top-2.5 sm:top-3 left-2.5 sm:left-3 right-2.5 sm:right-3 flex items-center justify-between gap-2 pointer-events-none">
-          <div className="inline-flex items-center gap-1.5 rounded-full bg-black/32 backdrop-blur-xl border border-white/20 px-2.5 py-1 text-[10px] sm:text-[11px] font-medium text-white shadow-xs">
+          <div
+            className={`inline-flex items-center gap-1.5 rounded-full backdrop-blur-xl px-2.5 py-1 text-[10px] sm:text-[11px] font-medium text-white shadow-xs border ${
+              provider.isOnline
+                ? 'bg-emerald-950/55 border-emerald-300/45'
+                : 'bg-black/32 border-white/20'
+            }`}
+          >
             <span
               className={`w-1.5 h-1.5 rounded-full ${
                 provider.isOnline
-                  ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)]'
+                  ? 'bg-emerald-400 animate-pulse shadow-[0_0_8px_rgba(52,211,153,0.9)]'
                   : 'bg-white/60'
               }`}
             />
