@@ -37,7 +37,7 @@ export function GetAppPage() {
   };
 
   return (
-    <main className="min-h-screen bg-[#F8F4F6] px-4 py-6 sm:px-6 sm:py-12 text-[#351923]">
+    <main className="min-h-screen cherry-dotted-bg px-4 py-6 sm:px-6 sm:py-12 text-[#351923]">
       <div className="mx-auto max-w-5xl">
         <div className="flex items-center justify-between gap-3">
           <a href="/" className="inline-flex items-center gap-2 text-sm font-medium text-[#776A70] hover:text-[#351923]">

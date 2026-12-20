@@ -254,7 +254,7 @@ export function CherryLoadingScreen({
 
   const barTranslate = barAnim.interpolate({
     inputRange: [0, 1],
-    outputRange: [-56, 112],
+    outputRange: [-78, 164],
   });
 
   return (
@@ -957,27 +957,27 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 24,
-    gap: 18,
+    gap: 22,
   },
   loaderWordmark: {
-    width: 170,
-    height: 46,
+    width: 230,
+    height: 64,
   },
   loaderTrack: {
-    width: 112,
-    height: 2.5,
+    width: 164,
+    height: 3.5,
     borderRadius: 99,
     backgroundColor: '#ECE3E7',
     overflow: 'hidden',
   },
   loaderBar: {
-    width: 56,
-    height: 2.5,
+    width: 78,
+    height: 3.5,
     borderRadius: 99,
     backgroundColor: '#C13F69',
   },
   loaderCaption: {
-    fontSize: 13,
+    fontSize: 14.5,
     fontWeight: '500',
     color: '#75686F',
     letterSpacing: -0.1,

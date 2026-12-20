@@ -39,7 +39,12 @@ import {
   UserRole,
   VerificationStatus,
 } from '../types';
-import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import {
+  clearCorruptSupabaseSession,
+  isInvalidRefreshTokenError,
+  isSupabaseConfigured,
+  supabase,
+} from '../lib/supabase';
 import { getNativeWebRTC } from '../lib/nativeWebRTC';
 import { requestCallMediaPermissions, requestCameraPermission } from '../lib/nativePermissions';
 import { uploadChatMediaAttachment, type MobileMediaAsset } from '../lib/chatMedia';
@@ -82,7 +87,6 @@ async function ensureAndroidNotificationChannels() {
       importance: Notifications.AndroidImportance.MAX,
       vibrationPattern: [0, 220, 120, 220],
       enableVibrate: true,
-      sound: 'default',
       lightColor: '#C13F69',
       showBadge: true,
       lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
@@ -102,12 +106,13 @@ async function ensureAndroidNotificationChannels() {
       importance: Notifications.AndroidImportance.MAX,
       vibrationPattern: [0, 200, 100, 200],
       enableVibrate: true,
-      sound: 'default',
       lightColor: '#C13F69',
       showBadge: true,
       lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
     }),
-  ]);
+  ]).catch((err) => {
+    console.warn('Could not configure Android notification channels.', err);
+  });
 }
 
 if (Platform.OS === 'android') {
@@ -1154,15 +1159,17 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
 
       const task = (async (): Promise<{ ok: boolean; error?: string }> => {
         try {
-          if (params.access_token) {
+          if (params.access_token && params.refresh_token) {
             const { error } = await sb.auth.setSession({
               access_token: params.access_token,
-              refresh_token: params.refresh_token || '',
+              refresh_token: params.refresh_token,
             });
             if (error) throw error;
           } else if (params.code) {
             const { error } = await sb.auth.exchangeCodeForSession(params.code);
             if (error) throw error;
+          } else {
+            throw new Error('Google sign-in callback did not include a valid session token.');
           }
           setGoogleOAuthSheetUrl(null);
           return { ok: true };
@@ -1186,14 +1193,19 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
     }
 
     let active = true;
-    void sb.auth.getSession().then(({ data, error }) => {
-      if (error) {
-        // Clear stale/invalid refresh token from local storage
-        void sb.auth.signOut().catch(() => {});
+    void sb.auth.getSession().then(async ({ data, error }) => {
+      if (error || (data?.session && !data.session.refresh_token)) {
+        // Clear stale/invalid refresh token from local storage cleanly without global network errors
+        if (isInvalidRefreshTokenError(error) || (data?.session && !data.session.refresh_token)) {
+          await clearCorruptSupabaseSession(sb);
+          if (active) void hydrateUserSession(null);
+          return;
+        }
+        await sb.auth.signOut({ scope: 'local' }).catch(() => {});
       }
       if (active) void hydrateUserSession(data?.session?.user ?? null);
-    }).catch(() => {
-      void sb.auth.signOut().catch(() => {});
+    }).catch(async () => {
+      await clearCorruptSupabaseSession(sb);
       if (active) void hydrateUserSession(null);
     });
 
@@ -1505,7 +1517,7 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
               content: {
                 title: newlyArrived.title || 'Cherry',
                 body: newlyArrived.body,
-                sound: (newlyArrived.type as string) === 'call' ? 'cherry_ringtone.wav' : 'default',
+                sound: (newlyArrived.type as string) === 'call' ? 'cherry_ringtone.wav' : true,
                 priority: Notifications.AndroidNotificationPriority.MAX,
                 data: {
                   type: newlyArrived.type,

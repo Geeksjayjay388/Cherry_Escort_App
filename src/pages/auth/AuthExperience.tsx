@@ -116,7 +116,7 @@ export function AuthExperience() {
     }
 
     return (
-      <div className="min-h-screen bg-[#FFF8FB] grid grid-cols-1 lg:grid-cols-12">
+      <div className="min-h-screen cherry-dotted-bg grid grid-cols-1 lg:grid-cols-12">
         <div className="hidden lg:flex lg:col-span-5 relative bg-[#25131F] text-white flex-col justify-between p-10 overflow-hidden">
           <div className="absolute inset-0">
             <SafeImage

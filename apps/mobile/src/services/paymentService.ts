@@ -4,7 +4,11 @@
  * Never stores GiftedPay API keys or Supabase service-role keys on device.
  */
 
-import { supabase } from '../lib/supabase';
+import {
+  clearCorruptSupabaseSession,
+  isInvalidRefreshTokenError,
+  supabase,
+} from '../lib/supabase';
 import { normalizeKenyanPhoneNumber, isValidKenyanPhone } from '../utils/mpesa';
 
 export interface MobileStkRequestPayload {
@@ -51,19 +55,29 @@ async function getAuthHeaders(forceRefresh = false): Promise<Record<string, stri
   }
   if (supabase) {
     let token: string | undefined;
-    if (forceRefresh) {
-      const { data: refreshed } = await supabase.auth.refreshSession();
-      token = refreshed.session?.access_token;
-    } else {
-      const { data } = await supabase.auth.getSession();
-      const session = data.session;
-      const nowSec = Math.floor(Date.now() / 1000);
-      if (session?.access_token && (!session.expires_at || session.expires_at > nowSec + 60)) {
-        token = session.access_token;
-      } else {
-        const { data: refreshed } = await supabase.auth.refreshSession();
-        token = refreshed.session?.access_token || session?.access_token;
+    const { data, error: sessionErr } = await supabase.auth.getSession();
+    if (sessionErr && isInvalidRefreshTokenError(sessionErr)) {
+      await clearCorruptSupabaseSession(supabase);
+      return headers;
+    }
+
+    const session = data.session;
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (
+      !forceRefresh &&
+      session?.access_token &&
+      (!session.expires_at || session.expires_at > nowSec + 60)
+    ) {
+      token = session.access_token;
+    } else if (session?.refresh_token) {
+      const { data: refreshed, error: refreshErr } = await supabase.auth.refreshSession();
+      if (refreshErr && isInvalidRefreshTokenError(refreshErr)) {
+        await clearCorruptSupabaseSession(supabase);
+        return headers;
       }
+      token = refreshed.session?.access_token || session.access_token;
+    } else {
+      token = session?.access_token;
     }
     if (token) {
       headers.Authorization = `Bearer ${token}`;

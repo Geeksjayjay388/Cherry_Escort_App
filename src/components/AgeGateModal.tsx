@@ -31,7 +31,7 @@ export function AgeGateModal({
 
   if (status === 'denied') {
     return (
-      <div className="fixed inset-0 z-[220] bg-[#FAF9FA] text-[#351923] flex items-center justify-center px-6 py-10 pb-[calc(2.5rem+env(safe-area-inset-bottom))]">
+      <div className="fixed inset-0 z-[220] cherry-dotted-bg text-[#351923] flex items-center justify-center px-6 py-10 pb-[calc(2.5rem+env(safe-area-inset-bottom))]">
         <main className="w-full max-w-sm text-center space-y-6">
           <div className="flex justify-center">
             <img
@@ -79,7 +79,7 @@ export function AgeGateModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="cherry-age-gate-title"
-      className="fixed inset-0 z-[220] bg-[#FAF9FA] text-[#351923] flex items-center justify-center px-6 py-10 pb-[calc(2.5rem+env(safe-area-inset-bottom))]"
+      className="fixed inset-0 z-[220] cherry-dotted-bg text-[#351923] flex items-center justify-center px-6 py-10 pb-[calc(2.5rem+env(safe-area-inset-bottom))]"
     >
       <div className="w-full max-w-[400px] text-center space-y-7 cherry-view-enter">
         <div className="flex flex-col items-center gap-2">

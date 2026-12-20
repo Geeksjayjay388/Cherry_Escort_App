@@ -16,17 +16,18 @@ import {
   ChevronDown,
   ChevronUp,
   Coins,
-  Info,
   Mail,
   MessageSquare,
+  Search,
   ShieldAlert,
+  ShieldCheck,
   Star,
   Trash2,
   UserPlus,
   X,
 } from 'lucide-react-native';
 import { useCherry } from '../context/MobileCherryContext';
-import type { AdminAccount, SuspensionAppealStatus } from '../types';
+import type { AdminAccount, AdminRoute, SuspensionAppealStatus } from '../types';
 import {
   BOOKING_STATUS_META,
   formatCurrency,
@@ -37,7 +38,7 @@ import {
 } from '../utils/format';
 import { C, CherryAvatar, triggerImpactHaptic } from '../components/CherryUI';
 
-const PIE_COLORS = ['#F42E85', '#25131F', '#FF8DB7', '#D91F55', '#9C6B84'];
+const PIE_COLORS = ['#C13F69', '#351923', '#9F3154', '#E6A4B8', '#8D8187'];
 
 interface InspectedChatState {
   open: boolean;
@@ -79,6 +80,11 @@ export function AdminDashboardScreen() {
   } = useCherry();
 
   const [bookingStatusFilter, setBookingStatusFilter] = useState<string>('all');
+  const [providerFilter, setProviderFilter] = useState<'all' | 'pending' | 'verified' | 'suspended'>('all');
+  const [providerSearch, setProviderSearch] = useState('');
+  const [clientFilter, setClientFilter] = useState<'all' | 'active' | 'suspended'>('all');
+  const [clientSearch, setClientSearch] = useState('');
+  const [ledgerFilter, setLedgerFilter] = useState<'all' | 'held_in_escrow' | 'released' | 'requested'>('all');
   const [verificationBusyId, setVerificationBusyId] = useState<string | null>(null);
   const [adminAccounts, setAdminAccounts] = useState<AdminAccount[]>([]);
   const [adminEmail, setAdminEmail] = useState('');
@@ -318,19 +324,69 @@ export function AdminDashboardScreen() {
     return bookings.filter((b) => b.status === bookingStatusFilter);
   }, [bookings, bookingStatusFilter]);
 
+  const filteredProviders = useMemo(() => {
+    const q = providerSearch.trim().toLowerCase();
+    return providers.filter((p) => {
+      if (providerFilter === 'pending' && p.verificationStatus !== 'pending') return false;
+      if (providerFilter === 'verified' && p.verificationStatus !== 'verified') return false;
+      if (providerFilter === 'suspended' && p.accountStatus !== 'suspended') return false;
+      if (!q) return true;
+      return (
+        p.displayName.toLowerCase().includes(q) ||
+        p.neighborhood.toLowerCase().includes(q) ||
+        (p.headline || '').toLowerCase().includes(q)
+      );
+    });
+  }, [providers, providerFilter, providerSearch]);
+
+  const filteredClients = useMemo(() => {
+    const q = clientSearch.trim().toLowerCase();
+    return clientsList.filter((c) => {
+      if (clientFilter === 'active' && c.accountStatus !== 'active') return false;
+      if (clientFilter === 'suspended' && c.accountStatus !== 'suspended') return false;
+      if (!q) return true;
+      return (
+        c.displayName.toLowerCase().includes(q) ||
+        c.email.toLowerCase().includes(q) ||
+        c.neighborhood.toLowerCase().includes(q)
+      );
+    });
+  }, [clientsList, clientFilter, clientSearch]);
+
+  const filteredLedger = useMemo(() => {
+    if (ledgerFilter === 'all') return paymentRequests;
+    return paymentRequests.filter((pr) => pr.status === ledgerFilter);
+  }, [paymentRequests, ledgerFilter]);
+
+  const pendingAppealsCount = useMemo(
+    () => suspensionAppeals.filter((a) => a.status === 'submitted' || a.status === 'reviewing').length,
+    [suspensionAppeals]
+  );
+
+  const navTabs: Array<{ id: AdminRoute; label: string; count?: number }> = [
+    { id: 'overview', label: 'Overview' },
+    { id: 'providers', label: 'Companions', count: metrics.pendingVerifications || undefined },
+    { id: 'users', label: 'Clients' },
+    { id: 'bookings', label: 'Bookings' },
+    { id: 'revenue', label: 'Escrow' },
+    { id: 'reports', label: 'Reports', count: metrics.openReports || undefined },
+    { id: 'appeals', label: 'Appeals', count: pendingAppealsCount || undefined },
+    { id: 'admins', label: 'Admins' },
+  ];
+
   const pageTitle =
     adminRoute === 'overview'
       ? 'Platform overview'
       : adminRoute === 'providers'
-      ? 'Companion management & verification'
+      ? 'Companions & verification'
       : adminRoute === 'users'
-      ? 'Member management'
+      ? 'Client directory'
       : adminRoute === 'bookings'
       ? 'Booking operations'
       : adminRoute === 'revenue'
       ? 'Revenue & escrow ledger'
       : adminRoute === 'reports'
-      ? 'Reports & disputes'
+      ? 'Safety reports'
       : adminRoute === 'appeals'
       ? 'Suspension appeals'
       : 'Administrator access';
@@ -346,17 +402,41 @@ export function AdminDashboardScreen() {
     >
       {/* Header */}
       <View style={styles.headerBlock}>
-        <Text style={styles.eyebrow}>Administrative console · Nairobi operations</Text>
+        <Text style={styles.eyebrow}>Admin console · Kenya operations</Text>
         <Text style={styles.pageTitle}>{pageTitle}</Text>
       </View>
 
-      {/* Supabase Notice */}
-      <View style={styles.noticeCard}>
-        <Info size={16} color={C.roseBright} style={{ marginTop: 1 }} />
-        <Text style={styles.noticeText}>
-          Companion verification and moderation changes save to Supabase and appear across the app once confirmed.
-        </Text>
-      </View>
+      {/* Section Navigation */}
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.adminNavRow}
+      >
+        {navTabs.map((tab) => {
+          const active = adminRoute === tab.id;
+          return (
+            <Pressable
+              key={tab.id}
+              onPress={() => {
+                triggerImpactHaptic();
+                navigateAdmin(tab.id);
+              }}
+              style={[styles.adminNavTab, active && styles.adminNavTabActive]}
+            >
+              <Text style={[styles.adminNavTabText, active && styles.adminNavTabTextActive]}>
+                {tab.label}
+              </Text>
+              {tab.count ? (
+                <View style={[styles.navBadge, active && styles.navBadgeActive]}>
+                  <Text style={[styles.navBadgeText, active && styles.navBadgeTextActive]}>
+                    {tab.count}
+                  </Text>
+                </View>
+              ) : null}
+            </Pressable>
+          );
+        })}
+      </ScrollView>
 
       {/* OVERVIEW TAB */}
       {adminRoute === 'overview' && (
@@ -395,9 +475,9 @@ export function AdminDashboardScreen() {
 
           {/* 6-Month Bar Chart */}
           <View style={styles.card}>
-            <Text style={styles.cardTitle}>Nairobi marketplace volume ({currency})</Text>
+            <Text style={styles.cardTitle}>Marketplace volume ({currency})</Text>
             <Text style={styles.cardSub}>
-              Live gross booking &amp; escrow volume vs. platform fees over the last 6 months
+              Gross booking &amp; escrow volume vs. platform fees over the last 6 months
             </Text>
 
             {revenueChartSeries.every((row) => row.gross === 0 && row.fee === 0) ? (
@@ -421,7 +501,7 @@ export function AdminDashboardScreen() {
                           width={14}
                           height={grossH}
                           rx={4}
-                          fill="#25131F"
+                          fill="#351923"
                         />
                         <Rect
                           x={xBase + 16}
@@ -429,13 +509,13 @@ export function AdminDashboardScreen() {
                           width={14}
                           height={feeH}
                           rx={4}
-                          fill="#F42E85"
+                          fill="#C13F69"
                         />
                         <SvgText
                           x={xBase + 15}
                           y={162}
                           fontSize={10}
-                          fill="#6B5362"
+                          fill="#75686F"
                           textAnchor="middle"
                         >
                           {row.month}
@@ -446,11 +526,11 @@ export function AdminDashboardScreen() {
                 </Svg>
                 <View style={styles.chartLegendRow}>
                   <View style={styles.legendItem}>
-                    <View style={[styles.legendDot, { backgroundColor: '#25131F' }]} />
+                    <View style={[styles.legendDot, { backgroundColor: '#351923' }]} />
                     <Text style={styles.legendText}>Gross volume</Text>
                   </View>
                   <View style={styles.legendItem}>
-                    <View style={[styles.legendDot, { backgroundColor: '#F42E85' }]} />
+                    <View style={[styles.legendDot, { backgroundColor: '#C13F69' }]} />
                     <Text style={styles.legendText}>Platform fee</Text>
                   </View>
                 </View>
@@ -596,12 +676,61 @@ export function AdminDashboardScreen() {
       {/* COMPANIONS MANAGEMENT TAB */}
       {adminRoute === 'providers' && (
         <View style={styles.sectionStack}>
-          {providers.length === 0 ? (
+          <View style={styles.searchBar}>
+            <Search size={15} color={C.muted} />
+            <TextInput
+              value={providerSearch}
+              onChangeText={setProviderSearch}
+              placeholder="Search companions or neighborhood..."
+              placeholderTextColor="#9A8991"
+              style={styles.searchInput}
+            />
+            {providerSearch ? (
+              <Pressable onPress={() => setProviderSearch('')} hitSlop={8}>
+                <X size={14} color={C.muted} />
+              </Pressable>
+            ) : null}
+          </View>
+
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterPillsRow}>
+            {(
+              [
+                { id: 'all', label: `All (${providers.length})` },
+                {
+                  id: 'pending',
+                  label: `Pending (${providers.filter((p) => p.verificationStatus === 'pending').length})`,
+                },
+                {
+                  id: 'verified',
+                  label: `Verified (${providers.filter((p) => p.verificationStatus === 'verified').length})`,
+                },
+                {
+                  id: 'suspended',
+                  label: `Suspended (${providers.filter((p) => p.accountStatus === 'suspended').length})`,
+                },
+              ] as const
+            ).map((f) => {
+              const active = providerFilter === f.id;
+              return (
+                <Pressable
+                  key={f.id}
+                  onPress={() => setProviderFilter(f.id)}
+                  style={[styles.filterPill, active && styles.filterPillActive]}
+                >
+                  <Text style={[styles.filterPillText, active && styles.filterPillTextActive]}>
+                    {f.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+
+          {filteredProviders.length === 0 ? (
             <View style={styles.emptyBox}>
-              <Text style={styles.emptySectionText}>No companion accounts registered yet.</Text>
+              <Text style={styles.emptySectionText}>No companions match this view.</Text>
             </View>
           ) : (
-            providers.map((p) => (
+            filteredProviders.map((p) => (
               <View key={p.id} style={styles.entityCard}>
                 <View style={styles.entityTopRow}>
                   <CherryAvatar
@@ -613,11 +742,6 @@ export function AdminDashboardScreen() {
                     <View style={styles.entityNameLine}>
                       <Text style={styles.entityName}>{p.displayName}</Text>
                       {p.verificationStatus === 'verified' && <BadgeCheck size={16} color={C.verifiedBlue} />}
-                      {p.verificationStatus === 'verified' && (
-                        <View style={styles.verifiedTag}>
-                          <Text style={styles.verifiedTagText}>Verified</Text>
-                        </View>
-                      )}
                     </View>
                     <Text numberOfLines={1} style={styles.entitySub}>
                       {p.headline || p.neighborhood}
@@ -693,8 +817,8 @@ export function AdminDashboardScreen() {
                     >
                       <Star
                         size={13}
-                        color={p.isFeatured ? C.roseBright : C.muted}
-                        fill={p.isFeatured ? C.roseBright : 'transparent'}
+                        color={p.isFeatured ? C.roseButton : C.muted}
+                        fill={p.isFeatured ? C.roseButton : 'transparent'}
                       />
                       <Text
                         style={[
@@ -731,12 +855,51 @@ export function AdminDashboardScreen() {
       {/* CLIENTS MANAGEMENT TAB */}
       {adminRoute === 'users' && (
         <View style={styles.sectionStack}>
-          {clientsList.length === 0 ? (
+          <View style={styles.searchBar}>
+            <Search size={15} color={C.muted} />
+            <TextInput
+              value={clientSearch}
+              onChangeText={setClientSearch}
+              placeholder="Search client name, email, or area..."
+              placeholderTextColor="#9A8991"
+              style={styles.searchInput}
+            />
+            {clientSearch ? (
+              <Pressable onPress={() => setClientSearch('')} hitSlop={8}>
+                <X size={14} color={C.muted} />
+              </Pressable>
+            ) : null}
+          </View>
+
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterPillsRow}>
+            {(
+              [
+                { id: 'all', label: `All (${clientsList.length})` },
+                { id: 'active', label: `Active (${clientsList.filter((c) => c.accountStatus === 'active').length})` },
+                { id: 'suspended', label: `Suspended (${clientsList.filter((c) => c.accountStatus === 'suspended').length})` },
+              ] as const
+            ).map((f) => {
+              const active = clientFilter === f.id;
+              return (
+                <Pressable
+                  key={f.id}
+                  onPress={() => setClientFilter(f.id)}
+                  style={[styles.filterPill, active && styles.filterPillActive]}
+                >
+                  <Text style={[styles.filterPillText, active && styles.filterPillTextActive]}>
+                    {f.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+
+          {filteredClients.length === 0 ? (
             <View style={styles.emptyBox}>
-              <Text style={styles.emptySectionText}>No registered client accounts yet.</Text>
+              <Text style={styles.emptySectionText}>No client accounts match this view.</Text>
             </View>
           ) : (
-            clientsList.map((c) => {
+            filteredClients.map((c) => {
               const bkCount = bookings.filter((b) => b.clientId === c.id).length;
               return (
                 <View key={c.id} style={styles.entityCard}>
@@ -772,12 +935,12 @@ export function AdminDashboardScreen() {
                     <Text style={styles.entityMetric}>{bkCount} bookings</Text>
                   </View>
                   <View style={styles.entityStatusRow}>
-                    <Text style={styles.statusLabel}>No approval required</Text>
+                    <Text style={styles.statusLabel}>Instant member access</Text>
                     <Text
                       style={{
                         fontSize: 12,
                         fontWeight: '700',
-                        color: c.accountStatus === 'active' ? C.inkDark : C.roseDark,
+                        color: c.accountStatus === 'active' ? '#047857' : C.roseDark,
                         textTransform: 'capitalize',
                       }}
                     >
@@ -921,62 +1084,99 @@ export function AdminDashboardScreen() {
               <Text style={styles.emptySectionText}>No payment requests recorded yet.</Text>
             ) : (
               <View style={{ gap: 10, marginTop: 12 }}>
-                {paymentRequests.map((pr) => {
-                  const isHeld = pr.status === 'held_in_escrow';
-                  const isReleased = pr.status === 'released';
-                  return (
-                    <View key={pr.id} style={styles.ledgerRowCard}>
-                      <View style={styles.entityTopRow}>
-                        <Text style={styles.entityName}>{pr.description}</Text>
-                        <Text style={styles.ledgerTotal}>
-                          {formatCurrency(pr.amountKes, currency)}
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterPillsRow}>
+                  {(
+                    [
+                      { id: 'all', label: `All (${paymentRequests.length})` },
+                      {
+                        id: 'held_in_escrow',
+                        label: `Held (${paymentRequests.filter((p) => p.status === 'held_in_escrow').length})`,
+                      },
+                      {
+                        id: 'released',
+                        label: `Released (${paymentRequests.filter((p) => p.status === 'released').length})`,
+                      },
+                      {
+                        id: 'requested',
+                        label: `Pending (${paymentRequests.filter((p) => p.status === 'requested').length})`,
+                      },
+                    ] as const
+                  ).map((f) => {
+                    const active = ledgerFilter === f.id;
+                    return (
+                      <Pressable
+                        key={f.id}
+                        onPress={() => setLedgerFilter(f.id)}
+                        style={[styles.filterPill, active && styles.filterPillActive]}
+                      >
+                        <Text style={[styles.filterPillText, active && styles.filterPillTextActive]}>
+                          {f.label}
                         </Text>
-                      </View>
-                      <Text style={styles.entitySub}>
-                        {pr.clientName} → {pr.providerName} · Fee:{' '}
-                        {formatCurrency(pr.platformFeeKes, currency)}
-                      </Text>
-                      <View style={styles.entityTopRow}>
-                        <View
-                          style={[
-                            styles.statusBadge,
-                            {
-                              backgroundColor: isReleased
-                                ? '#ECFDF5'
-                                : isHeld
-                                ? '#FFFBEB'
-                                : '#FFF1F2',
-                            },
-                          ]}
-                        >
-                          <Text
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+
+                {filteredLedger.length === 0 ? (
+                  <Text style={styles.emptySectionText}>No escrow entries match this filter.</Text>
+                ) : (
+                  filteredLedger.map((pr) => {
+                    const isHeld = pr.status === 'held_in_escrow';
+                    const isReleased = pr.status === 'released';
+                    return (
+                      <View key={pr.id} style={styles.ledgerRowCard}>
+                        <View style={styles.entityTopRow}>
+                          <Text style={styles.entityName}>{pr.description}</Text>
+                          <Text style={styles.ledgerTotal}>
+                            {formatCurrency(pr.amountKes, currency)}
+                          </Text>
+                        </View>
+                        <Text style={styles.entitySub}>
+                          {pr.clientName} → {pr.providerName} · Fee:{' '}
+                          {formatCurrency(pr.platformFeeKes, currency)}
+                        </Text>
+                        <View style={styles.entityTopRow}>
+                          <View
                             style={[
-                              styles.statusBadgeText,
+                              styles.statusBadge,
                               {
-                                color: isReleased
-                                  ? '#047857'
+                                backgroundColor: isReleased
+                                  ? '#ECFDF5'
                                   : isHeld
-                                  ? '#B45309'
-                                  : C.roseDark,
+                                  ? '#FFFBEB'
+                                  : '#FBF1F4',
                               },
                             ]}
                           >
-                            {isReleased ? 'Paid & Released' : isHeld ? 'Held in Escrow' : pr.status}
-                          </Text>
+                            <Text
+                              style={[
+                                styles.statusBadgeText,
+                                {
+                                  color: isReleased
+                                    ? '#047857'
+                                    : isHeld
+                                    ? '#B45309'
+                                    : C.roseDark,
+                                },
+                              ]}
+                            >
+                              {isReleased ? 'Paid & Released' : isHeld ? 'Held in Escrow' : pr.status}
+                            </Text>
+                          </View>
+                          {isHeld && (
+                            <Pressable
+                              onPress={() => void releaseEscrowPayment(pr.id)}
+                              style={styles.approveBtn}
+                            >
+                              <Check size={13} color="#FFFFFF" />
+                              <Text style={styles.approveBtnText}>Release Funds</Text>
+                            </Pressable>
+                          )}
                         </View>
-                        {isHeld && (
-                          <Pressable
-                            onPress={() => void releaseEscrowPayment(pr.id)}
-                            style={styles.approveBtn}
-                          >
-                            <Check size={13} color="#FFFFFF" />
-                            <Text style={styles.approveBtnText}>Release Funds</Text>
-                          </Pressable>
-                        )}
                       </View>
-                    </View>
-                  );
-                })}
+                    );
+                  })
+                )}
               </View>
             )}
           </View>
@@ -1041,7 +1241,7 @@ export function AdminDashboardScreen() {
                         onPress={() => void toggleInspectChat(rpt.id, rpt.targetId)}
                         style={styles.inspectBtn}
                       >
-                        <MessageSquare size={14} color={C.roseBright} />
+                        <MessageSquare size={14} color={C.roseButton} />
                         <Text style={styles.inspectBtnText}>Inspect chat</Text>
                         {inspected?.open ? (
                           <ChevronUp size={14} color={C.muted} />
@@ -1278,7 +1478,7 @@ export function AdminDashboardScreen() {
 
           <View style={styles.card}>
             <View style={styles.addAdminIcon}>
-              <UserPlus size={20} color="#1685D1" />
+              <ShieldCheck size={20} color={C.roseButton} />
             </View>
             <Text style={styles.cardTitle}>Add an administrator</Text>
             <Text style={styles.cardSub}>
@@ -1331,35 +1531,82 @@ const styles = StyleSheet.create({
     gap: 14,
   },
   headerBlock: {
-    gap: 4,
+    gap: 3,
   },
   eyebrow: {
-    fontSize: 12,
+    fontSize: 11.5,
     fontWeight: '600',
     color: C.roseDark,
+    letterSpacing: 0.2,
   },
   pageTitle: {
-    fontSize: 26,
+    fontSize: 25,
     fontWeight: '700',
     color: C.inkDark,
-    letterSpacing: -0.4,
+    letterSpacing: -0.5,
   },
-  noticeCard: {
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: C.border,
-    borderRadius: 14,
-    paddingHorizontal: 13,
-    paddingVertical: 11,
+  adminNavRow: {
+    gap: 8,
+    paddingVertical: 2,
+  },
+  adminNavTab: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 9,
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 13,
+    paddingVertical: 8,
+    borderRadius: 12,
+    backgroundColor: '#FFFFFF',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: '#E5DCE0',
   },
-  noticeText: {
+  adminNavTabActive: {
+    backgroundColor: '#351923',
+    borderColor: '#351923',
+  },
+  adminNavTabText: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: '#6E6268',
+  },
+  adminNavTabTextActive: {
+    color: '#FFFFFF',
+  },
+  navBadge: {
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
+    paddingHorizontal: 5,
+    backgroundColor: '#F7E9ED',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  navBadgeActive: {
+    backgroundColor: 'rgba(255,255,255,0.2)',
+  },
+  navBadgeText: {
+    fontSize: 10.5,
+    fontWeight: '700',
+    color: '#9F3154',
+  },
+  navBadgeTextActive: {
+    color: '#FFFFFF',
+  },
+  searchBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 13,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: '#E5DCE0',
+    paddingHorizontal: 12,
+    height: 42,
+  },
+  searchInput: {
     flex: 1,
-    fontSize: 12,
-    color: C.muted,
-    lineHeight: 17,
+    fontSize: 13.5,
+    color: C.inkDark,
   },
   sectionStack: {
     gap: 12,
@@ -1377,31 +1624,34 @@ const styles = StyleSheet.create({
   kpiCard: {
     width: '48.3%',
     backgroundColor: '#FFFFFF',
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: C.border,
+    borderRadius: 16,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: '#EAE2E6',
     padding: 14,
   },
   kpiLabel: {
     fontSize: 11,
-    color: C.muted,
+    fontWeight: '600',
+    color: '#75686F',
   },
   kpiValue: {
     fontSize: 21,
-    fontWeight: '800',
-    color: C.inkDark,
+    fontWeight: '700',
+    color: '#351923',
     marginTop: 6,
+    fontVariant: ['tabular-nums'],
   },
   kpiSub: {
     fontSize: 10.5,
-    color: C.muted,
+    color: '#75686F',
     marginTop: 2,
+    fontVariant: ['tabular-nums'],
   },
   card: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: C.border,
+    borderRadius: 18,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: '#EAE2E6',
     padding: 16,
   },
   cardHeaderRow: {
@@ -1574,9 +1824,9 @@ const styles = StyleSheet.create({
   },
   entityCard: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: C.border,
+    borderRadius: 16,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: '#EAE2E6',
     padding: 15,
     gap: 10,
   },
@@ -1603,17 +1853,6 @@ const styles = StyleSheet.create({
     color: C.muted,
     marginTop: 2,
   },
-  verifiedTag: {
-    backgroundColor: '#ECFDF5',
-    borderRadius: 6,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-  },
-  verifiedTagText: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: '#047857',
-  },
   entityMetricsRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -1622,6 +1861,7 @@ const styles = StyleSheet.create({
   entityMetric: {
     fontSize: 12,
     color: C.ink2,
+    fontVariant: ['tabular-nums'],
   },
   entityStatusRow: {
     flexDirection: 'row',
@@ -1638,8 +1878,8 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
     gap: 8,
     paddingTop: 6,
-    borderTopWidth: 1,
-    borderTopColor: '#F5ECF0',
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: '#F2ECEF',
   },
   featureBtn: {
     height: 32,
@@ -1652,8 +1892,8 @@ const styles = StyleSheet.create({
     gap: 5,
   },
   featureBtnActive: {
-    borderColor: C.roseBright,
-    backgroundColor: C.roseSoft,
+    borderColor: C.roseButton,
+    backgroundColor: '#FBF1F4',
   },
   featureBtnText: {
     fontSize: 11.5,
@@ -1974,21 +2214,21 @@ const styles = StyleSheet.create({
   },
   adminRoleBadge: {
     borderRadius: 99,
-    backgroundColor: '#EEF7FF',
+    backgroundColor: '#F7E9ED',
     paddingHorizontal: 10,
     paddingVertical: 4,
   },
   adminRoleText: {
     fontSize: 11,
     fontWeight: '700',
-    color: '#1769AA',
+    color: '#9F3154',
     textTransform: 'capitalize',
   },
   addAdminIcon: {
     width: 42,
     height: 42,
-    borderRadius: 14,
-    backgroundColor: '#EEF7FF',
+    borderRadius: 12,
+    backgroundColor: '#F7E9ED',
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 10,

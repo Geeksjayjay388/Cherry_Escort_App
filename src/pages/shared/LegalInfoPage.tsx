@@ -72,7 +72,7 @@ export function LegalInfoPage({ initialTab = 'terms' }: { initialTab?: 'terms' |
   const Icon = initialTab === 'terms' ? BookOpen : HeartHandshake;
 
   return (
-    <main className="min-h-screen bg-[#FFF8FA] px-4 py-5 sm:px-7 sm:py-8">
+    <main className="min-h-screen cherry-dotted-bg px-4 py-5 sm:px-7 sm:py-8">
       <div className="mx-auto max-w-4xl">
         <header className="flex flex-wrap items-center justify-between gap-4 rounded-[22px] border border-[#EFE2E7] bg-white/90 px-4 py-3 shadow-[0_8px_24px_-18px_rgba(53,25,35,.24)] backdrop-blur-xl sm:px-5">
           <CherryLogo size="md" variant="dark" showTagline />

@@ -30,10 +30,17 @@ export default defineConfig(({mode}) => {
     ''
   ).trim();
 
+  const resolvedGoogleMapsKey = (
+    env.VITE_GOOGLE_MAPS_API_KEY ||
+    process.env.VITE_GOOGLE_MAPS_API_KEY ||
+    ''
+  ).trim();
+
   return {
     define: {
       'import.meta.env.VITE_SUPABASE_URL': JSON.stringify(resolvedSupabaseUrl),
       'import.meta.env.VITE_SUPABASE_ANON_KEY': JSON.stringify(resolvedSupabaseAnonKey),
+      'import.meta.env.VITE_GOOGLE_MAPS_API_KEY': JSON.stringify(resolvedGoogleMapsKey),
     },
     plugins: [
       react(),

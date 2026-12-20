@@ -282,7 +282,7 @@ export function AppShell({ children }: AppShellProps) {
     : userAccount?.avatarUrl;
 
   return (
-    <div data-cherry-app="" className="min-h-screen bg-[#FFF8FB] text-[#25131F] flex">
+    <div data-cherry-app="" className="min-h-screen text-[#25131F] flex">
       {/* Desktop Sidebar ONLY (hidden on mobile & small tablet) - Luxury Noir Dark Theme */}
       <aside
         data-cherry-sidebar="dark"

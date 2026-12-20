@@ -12,15 +12,17 @@ import {
   YAxis,
 } from 'recharts';
 import {
+  ArrowUpRight,
   BadgeCheck,
   Check,
   ChevronDown,
   ChevronUp,
   Coins,
-  Info,
   Mail,
   MessageSquare,
+  Search,
   ShieldAlert,
+  ShieldCheck,
   Star,
   Trash2,
   UserPlus,
@@ -47,9 +49,9 @@ import {
   KES_PER_USD,
 } from '../../utils/format';
 import { SafeImage } from '../../components/SafeImage';
-import { AdminAccount, SuspensionAppealStatus } from '../../types';
+import { AdminAccount, AdminRoute, SuspensionAppealStatus } from '../../types';
 
-const PIE_COLORS = ['#F42E85', '#25131F', '#FF8DB7', '#D91F55', '#9C6B84'];
+const PIE_COLORS = ['#C13F69', '#351923', '#9F3154', '#E6A4B8', '#8D8187'];
 
 interface InspectedChatState {
   open: boolean;
@@ -64,6 +66,41 @@ interface InspectedChatState {
     timestamp: string;
   }>;
 }
+
+const SECTION_META: Record<AdminRoute, { label: string; subtitle: string }> = {
+  overview: {
+    label: 'Platform overview',
+    subtitle: 'Marketplace volume, verification queue, and safety summary',
+  },
+  providers: {
+    label: 'Companions',
+    subtitle: 'Review companion applications, verification, and featured placement',
+  },
+  users: {
+    label: 'Clients',
+    subtitle: 'Manage registered member accounts and moderation state',
+  },
+  bookings: {
+    label: 'Bookings',
+    subtitle: 'Inspect active reservations, schedules, and cancellations',
+  },
+  revenue: {
+    label: 'Revenue & escrow',
+    subtitle: 'Monitor escrow holds, platform fees, and manual fund releases',
+  },
+  reports: {
+    label: 'Reports & disputes',
+    subtitle: 'Review safety reports and inspect flagged chat transcripts',
+  },
+  appeals: {
+    label: 'Suspension appeals',
+    subtitle: 'Respond to account suspension reviews from members',
+  },
+  admins: {
+    label: 'Administrators',
+    subtitle: 'Control which Cherry accounts hold console access',
+  },
+};
 
 export function AdminDashboard() {
   const {
@@ -88,7 +125,14 @@ export function AdminDashboard() {
     releaseEscrowPayment,
   } = useCherry();
 
+  const [providerFilter, setProviderFilter] = useState<'all' | 'pending' | 'verified' | 'suspended'>('all');
+  const [providerSearch, setProviderSearch] = useState('');
+  const [clientFilter, setClientFilter] = useState<'all' | 'active' | 'suspended'>('all');
+  const [clientSearch, setClientSearch] = useState('');
   const [bookingStatusFilter, setBookingStatusFilter] = useState<string>('all');
+  const [bookingSearch, setBookingSearch] = useState('');
+  const [escrowFilter, setEscrowFilter] = useState<'all' | 'held_in_escrow' | 'released' | 'requested'>('all');
+
   const [verificationBusyId, setVerificationBusyId] = useState<string | null>(null);
   const [adminAccounts, setAdminAccounts] = useState<AdminAccount[]>([]);
   const [adminEmail, setAdminEmail] = useState('');
@@ -102,12 +146,16 @@ export function AdminDashboard() {
     if (adminRoute !== 'admins') return;
     let mounted = true;
     setAdminsLoading(true);
-    void adminListAccounts().then((rows) => {
-      if (mounted) setAdminAccounts(rows);
-    }).finally(() => {
-      if (mounted) setAdminsLoading(false);
-    });
-    return () => { mounted = false; };
+    void adminListAccounts()
+      .then((rows) => {
+        if (mounted) setAdminAccounts(rows);
+      })
+      .finally(() => {
+        if (mounted) setAdminsLoading(false);
+      });
+    return () => {
+      mounted = false;
+    };
   }, [adminRoute, adminListAccounts]);
 
   const handleAddAdmin = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -212,7 +260,7 @@ export function AdminDashboard() {
           [reportId]: {
             open: true,
             loading: false,
-            error: 'Conversation no longer exists in Firestore.',
+            error: 'Conversation no longer exists.',
             messages: [],
           },
         }));
@@ -310,6 +358,9 @@ export function AdminDashboard() {
     const openReports = reports.filter(
       (r) => r.status === 'open' || r.status === 'reviewing'
     ).length;
+    const openAppeals = suspensionAppeals.filter(
+      (a) => a.status === 'submitted' || a.status === 'reviewing'
+    ).length;
     return {
       totalClients,
       totalProviders,
@@ -319,8 +370,9 @@ export function AdminDashboard() {
       grossVolumeKes,
       feeRevenueKes,
       openReports,
+      openAppeals,
     };
-  }, [clientsList, providers, bookings, paymentRequests, reports]);
+  }, [clientsList, providers, bookings, paymentRequests, reports, suspensionAppeals]);
 
   const revenueMetrics = useMemo(() => {
     const grossVolumeKes = paymentRequests
@@ -406,101 +458,240 @@ export function AdminDashboard() {
     }));
   }, [bookings, paymentRequests, currency]);
 
+  const filteredProviders = useMemo(() => {
+    const q = providerSearch.trim().toLowerCase();
+    return providers.filter((p) => {
+      if (providerFilter === 'pending' && p.verificationStatus !== 'pending') return false;
+      if (providerFilter === 'verified' && p.verificationStatus !== 'verified') return false;
+      if (providerFilter === 'suspended' && p.accountStatus !== 'suspended') return false;
+      if (!q) return true;
+      return (
+        p.displayName.toLowerCase().includes(q) ||
+        p.neighborhood.toLowerCase().includes(q) ||
+        (p.headline || '').toLowerCase().includes(q)
+      );
+    });
+  }, [providers, providerFilter, providerSearch]);
+
+  const filteredClients = useMemo(() => {
+    const q = clientSearch.trim().toLowerCase();
+    return clientsList.filter((c) => {
+      if (clientFilter === 'active' && c.accountStatus !== 'active') return false;
+      if (clientFilter === 'suspended' && c.accountStatus !== 'suspended') return false;
+      if (!q) return true;
+      return (
+        c.displayName.toLowerCase().includes(q) ||
+        c.email.toLowerCase().includes(q) ||
+        c.neighborhood.toLowerCase().includes(q)
+      );
+    });
+  }, [clientsList, clientFilter, clientSearch]);
+
   const filteredBookings = useMemo(() => {
-    if (bookingStatusFilter === 'all') return bookings;
-    return bookings.filter((b) => b.status === bookingStatusFilter);
-  }, [bookings, bookingStatusFilter]);
+    const q = bookingSearch.trim().toLowerCase();
+    return bookings.filter((b) => {
+      if (bookingStatusFilter !== 'all' && b.status !== bookingStatusFilter) return false;
+      if (!q) return true;
+      return (
+        b.referenceCode.toLowerCase().includes(q) ||
+        b.clientName.toLowerCase().includes(q) ||
+        b.providerName.toLowerCase().includes(q)
+      );
+    });
+  }, [bookings, bookingStatusFilter, bookingSearch]);
+
+  const filteredPayments = useMemo(() => {
+    if (escrowFilter === 'all') return paymentRequests;
+    return paymentRequests.filter((pr) => pr.status === escrowFilter);
+  }, [paymentRequests, escrowFilter]);
+
+  const section = SECTION_META[adminRoute] || SECTION_META.overview;
+
+  const quickTabs: Array<{ id: AdminRoute; label: string; count?: number }> = [
+    { id: 'overview', label: 'Overview' },
+    { id: 'providers', label: 'Companions', count: metrics.pendingVerifications },
+    { id: 'users', label: 'Clients' },
+    { id: 'bookings', label: 'Bookings' },
+    { id: 'revenue', label: 'Revenue' },
+    { id: 'reports', label: 'Reports', count: metrics.openReports },
+    { id: 'appeals', label: 'Appeals', count: metrics.openAppeals },
+    { id: 'admins', label: 'Admins' },
+  ];
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-        <div>
-          <p className="text-xs font-medium text-[#D91F55]">
-            Administrative console · Nairobi operations
-          </p>
-          <h1 className="font-display text-3xl sm:text-4xl font-semibold text-[#25131F] mt-0.5">
-            {adminRoute === 'overview' && 'Platform overview'}
-            {adminRoute === 'providers' && 'Companion management & verification'}
-            {adminRoute === 'users' && 'Member management'}
-            {adminRoute === 'bookings' && 'Booking operations'}
-            {adminRoute === 'revenue' && 'Revenue & escrow ledger'}
-            {adminRoute === 'reports' && 'Reports & disputes'}
-            {adminRoute === 'appeals' && 'Suspension appeals'}
-            {adminRoute === 'admins' && 'Administrator access'}
-          </h1>
-        </div>
-      </div>
+      {/* Executive Header & Segmented Navigation */}
+      <header className="space-y-4">
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+          <div className="min-w-0">
+            <p className="text-xs font-medium text-[#8D8187]">
+              Admin Console <span aria-hidden="true">/</span>{' '}
+              <span className="text-[#C13F69]">{section.label}</span>
+            </p>
+            <h1 className="font-display text-2xl sm:text-3xl font-semibold text-[#351923] mt-1 tracking-tight">
+              {section.label}
+            </h1>
+            <p className="text-sm text-[#75686F] mt-1">{section.subtitle}</p>
+          </div>
 
-      <div className="bg-white border border-[#EFE0E7] rounded-xl px-4 py-2.5 flex items-center gap-2.5 text-xs text-[#6B5362]">
-        <Info className="w-4 h-4 text-[#F42E85] shrink-0" />
-        <span>
-          Companion verification and moderation changes save to Supabase and appear across the app once confirmed.
-        </span>
-      </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {adminRoute !== 'providers' && metrics.pendingVerifications > 0 && (
+              <button
+                type="button"
+                onClick={() => navigateAdmin('providers')}
+                className="h-9 px-3.5 rounded-lg bg-[#C13F69] hover:bg-[#9F3154] text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+              >
+                <span>Review {metrics.pendingVerifications} pending</span>
+                <ArrowUpRight className="w-3.5 h-3.5" />
+              </button>
+            )}
+            {adminRoute !== 'revenue' && (
+              <button
+                type="button"
+                onClick={() => navigateAdmin('revenue')}
+                className="h-9 px-3.5 rounded-lg border border-[#E6DCE0] bg-white hover:border-[#C13F69] text-xs font-semibold text-[#351923] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+              >
+                <Coins className="w-3.5 h-3.5 text-[#C13F69]" />
+                <span>Escrow ledger</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Clean segmented route switcher */}
+        <nav
+          aria-label="Admin sections"
+          className="flex items-center gap-1 overflow-x-auto no-scrollbar rounded-xl border border-[#ECE4E7] bg-white/90 p-1 shadow-[0_2px_10px_rgba(53,25,35,0.03)]"
+        >
+          {quickTabs.map((tab) => {
+            const active = adminRoute === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => navigateAdmin(tab.id)}
+                className={`h-8 px-3 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+                  active
+                    ? 'bg-[#351923] text-white'
+                    : 'text-[#6B5F66] hover:text-[#351923] hover:bg-[#FAF6F8]'
+                }`}
+              >
+                <span>{tab.label}</span>
+                {Boolean(tab.count && tab.count > 0) && (
+                  <span
+                    className={`px-1.5 py-0.2 rounded-md text-[10px] font-semibold tabular-nums ${
+                      active ? 'bg-white/20 text-white' : 'bg-[#F7E9ED] text-[#9F3154]'
+                    }`}
+                  >
+                    {tab.count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+      </header>
 
       {/* OVERVIEW TAB */}
       {adminRoute === 'overview' && (
         <div className="space-y-6">
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
-            {[
-              { label: 'Total clients', value: metrics.totalClients, action: () => navigateAdmin('users') },
-              { label: 'Companions', value: metrics.totalProviders, action: () => navigateAdmin('providers') },
-              {
-                label: 'Pending checks',
-                value: metrics.pendingVerifications,
-                accent: metrics.pendingVerifications > 0,
-                action: () => navigateAdmin('providers'),
-              },
-              { label: 'Total bookings', value: metrics.totalBookings, action: () => navigateAdmin('bookings') },
-              { label: 'Active bookings', value: metrics.activeBookings, action: () => navigateAdmin('bookings') },
-              {
-                label: `Gross volume (${currency})`,
-                value: formatCurrency(metrics.grossVolumeKes, currency),
-                sub: `${formatCurrency(metrics.feeRevenueKes, currency)} fees`,
-                action: () => navigateAdmin('revenue'),
-              },
-            ].map((kpi) => (
-              <button
-                key={kpi.label}
-                type="button"
-                onClick={kpi.action}
-                className="text-left bg-white border border-[#EFE0E7] hover:border-[#F42E85] rounded-2xl p-4 transition-colors"
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <button
+              type="button"
+              onClick={() => navigateAdmin('revenue')}
+              className="text-left bg-white border border-[#EEE6E9] hover:border-[#C13F69] rounded-2xl p-5 transition-colors"
+            >
+              <p className="text-xs font-medium text-[#75686F]">Gross volume ({currency})</p>
+              <p className="font-mono text-2xl font-semibold text-[#351923] tabular-nums mt-2">
+                {formatCurrency(metrics.grossVolumeKes, currency)}
+              </p>
+              <p className="text-xs text-[#8D8187] mt-1 tabular-nums">
+                {formatCurrency(metrics.feeRevenueKes, currency)} platform fees
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => navigateAdmin('bookings')}
+              className="text-left bg-white border border-[#EEE6E9] hover:border-[#C13F69] rounded-2xl p-5 transition-colors"
+            >
+              <p className="text-xs font-medium text-[#75686F]">Bookings</p>
+              <p className="font-mono text-2xl font-semibold text-[#351923] tabular-nums mt-2">
+                {metrics.totalBookings}
+              </p>
+              <p className="text-xs text-[#8D8187] mt-1 tabular-nums">
+                {metrics.activeBookings} active right now
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => navigateAdmin('providers')}
+              className="text-left bg-white border border-[#EEE6E9] hover:border-[#C13F69] rounded-2xl p-5 transition-colors"
+            >
+              <p className="text-xs font-medium text-[#75686F]">Companions</p>
+              <p
+                className={`font-mono text-2xl font-semibold tabular-nums mt-2 ${
+                  metrics.pendingVerifications > 0 ? 'text-[#C13F69]' : 'text-[#351923]'
+                }`}
               >
-                <p className="text-[11px] text-[#6B5362] truncate">{kpi.label}</p>
-                <p
-                  className={`font-mono text-xl sm:text-2xl font-semibold tabular-nums mt-2 ${
-                    kpi.accent ? 'text-[#D91F55]' : 'text-[#25131F]'
-                  }`}
-                >
-                  {kpi.value}
-                </p>
-                {kpi.sub && <p className="text-[10px] text-[#6B5362] mt-0.5 tabular-nums">{kpi.sub}</p>}
-              </button>
-            ))}
+                {metrics.totalProviders}
+              </p>
+              <p className="text-xs text-[#8D8187] mt-1 tabular-nums">
+                {metrics.pendingVerifications} pending verification
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => navigateAdmin('users')}
+              className="text-left bg-white border border-[#EEE6E9] hover:border-[#C13F69] rounded-2xl p-5 transition-colors"
+            >
+              <p className="text-xs font-medium text-[#75686F]">Clients &amp; safety</p>
+              <p className="font-mono text-2xl font-semibold text-[#351923] tabular-nums mt-2">
+                {metrics.totalClients}
+              </p>
+              <p className="text-xs text-[#8D8187] mt-1 tabular-nums">
+                {metrics.openReports} open reports · {metrics.openAppeals} appeals
+              </p>
+            </button>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            <div className="lg:col-span-8 bg-white border border-[#EFE0E7] rounded-2xl p-6 space-y-4">
-              <div>
-                <h2 className="font-display text-xl font-semibold text-[#25131F]">
-                  Nairobi marketplace volume ({currency})
-                </h2>
-                <p className="text-xs text-[#6B5362]">
-                  Live gross booking &amp; escrow volume vs. platform fees over the last 6 months
-                </p>
+            <div className="lg:col-span-8 bg-white border border-[#EEE6E9] rounded-2xl p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="font-display text-lg font-semibold text-[#351923]">
+                    Marketplace volume ({currency})
+                  </h2>
+                  <p className="text-xs text-[#75686F] mt-0.5">
+                    Gross booking &amp; escrow volume vs. platform fees over the last 6 months
+                  </p>
+                </div>
+                <div className="flex items-center gap-4 text-xs text-[#6B5F66]">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-xs bg-[#351923]" />
+                    Gross
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-xs bg-[#C13F69]" />
+                    Fees
+                  </span>
+                </div>
               </div>
+
               {revenueChartSeries.every((row) => row.gross === 0 && row.fee === 0) ? (
-                <div className="h-[280px] w-full flex items-center justify-center rounded-xl border border-dashed border-[#EFE0E7] bg-[#FFF8FB]/60 text-sm text-[#6B5362]">
+                <div className="h-[260px] w-full flex items-center justify-center rounded-xl border border-dashed border-[#E6DCE0] bg-[#FAF7F8] text-sm text-[#75686F]">
                   No completed or active booking/escrow transactions recorded in the last 6 months.
                 </div>
               ) : (
-                <div className="h-[280px] w-full">
+                <div className="h-[260px] w-full">
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={revenueChartSeries}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#EFE0E7" vertical={false} />
-                      <XAxis dataKey="month" tick={{ fill: '#6B5362', fontSize: 12 }} axisLine={false} tickLine={false} />
+                      <CartesianGrid strokeDasharray="3 3" stroke="#F1EAED" vertical={false} />
+                      <XAxis dataKey="month" tick={{ fill: '#75686F', fontSize: 12 }} axisLine={false} tickLine={false} />
                       <YAxis
-                        tick={{ fill: '#6B5362', fontSize: 11 }}
+                        tick={{ fill: '#75686F', fontSize: 11 }}
                         axisLine={false}
                         tickLine={false}
                         tickFormatter={(v) =>
@@ -516,30 +707,35 @@ export function AdminDashboard() {
                             : `KSh ${Number(val).toLocaleString()}`,
                           name === 'gross' ? 'Gross volume' : 'Platform fee',
                         ]}
-                        contentStyle={{ borderRadius: 12, border: '1px solid #EFE0E7', fontSize: 12 }}
+                        contentStyle={{
+                          borderRadius: 12,
+                          border: '1px solid #EEE6E9',
+                          boxShadow: '0 8px 24px rgba(53,25,35,0.08)',
+                          fontSize: 12,
+                        }}
                       />
-                      <Bar dataKey="gross" fill="#25131F" radius={[6, 6, 0, 0]} maxBarSize={32} />
-                      <Bar dataKey="fee" fill="#F42E85" radius={[6, 6, 0, 0]} maxBarSize={32} />
+                      <Bar dataKey="gross" fill="#351923" radius={[6, 6, 0, 0]} maxBarSize={30} />
+                      <Bar dataKey="fee" fill="#C13F69" radius={[6, 6, 0, 0]} maxBarSize={30} />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
               )}
             </div>
 
-            <div className="lg:col-span-4 bg-white border border-[#EFE0E7] rounded-2xl p-6 space-y-4">
+            <div className="lg:col-span-4 bg-white border border-[#EEE6E9] rounded-2xl p-6 space-y-4">
               <div>
-                <h2 className="font-display text-xl font-semibold text-[#25131F]">
+                <h2 className="font-display text-lg font-semibold text-[#351923]">
                   Category supply mix
                 </h2>
-                <p className="text-xs text-[#6B5362]">Active companion offerings by occasion</p>
+                <p className="text-xs text-[#75686F] mt-0.5">Active companion offerings by occasion</p>
               </div>
               {categoryBreakdown.length === 0 ? (
-                <div className="h-[240px] w-full flex items-center justify-center rounded-xl border border-dashed border-[#EFE0E7] bg-[#FFF8FB]/60 text-sm text-[#6B5362] text-center px-4">
+                <div className="h-[220px] w-full flex items-center justify-center rounded-xl border border-dashed border-[#E6DCE0] bg-[#FAF7F8] text-sm text-[#75686F] text-center px-4">
                   No active companion category offerings published yet.
                 </div>
               ) : (
                 <>
-                  <div className="h-[190px] w-full">
+                  <div className="h-[180px] w-full">
                     <ResponsiveContainer width="100%" height="100%">
                       <PieChart>
                         <Pie
@@ -547,28 +743,30 @@ export function AdminDashboard() {
                           dataKey="value"
                           nameKey="name"
                           innerRadius={48}
-                          outerRadius={78}
+                          outerRadius={76}
                           paddingAngle={2}
                         >
                           {categoryBreakdown.map((_, i) => (
                             <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />
                           ))}
                         </Pie>
-                        <Tooltip contentStyle={{ borderRadius: 10, fontSize: 12 }} />
+                        <Tooltip contentStyle={{ borderRadius: 10, border: '1px solid #EEE6E9', fontSize: 12 }} />
                       </PieChart>
                     </ResponsiveContainer>
                   </div>
-                  <ul className="space-y-1.5 text-xs">
+                  <ul className="space-y-2 text-xs pt-1 border-t border-[#F1EAED]">
                     {categoryBreakdown.map((item, i) => (
-                      <li key={item.name} className="flex items-center justify-between text-[#43303C]">
-                        <span className="inline-flex items-center gap-2">
+                      <li key={item.name} className="flex items-center justify-between text-[#4A3B42]">
+                        <span className="inline-flex items-center gap-2 min-w-0 truncate">
                           <span
                             className="w-2.5 h-2.5 rounded-xs shrink-0"
                             style={{ backgroundColor: PIE_COLORS[i % PIE_COLORS.length] }}
                           />
-                          {item.name}
+                          <span className="truncate">{item.name}</span>
                         </span>
-                        <span className="font-mono tabular-nums text-[#25131F]">{item.value}</span>
+                        <span className="font-mono tabular-nums text-[#351923] font-semibold">
+                          {item.value}
+                        </span>
                       </li>
                     ))}
                   </ul>
@@ -578,103 +776,120 @@ export function AdminDashboard() {
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <div className="bg-white border border-[#EFE0E7] rounded-2xl p-6 space-y-4">
+            <div className="bg-white border border-[#EEE6E9] rounded-2xl p-6 space-y-4">
               <div className="flex items-center justify-between">
-                <h2 className="font-display text-xl font-semibold text-[#25131F]">
+                <h2 className="font-display text-lg font-semibold text-[#351923]">
                   Pending verifications ({metrics.pendingVerifications})
                 </h2>
                 <button
                   type="button"
                   onClick={() => navigateAdmin('providers')}
-                  className="text-xs font-semibold text-[#D91F55] hover:underline"
+                  className="text-xs font-semibold text-[#C13F69] hover:text-[#9F3154]"
                 >
                   Manage all
                 </button>
               </div>
               {providers.filter((p) => p.verificationStatus === 'pending').length === 0 ? (
-                <p className="text-sm text-[#6B5362]">All companion applications have been reviewed.</p>
+                <p className="text-sm text-[#75686F]">All companion applications have been reviewed.</p>
               ) : (
-                providers
-                  .filter((p) => p.verificationStatus === 'pending')
-                  .map((p) => (
-                    <div
-                      key={p.id}
-                      className="flex items-center justify-between gap-3 py-3 border-t border-[#EFE0E7]"
-                    >
-                      <div className="min-w-0">
-                        <p className="text-sm font-semibold text-[#25131F] truncate inline-flex items-center gap-1.5">
-                          <span>{p.displayName}, {p.age}</span>
-                        </p>
-                        <p className="text-xs text-[#6B5362]">
-                          {p.neighborhood} · Joined {p.joinedDate}
-                        </p>
+                <div className="divide-y divide-[#F1EAED]">
+                  {providers
+                    .filter((p) => p.verificationStatus === 'pending')
+                    .map((p) => (
+                      <div key={p.id} className="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <SafeImage
+                            src={getPrimaryPhoto(p)}
+                            alt={p.displayName}
+                            fallbackName={p.displayName}
+                            className="w-10 h-10 rounded-full shrink-0"
+                          />
+                          <div className="min-w-0">
+                            <p className="text-sm font-semibold text-[#351923] truncate">
+                              {p.displayName}, {p.age}
+                            </p>
+                            <p className="text-xs text-[#75686F] truncate">
+                              {p.neighborhood} · Joined {p.joinedDate}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            disabled={verificationBusyId === p.id}
+                            onClick={async () => {
+                              setVerificationBusyId(p.id);
+                              try {
+                                await adminSetProviderVerification(p.id, 'verified');
+                              } finally {
+                                setVerificationBusyId(null);
+                              }
+                            }}
+                            className="h-8 px-3 rounded-lg bg-[#059669] text-white text-xs font-semibold hover:bg-[#047857] disabled:opacity-60 whitespace-nowrap"
+                          >
+                            {verificationBusyId === p.id ? 'Saving…' : 'Approve'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={verificationBusyId === p.id}
+                            onClick={async () => {
+                              setVerificationBusyId(p.id);
+                              try {
+                                await adminSetProviderVerification(p.id, 'rejected');
+                              } finally {
+                                setVerificationBusyId(null);
+                              }
+                            }}
+                            className="h-8 px-3 rounded-lg border border-[#E6DCE0] text-xs font-semibold text-[#9F3154] hover:bg-[#F7E9ED] disabled:opacity-60"
+                          >
+                            Reject
+                          </button>
+                        </div>
                       </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <button
-                          type="button"
-                          disabled={verificationBusyId === p.id}
-                          onClick={async () => {
-                            setVerificationBusyId(p.id);
-                            try { await adminSetProviderVerification(p.id, 'verified'); }
-                            finally { setVerificationBusyId(null); }
-                          }}
-                          className="h-8 px-3 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 disabled:opacity-60"
-                        >
-                          {verificationBusyId === p.id ? 'Saving…' : 'Approve companion'}
-                        </button>
-                        <button
-                          type="button"
-                          disabled={verificationBusyId === p.id}
-                          onClick={async () => {
-                            setVerificationBusyId(p.id);
-                            try { await adminSetProviderVerification(p.id, 'rejected'); }
-                            finally { setVerificationBusyId(null); }
-                          }}
-                          className="h-8 px-3 rounded-lg border border-[#EFE0E7] text-xs font-semibold text-[#D91F55] disabled:opacity-60"
-                        >
-                          Reject
-                        </button>
-                      </div>
-                    </div>
-                  ))
+                    ))}
+                </div>
               )}
             </div>
 
-            <div className="bg-white border border-[#EFE0E7] rounded-2xl p-6 space-y-4">
+            <div className="bg-white border border-[#EEE6E9] rounded-2xl p-6 space-y-4">
               <div className="flex items-center justify-between">
-                <h2 className="font-display text-xl font-semibold text-[#25131F]">
+                <h2 className="font-display text-lg font-semibold text-[#351923]">
                   Open safety reports ({metrics.openReports})
                 </h2>
                 <button
                   type="button"
                   onClick={() => navigateAdmin('reports')}
-                  className="text-xs font-semibold text-[#D91F55] hover:underline"
+                  className="text-xs font-semibold text-[#C13F69] hover:text-[#9F3154]"
                 >
                   Review queue
                 </button>
               </div>
               {reports.filter((r) => r.status === 'open' || r.status === 'reviewing').length === 0 ? (
-                <p className="text-sm text-[#6B5362]">No open reports or disputes.</p>
+                <p className="text-sm text-[#75686F]">No open reports or disputes.</p>
               ) : (
-                reports
-                  .filter((r) => r.status === 'open' || r.status === 'reviewing')
-                  .slice(0, 3)
-                  .map((r) => (
-                    <div
-                      key={r.id}
-                      className="py-3 border-t border-[#EFE0E7] flex items-start justify-between gap-3"
-                    >
-                      <div className="min-w-0">
-                        <p className="text-sm font-semibold text-[#25131F] truncate">
-                          {r.targetName} — {r.reason}
-                        </p>
-                        <p className="text-xs text-[#6B5362] mt-0.5 line-clamp-1">{r.details}</p>
-                      </div>
-                      <span className="text-xs font-semibold text-amber-700 capitalize shrink-0">
-                        {r.status}
-                      </span>
-                    </div>
-                  ))
+                <div className="divide-y divide-[#F1EAED]">
+                  {reports
+                    .filter((r) => r.status === 'open' || r.status === 'reviewing')
+                    .slice(0, 4)
+                    .map((r) => (
+                      <button
+                        key={r.id}
+                        type="button"
+                        onClick={() => navigateAdmin('reports')}
+                        className="w-full text-left py-3 first:pt-0 last:pb-0 flex items-start justify-between gap-3 hover:opacity-80 transition-opacity"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-[#351923] truncate">
+                            {r.targetName} — {r.reason}
+                          </p>
+                          <p className="text-xs text-[#75686F] mt-0.5 line-clamp-1">{r.details}</p>
+                        </div>
+                        <span className="text-xs font-semibold text-amber-700 capitalize shrink-0">
+                          {r.status}
+                        </span>
+                      </button>
+                    ))}
+                </div>
               )}
             </div>
           </div>
@@ -683,30 +898,67 @@ export function AdminDashboard() {
 
       {/* PROVIDERS MANAGEMENT TAB */}
       {adminRoute === 'providers' && (
-        <div className="bg-white border border-[#EFE0E7] rounded-2xl overflow-hidden">
+        <div className="bg-white border border-[#EEE6E9] rounded-2xl overflow-hidden">
+          <div className="px-5 py-4 border-b border-[#EEE6E9] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="relative flex-1 max-w-sm">
+              <Search className="w-4 h-4 text-[#8D8187] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={providerSearch}
+                onChange={(e) => setProviderSearch(e.target.value)}
+                placeholder="Search companions or neighborhoods…"
+                className="w-full h-9 pl-9 pr-3 rounded-lg border border-[#E6DCE0] bg-[#FAF9FA] text-xs text-[#351923] focus:outline-none focus:border-[#C13F69]"
+              />
+            </div>
+
+            <div className="flex items-center gap-1 p-1 rounded-lg bg-[#FAF6F8] border border-[#EEE6E9] self-start sm:self-auto">
+              {(
+                [
+                  { id: 'all', label: `All (${providers.length})` },
+                  { id: 'pending', label: `Pending (${metrics.pendingVerifications})` },
+                  { id: 'verified', label: 'Verified' },
+                  { id: 'suspended', label: 'Suspended' },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setProviderFilter(tab.id)}
+                  className={`h-7 px-2.5 rounded-md text-xs font-medium whitespace-nowrap transition-colors ${
+                    providerFilter === tab.id
+                      ? 'bg-white text-[#351923] shadow-xs'
+                      : 'text-[#75686F] hover:text-[#351923]'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-[#EFE0E7] bg-[#FFF8FB] text-xs text-[#6B5362]">
-                  <th className="py-3.5 px-5 font-medium">Companion</th>
-                  <th className="py-3.5 px-4 font-medium">Neighborhood</th>
-                  <th className="py-3.5 px-4 font-medium text-right">Rate</th>
-                  <th className="py-3.5 px-4 font-medium text-right">Rating</th>
-                  <th className="py-3.5 px-4 font-medium">Verification</th>
-                  <th className="py-3.5 px-4 font-medium">Account</th>
-                  <th className="py-3.5 px-5 font-medium text-right">Actions</th>
+                <tr className="border-b border-[#EEE6E9] bg-[#FAF7F8] text-xs text-[#75686F]">
+                  <th className="py-3 px-5 font-medium">Companion</th>
+                  <th className="py-3 px-4 font-medium">Area</th>
+                  <th className="py-3 px-4 font-medium text-right">Rate</th>
+                  <th className="py-3 px-4 font-medium text-right">Rating</th>
+                  <th className="py-3 px-4 font-medium">Verification</th>
+                  <th className="py-3 px-4 font-medium">Account</th>
+                  <th className="py-3 px-5 font-medium text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#EFE0E7] text-sm">
-                {providers.length === 0 ? (
+              <tbody className="divide-y divide-[#F1EAED] text-sm">
+                {filteredProviders.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="py-10 text-center text-sm text-[#6B5362]">
-                      No companion accounts registered yet.
+                    <td colSpan={7} className="py-12 text-center text-sm text-[#75686F]">
+                      No companions match the current filter.
                     </td>
                   </tr>
                 ) : (
-                  providers.map((p) => (
-                    <tr key={p.id} className="hover:bg-[#FFF8FB]/70">
+                  filteredProviders.map((p) => (
+                    <tr key={p.id} className="hover:bg-[#FAF7F8]/80">
                       <td className="py-3.5 px-5">
                         <div className="flex items-center gap-3">
                           <SafeImage
@@ -715,48 +967,43 @@ export function AdminDashboard() {
                             fallbackName={p.displayName}
                             className="w-10 h-10 rounded-full shrink-0"
                           />
-                          <div>
-                            <p className="font-semibold text-[#25131F] inline-flex items-center gap-1.5">
-                              {p.verificationStatus === 'verified' && (
-                                <span className="inline-flex h-[18px] w-[18px] items-center justify-center rounded-full bg-[#1D9BF0] text-white text-[11px] font-bold" title="Verified companion" aria-label="Verified companion">✓</span>
-                              )}
+                          <div className="min-w-0">
+                            <p className="font-semibold text-[#351923] inline-flex items-center gap-1.5">
                               <span>{p.displayName}</span>
                               {p.verificationStatus === 'verified' && (
-                                <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded-md">Verified</span>
+                                <BadgeCheck className="h-4 w-4 text-[#1D9BF0] shrink-0" aria-label="Verified companion" />
                               )}
                             </p>
-                            <p className="text-xs text-[#6B5362]">{p.headline}</p>
+                            <p className="text-xs text-[#75686F] truncate max-w-[240px]">
+                              {p.headline || p.city}
+                            </p>
                           </div>
                         </div>
                       </td>
-                      <td className="py-3.5 px-4 text-xs text-[#43303C] whitespace-nowrap">
+                      <td className="py-3.5 px-4 text-xs text-[#4A3B42] whitespace-nowrap">
                         {p.neighborhood}
                       </td>
-                      <td className="py-3.5 px-4 text-right font-mono text-xs tabular-nums whitespace-nowrap">
+                      <td className="py-3.5 px-4 text-right font-mono text-xs tabular-nums whitespace-nowrap text-[#351923]">
                         {formatCurrency(p.startingPriceKes, currency)}/hr
                       </td>
-                      <td className="py-3.5 px-4 text-right font-mono text-xs tabular-nums whitespace-nowrap">
+                      <td className="py-3.5 px-4 text-right font-mono text-xs tabular-nums whitespace-nowrap text-[#4A3B42]">
                         {p.rating.toFixed(2)} ({p.reviewCount})
                       </td>
                       <td className="py-3.5 px-4 text-xs font-semibold capitalize whitespace-nowrap">
                         <span
                           className={
                             p.verificationStatus === 'verified'
-                              ? 'text-emerald-700'
+                              ? 'text-[#047857]'
                               : p.verificationStatus === 'pending'
-                              ? 'text-amber-700'
-                              : 'text-[#D91F55]'
+                              ? 'text-[#B45309]'
+                              : 'text-[#9F3154]'
                           }
                         >
                           {p.verificationStatus}
                         </span>
                       </td>
                       <td className="py-3.5 px-4 text-xs font-semibold capitalize whitespace-nowrap">
-                        <span
-                          className={
-                            p.accountStatus === 'active' ? 'text-[#25131F]' : 'text-[#D91F55]'
-                          }
-                        >
+                        <span className={p.accountStatus === 'active' ? 'text-[#351923]' : 'text-[#9F3154]'}>
                           {p.accountStatus}
                         </span>
                       </td>
@@ -768,24 +1015,28 @@ export function AdminDashboard() {
                               disabled={verificationBusyId === p.id}
                               onClick={async () => {
                                 setVerificationBusyId(p.id);
-                                try { await adminSetProviderVerification(p.id, 'verified'); }
-                                finally { setVerificationBusyId(null); }
+                                try {
+                                  await adminSetProviderVerification(p.id, 'verified');
+                                } finally {
+                                  setVerificationBusyId(null);
+                                }
                               }}
-                              className="h-8 px-2.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold inline-flex items-center gap-1 disabled:opacity-60"
+                              className="h-8 px-2.5 rounded-lg bg-[#059669] hover:bg-[#047857] text-white text-xs font-semibold inline-flex items-center gap-1 disabled:opacity-60"
                             >
-                              <Check className="w-3.5 h-3.5" /> {verificationBusyId === p.id ? 'Saving…' : 'Approve'}
+                              <Check className="w-3.5 h-3.5" />
+                              {verificationBusyId === p.id ? 'Saving…' : 'Approve'}
                             </button>
                           ) : (
                             <button
                               type="button"
                               onClick={() => void adminToggleProviderFeatured(p.id)}
-                              className={`h-8 px-2.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1 ${
+                              className={`h-8 px-2.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1 transition-colors ${
                                 p.isFeatured
-                                  ? 'border-[#F42E85] bg-[#FCE7EF] text-[#D91F55]'
-                                  : 'border-[#EFE0E7] text-[#6B5362]'
+                                  ? 'border-[#C13F69] bg-[#F7E9ED] text-[#9F3154]'
+                                  : 'border-[#E6DCE0] text-[#6B5F66] hover:text-[#351923]'
                               }`}
                             >
-                              <Star className={`w-3 h-3 ${p.isFeatured ? 'fill-[#F42E85]' : ''}`} />
+                              <Star className={`w-3 h-3 ${p.isFeatured ? 'fill-[#C13F69] text-[#C13F69]' : ''}`} />
                               {p.isFeatured ? 'Featured' : 'Feature'}
                             </button>
                           )}
@@ -798,7 +1049,7 @@ export function AdminDashboard() {
                                 p.accountStatus === 'active' ? 'suspended' : 'active'
                               )
                             }
-                            className="h-8 px-2.5 rounded-lg border border-[#EFE0E7] hover:border-[#D91F55] text-xs font-medium text-[#6B5362] hover:text-[#D91F55]"
+                            className="h-8 px-2.5 rounded-lg border border-[#E6DCE0] hover:border-[#9F3154] text-xs font-medium text-[#6B5F66] hover:text-[#9F3154]"
                           >
                             {p.accountStatus === 'active' ? 'Suspend' : 'Reinstate'}
                           </button>
@@ -815,78 +1066,101 @@ export function AdminDashboard() {
 
       {/* CLIENTS MANAGEMENT TAB */}
       {adminRoute === 'users' && (
-        <div className="bg-white border border-[#EFE0E7] rounded-2xl overflow-hidden">
+        <div className="bg-white border border-[#EEE6E9] rounded-2xl overflow-hidden">
+          <div className="px-5 py-4 border-b border-[#EEE6E9] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="relative flex-1 max-w-sm">
+              <Search className="w-4 h-4 text-[#8D8187] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={clientSearch}
+                onChange={(e) => setClientSearch(e.target.value)}
+                placeholder="Search members by name, email, or area…"
+                className="w-full h-9 pl-9 pr-3 rounded-lg border border-[#E6DCE0] bg-[#FAF9FA] text-xs text-[#351923] focus:outline-none focus:border-[#C13F69]"
+              />
+            </div>
+            <div className="flex items-center gap-1 p-1 rounded-lg bg-[#FAF6F8] border border-[#EEE6E9] self-start sm:self-auto">
+              {(
+                [
+                  { id: 'all', label: `All (${clientsList.length})` },
+                  { id: 'active', label: 'Active' },
+                  { id: 'suspended', label: 'Suspended' },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setClientFilter(tab.id)}
+                  className={`h-7 px-2.5 rounded-md text-xs font-medium whitespace-nowrap transition-colors ${
+                    clientFilter === tab.id
+                      ? 'bg-white text-[#351923] shadow-xs'
+                      : 'text-[#75686F] hover:text-[#351923]'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-[#EFE0E7] bg-[#FFF8FB] text-xs text-[#6B5362]">
-                  <th className="py-3.5 px-5 font-medium">Client</th>
-                  <th className="py-3.5 px-4 font-medium">Neighborhood</th>
-                  <th className="py-3.5 px-4 font-medium">Joined</th>
-                  <th className="py-3.5 px-4 font-medium text-right">Bookings</th>
-                  <th className="py-3.5 px-4 font-medium">Approval</th>
-                  <th className="py-3.5 px-4 font-medium">Status</th>
-                  <th className="py-3.5 px-5 font-medium text-right">Moderation</th>
+                <tr className="border-b border-[#EEE6E9] bg-[#FAF7F8] text-xs text-[#75686F]">
+                  <th className="py-3 px-5 font-medium">Client</th>
+                  <th className="py-3 px-4 font-medium">Area</th>
+                  <th className="py-3 px-4 font-medium">Joined</th>
+                  <th className="py-3 px-4 font-medium text-right">Bookings</th>
+                  <th className="py-3 px-4 font-medium">Status</th>
+                  <th className="py-3 px-5 font-medium text-right">Moderation</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#EFE0E7] text-sm">
-                {clientsList.length === 0 ? (
+              <tbody className="divide-y divide-[#F1EAED] text-sm">
+                {filteredClients.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="py-10 text-center text-sm text-[#6B5362]">
-                      No registered client accounts yet.
+                    <td colSpan={6} className="py-12 text-center text-sm text-[#75686F]">
+                      No registered client accounts match this filter.
                     </td>
                   </tr>
                 ) : (
-                  clientsList.map((c) => {
+                  filteredClients.map((c) => {
                     const bkCount = bookings.filter((b) => b.clientId === c.id).length;
                     return (
-                      <tr key={c.id} className="hover:bg-[#FFF8FB]/70">
+                      <tr key={c.id} className="hover:bg-[#FAF7F8]/80">
                         <td className="py-3.5 px-5">
                           <div className="flex items-center gap-3">
-                            <div className="w-9 h-9 rounded-full bg-[#25131F] text-white text-xs font-semibold flex items-center justify-center shrink-0">
+                            <div className="w-9 h-9 rounded-full bg-[#351923] text-white text-xs font-semibold flex items-center justify-center shrink-0">
                               {c.initials}
                             </div>
-                            <div>
-                              <p className="font-semibold text-[#25131F] inline-flex items-center gap-1.5">
-                                <span>{c.displayName}</span>
-                              </p>
-                              <p className="text-xs text-[#6B5362]">{c.email}</p>
+                            <div className="min-w-0">
+                              <p className="font-semibold text-[#351923] truncate">{c.displayName}</p>
+                              <p className="text-xs text-[#75686F] truncate">{c.email}</p>
                             </div>
                           </div>
                         </td>
-                        <td className="py-3.5 px-4 text-xs text-[#43303C]">{c.neighborhood}</td>
-                        <td className="py-3.5 px-4 text-xs text-[#6B5362]">{c.memberSince}</td>
+                        <td className="py-3.5 px-4 text-xs text-[#4A3B42] whitespace-nowrap">{c.neighborhood}</td>
+                        <td className="py-3.5 px-4 text-xs text-[#75686F] whitespace-nowrap">{c.memberSince}</td>
                         <td className="py-3.5 px-4 text-right font-mono text-xs tabular-nums">
                           {bkCount}
                         </td>
-                        <td className="py-3.5 px-4 text-xs">
-                          <span className="text-[#6B5362] font-medium">No approval required</span>
-                        </td>
-                        <td className="py-3.5 px-4 text-xs font-semibold capitalize">
-                          <span
-                            className={
-                              c.accountStatus === 'active' ? 'text-[#25131F]' : 'text-[#D91F55]'
-                            }
-                          >
+                        <td className="py-3.5 px-4 text-xs font-semibold capitalize whitespace-nowrap">
+                          <span className={c.accountStatus === 'active' ? 'text-[#047857]' : 'text-[#9F3154]'}>
                             {c.accountStatus}
                           </span>
                         </td>
-                        <td className="py-3.5 px-5 text-right">
-                          <div className="inline-flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                void adminSetAccountStatus(
-                                  'client',
-                                  c.id,
-                                  c.accountStatus === 'active' ? 'suspended' : 'active'
-                                )
-                              }
-                              className="h-8 px-2.5 rounded-lg border border-[#EFE0E7] hover:border-[#D91F55] text-xs font-medium text-[#6B5362] hover:text-[#D91F55]"
-                            >
-                              {c.accountStatus === 'active' ? 'Suspend' : 'Reinstate'}
-                            </button>
-                          </div>
+                        <td className="py-3.5 px-5 text-right whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void adminSetAccountStatus(
+                                'client',
+                                c.id,
+                                c.accountStatus === 'active' ? 'suspended' : 'active'
+                              )
+                            }
+                            className="h-8 px-2.5 rounded-lg border border-[#E6DCE0] hover:border-[#9F3154] text-xs font-medium text-[#6B5F66] hover:text-[#9F3154]"
+                          >
+                            {c.accountStatus === 'active' ? 'Suspend' : 'Reinstate'}
+                          </button>
                         </td>
                       </tr>
                     );
@@ -900,30 +1174,49 @@ export function AdminDashboard() {
 
       {/* BOOKINGS OPERATIONS TAB */}
       {adminRoute === 'bookings' && (
-        <div className="bg-white border border-[#EFE0E7] rounded-2xl overflow-hidden">
-          <div className="px-5 py-4 border-b border-[#EFE0E7] flex flex-wrap items-center justify-between gap-3">
-            <h2 className="font-display text-lg font-semibold text-[#25131F]">
-              Master bookings ledger ({filteredBookings.length})
-            </h2>
-            <select
-              value={bookingStatusFilter}
-              onChange={(e) => setBookingStatusFilter(e.target.value)}
-              className="h-9 px-3 rounded-lg border border-[#EFE0E7] text-xs bg-white"
-            >
-              <option value="all">All statuses</option>
-              <option value="pending">Pending</option>
-              <option value="confirmed">Confirmed</option>
-              <option value="in_progress">In progress</option>
-              <option value="completed">Completed</option>
-              <option value="cancelled">Cancelled</option>
-              <option value="rejected">Declined</option>
-            </select>
+        <div className="bg-white border border-[#EEE6E9] rounded-2xl overflow-hidden">
+          <div className="px-5 py-4 border-b border-[#EEE6E9] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="relative flex-1 max-w-sm">
+              <Search className="w-4 h-4 text-[#8D8187] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={bookingSearch}
+                onChange={(e) => setBookingSearch(e.target.value)}
+                placeholder="Search reference code, client, or companion…"
+                className="w-full h-9 pl-9 pr-3 rounded-lg border border-[#E6DCE0] bg-[#FAF9FA] text-xs text-[#351923] focus:outline-none focus:border-[#C13F69]"
+              />
+            </div>
+
+            <div className="flex items-center gap-1 overflow-x-auto no-scrollbar p-1 rounded-lg bg-[#FAF6F8] border border-[#EEE6E9]">
+              {[
+                { id: 'all', label: 'All' },
+                { id: 'pending', label: 'Pending' },
+                { id: 'confirmed', label: 'Confirmed' },
+                { id: 'in_progress', label: 'In progress' },
+                { id: 'completed', label: 'Completed' },
+                { id: 'cancelled', label: 'Cancelled' },
+                { id: 'rejected', label: 'Declined' },
+              ].map((st) => (
+                <button
+                  key={st.id}
+                  type="button"
+                  onClick={() => setBookingStatusFilter(st.id)}
+                  className={`h-7 px-2.5 rounded-md text-xs font-medium whitespace-nowrap transition-colors ${
+                    bookingStatusFilter === st.id
+                      ? 'bg-white text-[#351923] shadow-xs'
+                      : 'text-[#75686F] hover:text-[#351923]'
+                  }`}
+                >
+                  {st.label}
+                </button>
+              ))}
+            </div>
           </div>
 
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-[#EFE0E7] bg-[#FFF8FB] text-xs text-[#6B5362]">
+                <tr className="border-b border-[#EEE6E9] bg-[#FAF7F8] text-xs text-[#75686F]">
                   <th className="py-3 px-5 font-medium">Reference</th>
                   <th className="py-3 px-4 font-medium">Client</th>
                   <th className="py-3 px-4 font-medium">Companion</th>
@@ -933,29 +1226,32 @@ export function AdminDashboard() {
                   <th className="py-3 px-5 font-medium text-right">Moderation</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#EFE0E7] text-sm">
+              <tbody className="divide-y divide-[#F1EAED] text-sm">
                 {filteredBookings.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="py-10 text-center text-sm text-[#6B5362]">
+                    <td colSpan={7} className="py-12 text-center text-sm text-[#75686F]">
                       No bookings match this filter yet.
                     </td>
                   </tr>
                 ) : (
                   filteredBookings.map((bk) => (
-                    <tr key={bk.id} className="hover:bg-[#FFF8FB]/70">
-                      <td className="py-3 px-5 font-mono text-xs tabular-nums whitespace-nowrap">
+                    <tr key={bk.id} className="hover:bg-[#FAF7F8]/80">
+                      <td className="py-3 px-5 font-mono text-xs tabular-nums whitespace-nowrap text-[#351923]">
                         {bk.referenceCode}
                       </td>
-                      <td className="py-3 px-4 text-xs font-medium text-[#25131F] whitespace-nowrap">
+                      <td className="py-3 px-4 text-xs font-medium text-[#351923] whitespace-nowrap">
                         {bk.clientName}
                       </td>
-                      <td className="py-3 px-4 text-xs text-[#43303C] whitespace-nowrap">
-                        {bk.providerName}{providers.some((provider) => provider.id === bk.providerId && provider.verificationStatus === 'verified') && <BadgeCheck className="ml-1 inline h-3.5 w-3.5 text-[#1D9BF0] align-[-2px]" aria-label="Verified companion" />}
+                      <td className="py-3 px-4 text-xs text-[#4A3B42] whitespace-nowrap">
+                        {bk.providerName}
+                        {providers.some((provider) => provider.id === bk.providerId && provider.verificationStatus === 'verified') && (
+                          <BadgeCheck className="ml-1 inline h-3.5 w-3.5 text-[#1D9BF0] align-[-2px]" aria-label="Verified companion" />
+                        )}
                       </td>
-                      <td className="py-3 px-4 text-xs text-[#6B5362] tabular-nums whitespace-nowrap">
+                      <td className="py-3 px-4 text-xs text-[#75686F] tabular-nums whitespace-nowrap">
                         {formatDate(bk.date)} · {bk.durationHours}h
                       </td>
-                      <td className="py-3 px-4 text-right font-mono text-xs font-semibold tabular-nums whitespace-nowrap">
+                      <td className="py-3 px-4 text-right font-mono text-xs font-semibold tabular-nums whitespace-nowrap text-[#351923]">
                         {formatCurrency(bk.totalAmountKes, currency)}
                       </td>
                       <td className="py-3 px-4 text-xs font-semibold whitespace-nowrap">
@@ -970,12 +1266,12 @@ export function AdminDashboard() {
                             onClick={() =>
                               void cancelBooking(bk.id, 'Cancelled by Trust & Safety admin.', 'admin')
                             }
-                            className="h-8 px-2.5 rounded-lg text-xs text-[#D91F55] hover:bg-rose-50 font-medium"
+                            className="h-8 px-2.5 rounded-lg text-xs text-[#9F3154] hover:bg-[#F7E9ED] font-medium"
                           >
                             Cancel booking
                           </button>
                         ) : (
-                          <span className="text-xs text-[#8A7280]">—</span>
+                          <span className="text-xs text-[#9B8D94]">—</span>
                         )}
                       </td>
                     </tr>
@@ -990,85 +1286,105 @@ export function AdminDashboard() {
       {/* REVENUE & ESCROW LEDGER TAB */}
       {adminRoute === 'revenue' && (
         <div className="space-y-6">
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
             {[
               { label: `Gross volume (${currency})`, value: formatCurrency(revenueMetrics.grossVolumeKes, currency) },
-              { label: `Platform fees earned (${currency})`, value: formatCurrency(revenueMetrics.platformFeeKes, currency), accent: true },
+              { label: `Platform fees (${currency})`, value: formatCurrency(revenueMetrics.platformFeeKes, currency), accent: true },
               { label: `Held in escrow (${currency})`, value: formatCurrency(revenueMetrics.heldInEscrowKes, currency) },
               { label: `Released payouts (${currency})`, value: formatCurrency(revenueMetrics.releasedKes, currency) },
             ].map((card) => (
-              <div key={card.label} className="bg-white border border-[#EFE0E7] rounded-2xl p-4">
-                <p className="text-[11px] text-[#6B5362] truncate">{card.label}</p>
-                <p className={`font-mono text-xl sm:text-2xl font-semibold tabular-nums mt-2 ${card.accent ? 'text-[#D91F55]' : 'text-[#25131F]'}`}>
+              <div key={card.label} className="bg-white border border-[#EEE6E9] rounded-2xl p-5">
+                <p className="text-xs font-medium text-[#75686F] truncate">{card.label}</p>
+                <p className={`font-mono text-xl sm:text-2xl font-semibold tabular-nums mt-2 ${card.accent ? 'text-[#C13F69]' : 'text-[#351923]'}`}>
                   {card.value}
                 </p>
               </div>
             ))}
           </div>
 
-          <div className="bg-white border border-[#EFE0E7] rounded-2xl overflow-hidden">
-            <div className="px-5 py-4 border-b border-[#EFE0E7] flex items-center justify-between gap-3">
+          <div className="bg-white border border-[#EEE6E9] rounded-2xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-[#EEE6E9] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <h2 className="font-display text-lg font-semibold text-[#25131F]">
-                  Payment requests &amp; escrow ledger ({paymentRequests.length})
+                <h2 className="font-display text-lg font-semibold text-[#351923]">
+                  Escrow payment ledger ({filteredPayments.length})
                 </h2>
-                <p className="text-xs text-[#6B5362] mt-0.5">
-                  Track payments, escrow holds, and release funds when clients forget or refuse.
+                <p className="text-xs text-[#75686F] mt-0.5">
+                  Track escrow holds and release funds when a client cannot confirm.
                 </p>
               </div>
-              <div className="inline-flex items-center gap-1.5 text-xs text-[#D91F55] font-semibold bg-[#FFF8FB] px-3 py-1.5 rounded-xl border border-[#EFE0E7]">
-                <Coins className="w-4 h-4" /> Live Escrow Active
+              <div className="flex items-center gap-1 p-1 rounded-lg bg-[#FAF6F8] border border-[#EEE6E9] self-start sm:self-auto">
+                {(
+                  [
+                    { id: 'all', label: 'All' },
+                    { id: 'held_in_escrow', label: 'Held' },
+                    { id: 'released', label: 'Released' },
+                    { id: 'requested', label: 'Requested' },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setEscrowFilter(tab.id)}
+                    className={`h-7 px-2.5 rounded-md text-xs font-medium whitespace-nowrap transition-colors ${
+                      escrowFilter === tab.id
+                        ? 'bg-white text-[#351923] shadow-xs'
+                        : 'text-[#75686F] hover:text-[#351923]'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
               </div>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr className="border-b border-[#EFE0E7] bg-[#FFF8FB] text-xs text-[#6B5362]">
-                    <th className="py-3.5 px-5 font-medium">Description</th>
-                    <th className="py-3.5 px-4 font-medium">Client</th>
-                    <th className="py-3.5 px-4 font-medium">Companion</th>
-                    <th className="py-3.5 px-4 font-medium text-right">Amount ({currency})</th>
-                    <th className="py-3.5 px-4 font-medium">Status Tag</th>
-                    <th className="py-3.5 px-5 font-medium text-right">Admin Action</th>
+                  <tr className="border-b border-[#EEE6E9] bg-[#FAF7F8] text-xs text-[#75686F]">
+                    <th className="py-3 px-5 font-medium">Description</th>
+                    <th className="py-3 px-4 font-medium">Client</th>
+                    <th className="py-3 px-4 font-medium">Companion</th>
+                    <th className="py-3 px-4 font-medium text-right">Amount ({currency})</th>
+                    <th className="py-3 px-4 font-medium">Status</th>
+                    <th className="py-3 px-5 font-medium text-right">Action</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#EFE0E7] text-sm">
-                  {paymentRequests.length === 0 ? (
+                <tbody className="divide-y divide-[#F1EAED] text-sm">
+                  {filteredPayments.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="py-8 text-center text-sm text-[#6B5362]">
-                        No payment requests recorded yet.
+                      <td colSpan={6} className="py-10 text-center text-sm text-[#75686F]">
+                        No payment requests match this filter.
                       </td>
                     </tr>
                   ) : (
-                    paymentRequests.map((pr) => {
+                    filteredPayments.map((pr) => {
                       const isHeld = pr.status === 'held_in_escrow';
                       const isReleased = pr.status === 'released';
                       return (
-                        <tr key={pr.id} className="hover:bg-[#FFF8FB]/70">
-                          <td className="py-3.5 px-5 font-medium text-[#25131F]">
+                        <tr key={pr.id} className="hover:bg-[#FAF7F8]/80">
+                          <td className="py-3.5 px-5 font-medium text-[#351923]">
                             {pr.description}
                           </td>
-                          <td className="py-3.5 px-4 text-xs text-[#43303C] whitespace-nowrap">
+                          <td className="py-3.5 px-4 text-xs text-[#4A3B42] whitespace-nowrap">
                             {pr.clientName}
                           </td>
-                          <td className="py-3.5 px-4 text-xs text-[#43303C] whitespace-nowrap">
+                          <td className="py-3.5 px-4 text-xs text-[#4A3B42] whitespace-nowrap">
                             {pr.providerName}
                           </td>
                           <td className="py-3.5 px-4 text-right font-mono text-xs font-semibold tabular-nums whitespace-nowrap">
                             {formatCurrency(pr.amountKes, currency)}
-                            <span className="block text-[10px] text-[#6B5362] font-normal">
+                            <span className="block text-[10px] text-[#75686F] font-normal">
                               Fee: {formatCurrency(pr.platformFeeKes, currency)}
                             </span>
                           </td>
                           <td className="py-3.5 px-4 text-xs font-semibold whitespace-nowrap">
                             <span
-                              className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium ${
+                              className={
                                 isReleased
-                                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                  ? 'text-[#047857]'
                                   : isHeld
-                                  ? 'bg-amber-50 text-amber-700 border border-amber-200'
-                                  : 'bg-rose-50 text-rose-700 border border-rose-200'
-                              }`}
+                                  ? 'text-[#B45309]'
+                                  : 'text-[#6B5F66] capitalize'
+                              }
                             >
                               {isReleased ? 'Paid & Released' : isHeld ? 'Held in Escrow' : pr.status}
                             </span>
@@ -1078,12 +1394,12 @@ export function AdminDashboard() {
                               <button
                                 type="button"
                                 onClick={() => void releaseEscrowPayment(pr.id)}
-                                className="h-8 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center gap-1 shadow-xs"
+                                className="h-8 px-3 rounded-lg bg-[#059669] hover:bg-[#047857] text-white text-xs font-semibold inline-flex items-center gap-1"
                               >
-                                <Check className="w-3.5 h-3.5" /> Release Funds
+                                <Check className="w-3.5 h-3.5" /> Release funds
                               </button>
                             ) : (
-                              <span className="text-xs text-[#8A7280]">—</span>
+                              <span className="text-xs text-[#9B8D94]">—</span>
                             )}
                           </td>
                         </tr>
@@ -1101,8 +1417,8 @@ export function AdminDashboard() {
       {adminRoute === 'reports' && (
         <div className="space-y-4">
           {reports.length === 0 ? (
-            <div className="bg-white border border-[#EFE0E7] rounded-2xl p-12 text-center">
-              <p className="text-sm text-[#6B5362]">No reports or disputes logged.</p>
+            <div className="bg-white border border-[#EEE6E9] rounded-2xl p-12 text-center">
+              <p className="text-sm text-[#75686F]">No reports or disputes logged.</p>
             </div>
           ) : (
             reports.map((rpt) => {
@@ -1111,24 +1427,24 @@ export function AdminDashboard() {
               return (
                 <article
                   key={rpt.id}
-                  className="bg-white border border-[#EFE0E7] rounded-2xl p-5 space-y-3"
+                  className="bg-white border border-[#EEE6E9] rounded-2xl p-5 space-y-3"
                 >
                   <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
                     <div className="flex items-start gap-3">
                       <ShieldAlert
                         className={`w-5 h-5 mt-0.5 shrink-0 ${
-                          isOpen ? 'text-[#D91F55]' : 'text-[#6B5362]'
+                          isOpen ? 'text-[#C13F69]' : 'text-[#8D8187]'
                         }`}
                       />
                       <div>
-                        <p className="text-xs text-[#6B5362] tabular-nums">
+                        <p className="text-xs text-[#75686F] tabular-nums">
                           <span
                             className={`font-semibold capitalize ${
                               rpt.status === 'resolved'
-                                ? 'text-emerald-700'
+                                ? 'text-[#047857]'
                                 : rpt.status === 'dismissed'
-                                ? 'text-[#6B5362]'
-                                : 'text-[#D91F55]'
+                                ? 'text-[#75686F]'
+                                : 'text-[#C13F69]'
                             }`}
                           >
                             {rpt.status}
@@ -1137,12 +1453,12 @@ export function AdminDashboard() {
                           {rpt.targetType} · Submitted by {rpt.reporterName} ({rpt.reporterRole}) ·{' '}
                           {formatRelativeTime(rpt.createdAt)}
                         </p>
-                        <h3 className="text-base font-semibold text-[#25131F] mt-0.5">
+                        <h3 className="text-base font-semibold text-[#351923] mt-0.5">
                           {rpt.targetName} — {rpt.reason}
                         </h3>
-                        <p className="text-sm text-[#43303C] mt-1 leading-relaxed">{rpt.details}</p>
+                        <p className="text-sm text-[#4A3B42] mt-1 leading-relaxed">{rpt.details}</p>
                         {rpt.resolutionNote && (
-                          <p className="text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2 mt-2">
+                          <p className="text-xs text-[#047857] bg-[#ECFDF5] border border-[#A7F3D0] rounded-lg px-3 py-2 mt-2">
                             <strong>Resolution:</strong> {rpt.resolutionNote}
                           </p>
                         )}
@@ -1154,22 +1470,22 @@ export function AdminDashboard() {
                         <button
                           type="button"
                           onClick={() => void toggleInspectChat(rpt.id, rpt.targetId)}
-                          className="h-8 px-3 rounded-lg border border-[#EFE0E7] hover:border-[#F42E85] text-xs font-medium text-[#25131F] inline-flex items-center gap-1.5"
+                          className="h-8 px-3 rounded-lg border border-[#E6DCE0] hover:border-[#C13F69] text-xs font-medium text-[#351923] inline-flex items-center gap-1.5"
                         >
-                          <MessageSquare className="w-3.5 h-3.5 text-[#F42E85]" />
+                          <MessageSquare className="w-3.5 h-3.5 text-[#C13F69]" />
                           Inspect chat
                           {inspected?.open ? (
-                            <ChevronUp className="w-3.5 h-3.5 text-[#6B5362]" />
+                            <ChevronUp className="w-3.5 h-3.5 text-[#75686F]" />
                           ) : (
-                            <ChevronDown className="w-3.5 h-3.5 text-[#6B5362]" />
+                            <ChevronDown className="w-3.5 h-3.5 text-[#75686F]" />
                           )}
                         </button>
                       )}
                       <button
                         type="button"
                         onClick={() => void adminDeleteReport(rpt.id)}
-                        className="h-8 px-3 rounded-lg border border-[#EFE0E7] hover:border-[#D91F55] hover:bg-rose-50 text-xs font-medium text-[#6B5362] hover:text-[#D91F55] inline-flex items-center gap-1"
-                        title="Delete misleading or false report"
+                        className="h-8 px-3 rounded-lg border border-[#E6DCE0] hover:border-[#9F3154] hover:bg-[#F7E9ED] text-xs font-medium text-[#75686F] hover:text-[#9F3154] inline-flex items-center gap-1"
+                        title="Delete report"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                         Delete
@@ -1178,35 +1494,35 @@ export function AdminDashboard() {
                   </div>
 
                   {inspected?.open && (
-                    <div className="rounded-xl border border-[#EFE0E7] bg-[#FFF8FB] p-4 space-y-2.5">
-                      <div className="flex items-center justify-between text-xs text-[#6B5362]">
-                        <span className="font-semibold text-[#25131F]">
-                          Live Firestore transcript
+                    <div className="rounded-xl border border-[#EEE6E9] bg-[#FAF9FA] p-4 space-y-2.5">
+                      <div className="flex items-center justify-between text-xs text-[#75686F]">
+                        <span className="font-semibold text-[#351923]">
+                          Chat transcript
                           {inspected.participants ? ` · ${inspected.participants}` : ''}
                         </span>
                         <span className="font-mono text-[11px]">{rpt.targetId}</span>
                       </div>
                       {inspected.loading ? (
-                        <p className="text-xs text-[#6B5362]">Loading messages from Firestore...</p>
+                        <p className="text-xs text-[#75686F]">Loading messages…</p>
                       ) : inspected.error ? (
-                        <p className="text-xs text-[#D91F55]">{inspected.error}</p>
+                        <p className="text-xs text-[#9F3154]">{inspected.error}</p>
                       ) : inspected.messages.length === 0 ? (
-                        <p className="text-xs text-[#6B5362]">No messages found in this conversation.</p>
+                        <p className="text-xs text-[#75686F]">No messages found in this conversation.</p>
                       ) : (
                         <div className="max-h-60 overflow-y-auto space-y-2 pr-1">
                           {inspected.messages.map((msg) => (
                             <div
                               key={msg.id}
-                              className="rounded-lg bg-white border border-[#EFE0E7] px-3 py-2 text-xs"
+                              className="rounded-lg bg-white border border-[#EEE6E9] px-3 py-2 text-xs"
                             >
-                              <div className="flex items-center justify-between gap-2 text-[11px] text-[#6B5362]">
-                                <span className="font-semibold text-[#25131F]">
+                              <div className="flex items-center justify-between gap-2 text-[11px] text-[#75686F]">
+                                <span className="font-semibold text-[#351923]">
                                   {msg.senderLabel}{' '}
                                   <span className="font-normal capitalize">({msg.senderRole})</span>
                                 </span>
                                 <span className="tabular-nums">{formatRelativeTime(msg.timestamp)}</span>
                               </div>
-                              <p className="text-[#43303C] mt-1 whitespace-pre-wrap break-words">
+                              <p className="text-[#4A3B42] mt-1 whitespace-pre-wrap break-words">
                                 {msg.text}
                               </p>
                             </div>
@@ -1217,7 +1533,7 @@ export function AdminDashboard() {
                   )}
 
                   {isOpen && (
-                    <div className="pt-3 border-t border-[#EFE0E7] flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                    <div className="pt-3 border-t border-[#F1EAED] flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                       <input
                         type="text"
                         value={resolutionDrafts[rpt.id] ?? ''}
@@ -1225,7 +1541,7 @@ export function AdminDashboard() {
                           setResolutionDrafts((prev) => ({ ...prev, [rpt.id]: e.target.value }))
                         }
                         placeholder="Add internal resolution note..."
-                        className="flex-1 h-9 px-3 rounded-lg border border-[#EFE0E7] text-xs focus:border-[#F42E85] focus:outline-none"
+                        className="flex-1 h-9 px-3 rounded-lg border border-[#E6DCE0] text-xs focus:border-[#C13F69] focus:outline-none"
                       />
                       <div className="flex items-center gap-2 shrink-0">
                         <button
@@ -1237,7 +1553,7 @@ export function AdminDashboard() {
                               resolutionDrafts[rpt.id]?.trim() || 'Reviewed and resolved by Trust & Safety.'
                             )
                           }
-                          className="h-9 px-3.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold inline-flex items-center gap-1"
+                          className="h-9 px-3.5 rounded-lg bg-[#059669] hover:bg-[#047857] text-white text-xs font-semibold inline-flex items-center gap-1"
                         >
                           <Check className="w-3.5 h-3.5" /> Resolve
                         </button>
@@ -1250,7 +1566,7 @@ export function AdminDashboard() {
                               resolutionDrafts[rpt.id]?.trim() || 'Dismissed after review.'
                             )
                           }
-                          className="h-9 px-3 rounded-lg border border-[#EFE0E7] text-xs font-medium text-[#6B5362] inline-flex items-center gap-1"
+                          className="h-9 px-3 rounded-lg border border-[#E6DCE0] text-xs font-medium text-[#6B5F66] inline-flex items-center gap-1"
                         >
                           <X className="w-3.5 h-3.5" /> Dismiss
                         </button>
@@ -1264,104 +1580,123 @@ export function AdminDashboard() {
         </div>
       )}
 
+      {/* SUSPENSION APPEALS TAB */}
       {adminRoute === 'appeals' && (
         <section className="space-y-4">
-          <div className="rounded-2xl border border-[#F0DEE5] bg-gradient-to-r from-[#FFF5F8] via-white to-[#FFF9FA] p-4 sm:p-5 flex items-start gap-3">
-            <div className="h-10 w-10 rounded-[14px] bg-[#F7E9ED] text-[#C13F69] flex items-center justify-center shrink-0">
-              <Mail className="h-5 w-5" />
-            </div>
-            <div>
-              <h2 className="font-display text-lg font-semibold text-[#351923]">Account suspension appeals</h2>
-              <p className="mt-0.5 text-sm text-[#7D6976]">Review messages from suspended members and record your decision or response.</p>
-            </div>
-          </div>
           {suspensionAppeals.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-[#E6D4DC] bg-white/80 p-10 text-center">
+            <div className="rounded-2xl border border-dashed border-[#E6DCE0] bg-white p-12 text-center">
               <Mail className="mx-auto h-8 w-8 text-[#C13F69]/60" />
-              <p className="mt-3 text-sm font-medium text-[#6B5362]">No appeals have been submitted.</p>
+              <p className="mt-3 text-sm font-medium text-[#75686F]">No appeals have been submitted.</p>
             </div>
-          ) : suspensionAppeals.map((appeal) => {
-            const draft = appealDrafts[appeal.id] ?? { status: appeal.status, response: appeal.adminResponse };
-            return (
-              <article key={appeal.id} className="rounded-2xl border border-[#EFE0E7] bg-white p-4 sm:p-5 shadow-[0_8px_24px_-18px_rgba(53,25,35,0.25)] space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
+          ) : (
+            suspensionAppeals.map((appeal) => {
+              const draft = appealDrafts[appeal.id] ?? { status: appeal.status, response: appeal.adminResponse };
+              return (
+                <article
+                  key={appeal.id}
+                  className="rounded-2xl border border-[#EEE6E9] bg-white p-5 space-y-4"
+                >
+                  <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+                    <div className="min-w-0">
                       <h3 className="font-semibold text-[#351923]">{appeal.displayName}</h3>
-                      <span className="rounded-full bg-[#F7E9ED] px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-[#8F294E]">{appeal.role}</span>
-                      <span className="rounded-full bg-[#FFF5E8] px-2.5 py-1 text-[10px] font-semibold capitalize text-[#8D5A20]">{appeal.status}</span>
+                      <p className="mt-1 text-xs text-[#75686F]">
+                        <span className="capitalize font-medium text-[#9F3154]">{appeal.role}</span>
+                        {' · '}
+                        <span className="capitalize font-medium">{appeal.status}</span>
+                        {' · '}
+                        {appeal.email}
+                        {appeal.contactInfo ? ` · Alternate contact: ${appeal.contactInfo}` : ''}
+                        {' · '}
+                        {formatRelativeTime(appeal.createdAt)}
+                      </p>
                     </div>
-                    <p className="mt-1 text-xs text-[#7D6976]">{appeal.email}{appeal.contactInfo ? ` · Alternate contact: ${appeal.contactInfo}` : ''} · {formatRelativeTime(appeal.createdAt)}</p>
+                    <select
+                      value={draft.status}
+                      onChange={(event) =>
+                        setAppealDrafts((prev) => ({
+                          ...prev,
+                          [appeal.id]: { ...draft, status: event.target.value as SuspensionAppealStatus },
+                        }))
+                      }
+                      aria-label={`Appeal status for ${appeal.displayName}`}
+                      className="h-9 rounded-lg border border-[#E6DCE0] bg-white px-3 text-xs font-medium text-[#351923]"
+                    >
+                      <option value="submitted">Submitted</option>
+                      <option value="reviewing">Reviewing</option>
+                      <option value="resolved">Resolved</option>
+                      <option value="dismissed">Dismissed</option>
+                    </select>
                   </div>
-                  <select
-                    value={draft.status}
-                    onChange={(event) => setAppealDrafts((prev) => ({ ...prev, [appeal.id]: { ...draft, status: event.target.value as SuspensionAppealStatus } }))}
-                    aria-label={`Appeal status for ${appeal.displayName}`}
-                    className="h-9 rounded-xl border border-[#E9D9E0] bg-white px-3 text-xs font-medium text-[#49343E]"
-                  >
-                    <option value="submitted">Submitted</option>
-                    <option value="reviewing">Reviewing</option>
-                    <option value="resolved">Resolved</option>
-                    <option value="dismissed">Dismissed</option>
-                  </select>
-                </div>
-                <div className="rounded-xl bg-[#FFF8FA] px-4 py-3 text-sm leading-relaxed text-[#49343E] whitespace-pre-wrap">{appeal.message}</div>
-                <div className="flex flex-col sm:flex-row gap-2">
-                  <textarea
-                    value={draft.response}
-                    onChange={(event) => setAppealDrafts((prev) => ({ ...prev, [appeal.id]: { ...draft, response: event.target.value } }))}
-                    placeholder="Optional response to the member…"
-                    maxLength={2000}
-                    rows={2}
-                    className="min-h-[72px] flex-1 rounded-xl border border-[#E9D9E0] bg-white px-3 py-2.5 text-sm text-[#49343E] placeholder:text-[#A3949A]"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => void adminUpdateSuspensionAppeal(appeal.id, draft.status, draft.response)}
-                    className="h-10 self-end rounded-xl bg-[#C13F69] px-4 text-xs font-semibold text-white hover:bg-[#9F3154]"
-                  >
-                    Save review
-                  </button>
-                </div>
-              </article>
-            );
-          })}
+                  <div className="rounded-xl bg-[#FAF9FA] border border-[#F1EAED] px-4 py-3 text-sm leading-relaxed text-[#4A3B42] whitespace-pre-wrap">
+                    {appeal.message}
+                  </div>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <textarea
+                      value={draft.response}
+                      onChange={(event) =>
+                        setAppealDrafts((prev) => ({
+                          ...prev,
+                          [appeal.id]: { ...draft, response: event.target.value },
+                        }))
+                      }
+                      placeholder="Optional response to the member…"
+                      maxLength={2000}
+                      rows={2}
+                      className="min-h-[72px] flex-1 rounded-xl border border-[#E6DCE0] bg-white px-3 py-2.5 text-sm text-[#351923] placeholder:text-[#A3949A]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void adminUpdateSuspensionAppeal(appeal.id, draft.status, draft.response)}
+                      className="h-10 self-end rounded-lg bg-[#C13F69] hover:bg-[#9F3154] px-4 text-xs font-semibold text-white whitespace-nowrap"
+                    >
+                      Save review
+                    </button>
+                  </div>
+                </article>
+              );
+            })
+          )}
         </section>
       )}
 
+      {/* ADMINISTRATORS ACCESS TAB */}
       {adminRoute === 'admins' && (
         <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(320px,0.8fr)]">
-          <section className="rounded-2xl border border-[#EFE0E7] bg-white p-5 sm:p-6 space-y-4">
+          <section className="rounded-2xl border border-[#EEE6E9] bg-white p-6 space-y-4">
             <div>
-              <h2 className="font-display text-xl font-semibold text-[#25131F]">Current administrators</h2>
-              <p className="mt-1 text-sm text-[#6B5362]">These accounts can access the moderation and platform settings area.</p>
+              <h2 className="font-display text-lg font-semibold text-[#351923]">Current administrators</h2>
+              <p className="mt-1 text-xs text-[#75686F]">
+                Accounts listed below can access the moderation and escrow console.
+              </p>
             </div>
             {adminsLoading ? (
-              <p className="py-5 text-sm text-[#6B5362]">Loading administrator accounts…</p>
+              <p className="py-5 text-sm text-[#75686F]">Loading administrator accounts…</p>
             ) : adminAccounts.length === 0 ? (
-              <p className="py-5 text-sm text-[#6B5362]">No administrator accounts were returned.</p>
+              <p className="py-5 text-sm text-[#75686F]">No administrator accounts were returned.</p>
             ) : (
-              <ul className="divide-y divide-[#EFE0E7]">
+              <ul className="divide-y divide-[#F1EAED]">
                 {adminAccounts.map((account) => (
                   <li key={account.userId} className="flex items-center justify-between gap-3 py-3">
-                    <span className="min-w-0 truncate text-sm font-medium text-[#25131F]">{account.email}</span>
-                    <span className="shrink-0 rounded-full bg-[#EEF7FF] px-2.5 py-1 text-[11px] font-semibold capitalize text-[#1769AA]">{account.role}</span>
+                    <span className="min-w-0 truncate text-sm font-medium text-[#351923]">{account.email}</span>
+                    <span className="shrink-0 text-xs font-semibold capitalize text-[#C13F69]">{account.role}</span>
                   </li>
                 ))}
               </ul>
             )}
           </section>
 
-          <section className="rounded-2xl border border-[#EFE0E7] bg-white p-5 sm:p-6">
-            <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-2xl bg-[#EEF7FF] text-[#1685D1]">
-              <UserPlus className="h-5 w-5" />
+          <section className="rounded-2xl border border-[#EEE6E9] bg-white p-6">
+            <div className="mb-4 flex h-10 w-10 items-center justify-center rounded-xl bg-[#F7E9ED] text-[#C13F69]">
+              <ShieldCheck className="h-5 w-5" />
             </div>
-            <h2 className="font-display text-xl font-semibold text-[#25131F]">Add an administrator</h2>
-            <p className="mt-1 text-sm leading-relaxed text-[#6B5362]">
-              Enter the email address on their Cherry account. They must sign in and finish account setup first. Admin access is available on their next sign-in.
+            <h2 className="font-display text-lg font-semibold text-[#351923]">Add an administrator</h2>
+            <p className="mt-1 text-xs leading-relaxed text-[#75686F]">
+              Enter the email address on their existing Cherry account. Admin access activates on their next sign-in.
             </p>
             <form onSubmit={(event) => void handleAddAdmin(event)} className="mt-5 space-y-3">
-              <label htmlFor="new-admin-email" className="block text-xs font-semibold text-[#43303C]">Cherry account email</label>
+              <label htmlFor="new-admin-email" className="block text-xs font-semibold text-[#4A3B42]">
+                Cherry account email
+              </label>
               <input
                 id="new-admin-email"
                 type="email"
@@ -1370,24 +1705,23 @@ export function AdminDashboard() {
                 onChange={(event) => setAdminEmail(event.target.value)}
                 placeholder="name@example.com"
                 autoComplete="email"
-                className="h-11 w-full rounded-xl border border-[#EFE0E7] px-3.5 text-sm outline-none transition focus:border-[#1D9BF0] focus:ring-2 focus:ring-[#1D9BF0]/15"
+                className="h-10 w-full rounded-lg border border-[#E6DCE0] px-3.5 text-sm outline-none transition focus:border-[#C13F69]"
               />
               <button
                 type="submit"
                 disabled={adminSaving}
-                className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#25131F] px-4 text-sm font-semibold text-white transition hover:bg-[#49283B] disabled:cursor-wait disabled:opacity-60"
+                className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#351923] hover:bg-[#25131F] px-4 text-sm font-semibold text-white transition disabled:cursor-wait disabled:opacity-60"
               >
                 <UserPlus className="h-4 w-4" />
                 {adminSaving ? 'Adding…' : 'Grant admin access'}
               </button>
             </form>
-            <p className="mt-3 text-[11px] leading-relaxed text-[#8A7280]">
-              Only existing administrators can grant this access. Clients and companions continue using their regular accounts unless explicitly added here.
+            <p className="mt-3 text-[11px] leading-relaxed text-[#8D8187]">
+              Only existing administrators can grant console access. New signups default to standard client or companion accounts.
             </p>
           </section>
         </div>
       )}
-
     </div>
   );
 }
