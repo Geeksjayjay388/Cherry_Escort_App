@@ -4,7 +4,6 @@ import {
   Animated,
   Dimensions,
   Image,
-  InteractionManager,
   Keyboard,
   KeyboardAvoidingView,
   Modal,
@@ -504,10 +503,21 @@ export function MessagesScreen() {
   useEffect(() => {
     if (!currentConv || !mobileChatOpen) return;
     const convId = currentConv.id;
-    const task = InteractionManager.runAfterInteractions(() => {
+    const ric = (globalThis as { requestIdleCallback?: (fn: () => void, opts?: { timeout?: number }) => number })
+      .requestIdleCallback;
+    const cic = (globalThis as { cancelIdleCallback?: (id: number) => void }).cancelIdleCallback;
+    if (typeof ric === 'function') {
+      const idleId = ric(() => {
+        void markConversationRead(convId);
+      }, { timeout: 250 });
+      return () => {
+        if (typeof cic === 'function') cic(idleId);
+      };
+    }
+    const timer = setTimeout(() => {
       void markConversationRead(convId);
-    });
-    return () => task.cancel();
+    }, 32);
+    return () => clearTimeout(timer);
   }, [currentConv?.id, mobileChatOpen, activeMessages.length, markConversationRead]);
 
   useEffect(() => {
@@ -817,7 +827,7 @@ export function MessagesScreen() {
       .map((pr) => pr.id);
     if (reqIds.length === 0) return;
     let active = true;
-    const task = InteractionManager.runAfterInteractions(() => {
+    const runFetch = () => {
       if (!active || !supabase) return;
       void supabase
         .from('payment_transactions')
@@ -856,10 +866,21 @@ export function MessagesScreen() {
           }
           setLatestAttemptByPrId((prev) => ({ ...prev, ...nextMap }));
         });
-    });
+    };
+    const ric = (globalThis as { requestIdleCallback?: (fn: () => void, opts?: { timeout?: number }) => number })
+      .requestIdleCallback;
+    const cic = (globalThis as { cancelIdleCallback?: (id: number) => void }).cancelIdleCallback;
+    if (typeof ric === 'function') {
+      const idleId = ric(runFetch, { timeout: 250 });
+      return () => {
+        active = false;
+        if (typeof cic === 'function') cic(idleId);
+      };
+    }
+    const timer = setTimeout(runFetch, 32);
     return () => {
       active = false;
-      task.cancel();
+      clearTimeout(timer);
     };
   }, [currentConv?.id, mobileChatOpen, paymentRequests]);
 
