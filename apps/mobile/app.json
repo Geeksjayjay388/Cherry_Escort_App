@@ -19,7 +19,6 @@
     },
     "android": {
       "package": "com.cherrykenya.app",
-      "googleServicesFile": "./google-services.json",
       "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
         "foregroundImage": "./assets/app-icon.png",
