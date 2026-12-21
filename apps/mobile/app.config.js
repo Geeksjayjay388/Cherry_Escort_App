@@ -30,18 +30,24 @@ module.exports = ({ config }) => {
     ]);
   }
 
+  const googleServicesFile = process.env.GOOGLE_SERVICES_JSON?.trim() || config.android?.googleServicesFile;
+  const nextAndroidBase = {
+    ...config.android,
+    ...(googleServicesFile ? { googleServicesFile } : {}),
+  };
+
   const nextAndroid = googleMapsApiKey
     ? {
-        ...config.android,
+        ...nextAndroidBase,
         config: {
-          ...(config.android?.config ?? {}),
+          ...(nextAndroidBase?.config ?? {}),
           googleMaps: {
-            ...(config.android?.config?.googleMaps ?? {}),
+            ...(nextAndroidBase?.config?.googleMaps ?? {}),
             apiKey: googleMapsApiKey,
           },
         },
       }
-    : config.android;
+    : nextAndroidBase;
 
   const nextIos = googleMapsApiKey
     ? {
