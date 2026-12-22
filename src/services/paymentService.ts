@@ -119,13 +119,44 @@ async function callPaymentEndpoint(
     data: { success: false, message: 'Payment service is unavailable.' },
   };
 
+  const anonKey = getSupabaseAnonKey();
+  let requestInit = init;
+  if (route !== '/config-status') {
+    const existingHeaders = new Headers(init.headers);
+    if (!existingHeaders.get('Authorization')) {
+      const refreshedHeaders = await getAuthHeaders(true);
+      if (!refreshedHeaders.Authorization) {
+        return {
+          ok: false,
+          status: 401,
+          data: {
+            success: false,
+            message: 'Your sign-in session expired. Please sign out and sign back in to continue.',
+          },
+        };
+      }
+      requestInit = { ...init, headers: refreshedHeaders };
+    }
+  }
+
   for (const endpoint of candidates) {
+    if (endpoint.includes('/functions/v1/') && !anonKey) {
+      lastResult = {
+        ok: false,
+        status: 503,
+        data: {
+          success: false,
+          message: 'Payment service key (VITE_SUPABASE_ANON_KEY) is missing in this web build.',
+        },
+      };
+      continue;
+    }
     try {
-      let res = await fetch(endpoint, init);
-      if (res.status === 401 && supabase) {
+      let res = await fetch(endpoint, requestInit);
+      if (res.status === 401 && supabase && route !== '/config-status') {
         const refreshedHeaders = await getAuthHeaders(true);
         if (refreshedHeaders.Authorization) {
-          res = await fetch(endpoint, { ...init, headers: refreshedHeaders });
+          res = await fetch(endpoint, { ...requestInit, headers: refreshedHeaders });
         }
       }
       const text = await res.text();
@@ -141,6 +172,14 @@ async function callPaymentEndpoint(
               .slice(0, 200)
           : text.slice(0, 200);
         parsed = { success: false, message: cleaned || `HTTP ${res.status}` };
+      }
+      if (typeof parsed.message === 'string' && /no api key found/i.test(parsed.message)) {
+        parsed = {
+          ...parsed,
+          success: false,
+          message:
+            'Missing Supabase API key header. Verify VITE_SUPABASE_ANON_KEY is set and redeploy gifted-pay with --no-verify-jwt.',
+        };
       }
       lastResult = { ok: res.ok, status: res.status, data: parsed };
 

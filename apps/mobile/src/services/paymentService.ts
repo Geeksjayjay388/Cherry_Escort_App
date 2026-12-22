@@ -141,6 +141,19 @@ async function callMobilePaymentEndpoint(
     };
   }
 
+  const anonKey = getAnonKey();
+  if (!anonKey) {
+    return {
+      ok: false,
+      status: 503,
+      data: {
+        success: false,
+        message:
+          'Supabase API key (EXPO_PUBLIC_SUPABASE_ANON_KEY) is missing in this mobile build. Add it to your EAS environment variables and rebuild.',
+      },
+    };
+  }
+
   try {
     let headers = await getAuthHeaders(false);
     if (!headers.Authorization) {
@@ -176,6 +189,18 @@ async function callMobilePaymentEndpoint(
 
     const text = await res.text();
     const data = parseGatewayResponseText(text, res.status);
+
+    if (typeof data.message === 'string' && /no api key found/i.test(data.message)) {
+      return {
+        ok: false,
+        status: res.status || 401,
+        data: {
+          success: false,
+          message:
+            'Missing Supabase API key header. Verify EXPO_PUBLIC_SUPABASE_ANON_KEY is set in this build and redeploy gifted-pay with --no-verify-jwt.',
+        },
+      };
+    }
 
     if (res.status === 401) {
       return {

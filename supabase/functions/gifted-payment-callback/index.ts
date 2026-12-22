@@ -46,13 +46,16 @@ function parseCallbackPayload(payload: Record<string, any>) {
       : [];
     const getItem = (name: string) => items.find((i) => i?.Name === name)?.Value;
     const resultCode = stk.ResultCode;
+    const receiptRaw = getItem('MpesaReceiptNumber');
+    const receipt = receiptRaw ? String(receiptRaw).trim() : null;
+    const isOk = resultCode === 0 || resultCode === '0';
     return {
       checkoutRequestId: String(stk.CheckoutRequestID || ''),
       resultCode,
       resultDesc: String(stk.ResultDesc || ''),
-      receipt: getItem('MpesaReceiptNumber') ? String(getItem('MpesaReceiptNumber')) : null,
+      receipt,
       amount: getItem('Amount') ? Number(getItem('Amount')) : null,
-      statusText: resultCode === 0 || resultCode === '0' ? 'completed' : String(resultCode) === '1032' ? 'cancelled' : 'failed',
+      statusText: isOk && receipt ? 'completed' : isOk ? 'pending' : String(resultCode) === '1032' ? 'cancelled' : 'failed',
     };
   }
 
@@ -135,25 +138,44 @@ function parseCallbackPayload(payload: Record<string, any>) {
     resultCodeStr === '1037' ||
     /ds\s+timeout|timed?\s*out|unreachable/i.test(resultDesc);
 
+  const isAcceptedProcessing =
+    /request\s+accepted\s+for\s+processing|success\.\s*request\s+accepted|waiting\s+for\s+(user|pin)|stk\s+push\s+sent|prompt\s+sent/i.test(
+      resultDesc
+    );
+  const hasHardFailureCode = hasResultCode && resultCodeStr !== '0';
+
   const isFailed =
     !isCancelled &&
     !isTimeout &&
-    (payload.success === false ||
+    (hasHardFailureCode ||
       rawStatus === 'failed' ||
       rawStatus === 'declined' ||
       rawStatus === 'rejected' ||
       rawStatus === 'reversed' ||
       rawStatus === 'error' ||
-      (hasResultCode && resultCodeStr !== '0'));
+      /insufficient\s+(balance|funds)|wrong\s+pin|invalid\s+pin|transaction\s+failed|payment\s+failed|rejected|cannot\s+complete\s+payment|please\s+try\s+again\s+shortly/i.test(
+        resultDesc
+      ) ||
+      (payload.success === false && !isAcceptedProcessing));
+
+  const hasPositiveCompletionSignal =
+    Boolean(receipt) &&
+    (resultCodeStr === '0' ||
+      rawStatus === 'completed' ||
+      rawStatus === 'paid' ||
+      rawStatus === 'success');
 
   const isPending =
     !isCancelled &&
     !isTimeout &&
     !isFailed &&
-    (rawStatus === 'pending' ||
+    ((isAcceptedProcessing && !hasPositiveCompletionSignal) ||
+      rawStatus === 'pending' ||
       rawStatus === 'processing' ||
+      rawStatus === 'accepted' ||
       rawStatus === 'initiated' ||
-      rawStatus === 'queued');
+      rawStatus === 'queued' ||
+      rawStatus === 'waiting');
 
   // Fail-closed: NEVER mark paid without BOTH a positive payment confirmation AND a valid M-Pesa receipt code.
   const isSuccess =
@@ -161,11 +183,7 @@ function parseCallbackPayload(payload: Record<string, any>) {
     !isTimeout &&
     !isFailed &&
     !isPending &&
-    Boolean(receipt) &&
-    (resultCodeStr === '0' ||
-      rawStatus === 'completed' ||
-      rawStatus === 'paid' ||
-      rawStatus === 'success');
+    hasPositiveCompletionSignal;
 
   return {
     checkoutRequestId: String(

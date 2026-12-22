@@ -223,41 +223,98 @@ export async function initiateStkPush(
     });
 
     const data = safeParseJson(await response.text());
-    const stkNested = data.data && typeof data.data === 'object' ? (data.data as Record<string, any>) : null;
+    const stkLayer1 = ([data.data, data.result, data.response, data.payment, data.transaction].find(
+      (v) => v && typeof v === 'object'
+    ) as Record<string, any> | undefined) ?? null;
+    const stkNested =
+      stkLayer1?.data && typeof stkLayer1.data === 'object'
+        ? (stkLayer1.data as Record<string, any>)
+        : stkLayer1;
     const checkoutId =
+      stkNested?.checkoutRequestId ||
       stkNested?.checkout_request_id ||
       stkNested?.CheckoutRequestID ||
       stkNested?.checkout_id ||
+      stkNested?.checkoutId ||
+      stkLayer1?.checkoutRequestId ||
+      stkLayer1?.checkout_request_id ||
+      stkLayer1?.CheckoutRequestID ||
+      data.checkoutRequestId ||
       data.checkout_request_id ||
       data.CheckoutRequestID ||
       data.checkout_id ||
+      data.checkoutId ||
       '';
+    const stkResponseCode =
+      stkNested?.ResponseCode ??
+      stkNested?.responseCode ??
+      stkNested?.response_code ??
+      stkLayer1?.ResponseCode ??
+      stkLayer1?.responseCode ??
+      stkLayer1?.response_code ??
+      data.ResponseCode ??
+      data.responseCode ??
+      data.response_code;
+    const stkStatus = String(stkNested?.status ?? stkLayer1?.status ?? data.status ?? '')
+      .trim()
+      .toLowerCase();
+    const rawMsg = String(
+      stkNested?.ResponseDescription ||
+        stkNested?.responseDescription ||
+        stkNested?.response_description ||
+        stkNested?.CustomerMessage ||
+        stkNested?.customerMessage ||
+        stkNested?.detail ||
+        stkNested?.message ||
+        stkNested?.error ||
+        stkLayer1?.ResponseDescription ||
+        stkLayer1?.CustomerMessage ||
+        stkLayer1?.message ||
+        data.ResponseDescription ||
+        data.responseDescription ||
+        data.response_description ||
+        data.CustomerMessage ||
+        data.customerMessage ||
+        data.detail ||
+        data.message ||
+        data.error ||
+        data.errorMessage ||
+        `GiftedPay M-Pesa STK Push failed (HTTP ${response.status}).`
+    ).trim();
+    const isAcceptedMsg = /request\s+accepted\s+for\s+processing|success\.\s*request\s+accepted/i.test(rawMsg);
 
     if (
       response.ok &&
       (Boolean(checkoutId) ||
-        data.ResponseCode === '0' ||
-        data.ResponseCode === 0 ||
-        stkNested?.ResponseCode === '0' ||
-        stkNested?.ResponseCode === 0 ||
+        String(stkResponseCode ?? '').trim() === '0' ||
         data.success === true ||
-        data.status === 'success' ||
-        data.status === 'pending')
+        stkLayer1?.success === true ||
+        stkNested?.success === true ||
+        ['success', 'pending', 'accepted', 'initiated', 'processing', 'queued'].includes(stkStatus) ||
+        isAcceptedMsg)
     ) {
-      const txId = String(checkoutId || stkNested?.transaction_id || data.transaction_id || `GP_${Date.now()}`);
+      const txId = String(
+        checkoutId ||
+          stkNested?.transactionId ||
+          stkNested?.transaction_id ||
+          stkLayer1?.transactionId ||
+          stkLayer1?.transaction_id ||
+          data.transactionId ||
+          data.transaction_id ||
+          `GP_${Date.now()}`
+      );
       return {
         success: true,
         transactionId: txId,
         checkoutRequestId: checkoutId || undefined,
         message:
-          data.message ||
           data.CustomerMessage ||
-          stkNested?.message ||
+          stkNested?.CustomerMessage ||
+          rawMsg ||
           `STK Push prompt sent to ${phone}. Enter your M-Pesa PIN to complete.`,
       };
     }
 
-    const rawMsg = String(data.detail || data.message || data.error || data.errorMessage || `GiftedPay M-Pesa STK Push failed (HTTP ${response.status}).`);
     const friendlyMsg = /cannot\s+post/i.test(rawMsg)
       ? `GiftedPay STK Push endpoint (${stkPushPath}) was not found on ${baseUrl}. Confirm the exact endpoint path in your GiftedPay API Docs and set GIFTED_STK_PUSH_PATH.`
       : response.status === 401
@@ -386,27 +443,25 @@ export async function queryTransactionStatus(
         resultCodeStr === '1037' ||
         /ds\s+timeout|timed?\s*out|unreachable/i.test(resultDesc);
 
+      const isAcceptedProcessing =
+        /request\s+accepted\s+for\s+processing|success\.\s*request\s+accepted|waiting\s+for\s+(user|pin)|stk\s+push\s+sent|prompt\s+sent/i.test(
+          resultDesc
+        );
+      const hasHardFailureCode = hasResultCode && resultCodeStr !== '0';
+
       const isFailed =
         !isCancelled &&
         !isTimeout &&
-        (data.success === false ||
+        (hasHardFailureCode ||
           statusText === 'failed' ||
           statusText === 'declined' ||
           statusText === 'rejected' ||
           statusText === 'reversed' ||
           statusText === 'error' ||
-          (hasResultCode && resultCodeStr !== '0') ||
-          /insufficient\s+(balance|funds)|wrong\s+pin|invalid\s+pin|transaction\s+failed|payment\s+failed|rejected/i.test(resultDesc));
-
-      const isPendingStatus =
-        !isCancelled &&
-        !isTimeout &&
-        !isFailed &&
-        (statusText === 'pending' ||
-          statusText === 'processing' ||
-          statusText === 'initiated' ||
-          statusText === 'queued' ||
-          statusText === 'waiting');
+          /insufficient\s+(balance|funds)|wrong\s+pin|invalid\s+pin|transaction\s+failed|payment\s+failed|rejected|cannot\s+complete\s+payment|please\s+try\s+again\s+shortly/i.test(
+            resultDesc
+          ) ||
+          (data.success === false && !isAcceptedProcessing));
 
       const hasPositiveCompletionSignal =
         Boolean(receipt) &&
@@ -415,8 +470,21 @@ export async function queryTransactionStatus(
           statusText === 'paid' ||
           statusText === 'success');
 
+      const isPendingStatus =
+        !isCancelled &&
+        !isTimeout &&
+        !isFailed &&
+        ((isAcceptedProcessing && !hasPositiveCompletionSignal) ||
+          statusText === 'pending' ||
+          statusText === 'processing' ||
+          statusText === 'accepted' ||
+          statusText === 'initiated' ||
+          statusText === 'queued' ||
+          statusText === 'waiting');
+
       const isComplete = !isCancelled && !isTimeout && !isFailed && !isPendingStatus && hasPositiveCompletionSignal;
 
+      const isBankChannelError = /im\s+bank|i&m\s+bank|cannot\s+complete\s+payment/i.test(resultDesc);
       const message = isComplete
         ? 'Payment confirmed and secured in Cherry escrow.'
         : isCancelled
@@ -424,7 +492,9 @@ export async function queryTransactionStatus(
         : isTimeout
         ? resultDesc || 'M-Pesa prompt timed out. No money was charged — please try again.'
         : isFailed
-        ? resultDesc || 'M-Pesa payment was not completed. No money was charged.'
+        ? isBankChannelError
+          ? `${resultDesc} No money was charged. This is a temporary Safaricom M-Pesa / I&M Bank C2B gateway error — wait a few minutes and retry, or contact GiftedPay support if it keeps happening.`
+          : resultDesc || 'M-Pesa payment was not completed. No money was charged.'
         : undefined;
 
       return {

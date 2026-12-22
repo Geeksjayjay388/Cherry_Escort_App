@@ -140,10 +140,15 @@ serve(async (req) => {
       });
     }
 
+    if (!supabaseUrl || !supabaseAnonKey || !supabaseServiceRoleKey) {
+      return json({ success: false, message: 'Payment service configuration is incomplete on the server.' }, 503);
+    }
+
     const authHeader = req.headers.get('Authorization') || '';
-    const accessToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-    if (!accessToken || !supabaseUrl || !supabaseAnonKey || !supabaseServiceRoleKey) {
-      return json({ success: false, message: 'Authentication required.' }, 401);
+    const bearerMatch = authHeader.match(/^Bearer\s+(.+)$/i);
+    const accessToken = bearerMatch ? bearerMatch[1].trim() : '';
+    if (!accessToken) {
+      return json({ success: false, message: 'Authentication required. Please sign in and try again.' }, 401);
     }
 
     const userClient = createClient(supabaseUrl, supabaseAnonKey, {
@@ -256,37 +261,98 @@ serve(async (req) => {
       });
 
       const data = safeParseJson(await gatewayRes.text());
-      const stkNested = data.data && typeof data.data === 'object' ? (data.data as Record<string, any>) : null;
+      const stkLayer1 = ([data.data, data.result, data.response, data.payment, data.transaction].find(
+        (v) => v && typeof v === 'object'
+      ) as Record<string, any> | undefined) ?? null;
+      const stkNested =
+        stkLayer1?.data && typeof stkLayer1.data === 'object'
+          ? (stkLayer1.data as Record<string, any>)
+          : stkLayer1;
       const checkoutId =
+        stkNested?.checkoutRequestId ||
         stkNested?.checkout_request_id ||
         stkNested?.CheckoutRequestID ||
         stkNested?.checkout_id ||
+        stkNested?.checkoutId ||
+        stkLayer1?.checkoutRequestId ||
+        stkLayer1?.checkout_request_id ||
+        stkLayer1?.CheckoutRequestID ||
+        data.checkoutRequestId ||
         data.checkout_request_id ||
         data.CheckoutRequestID ||
         data.checkout_id ||
+        data.checkoutId ||
         '';
       const merchantId =
+        stkNested?.merchantRequestId ||
         stkNested?.merchant_request_id ||
         stkNested?.MerchantRequestID ||
+        stkLayer1?.merchantRequestId ||
+        stkLayer1?.merchant_request_id ||
+        data.merchantRequestId ||
         data.merchant_request_id ||
         data.MerchantRequestID ||
         null;
+      const stkResponseCode =
+        stkNested?.ResponseCode ??
+        stkNested?.responseCode ??
+        stkNested?.response_code ??
+        stkLayer1?.ResponseCode ??
+        stkLayer1?.responseCode ??
+        stkLayer1?.response_code ??
+        data.ResponseCode ??
+        data.responseCode ??
+        data.response_code;
+      const stkStatus = String(stkNested?.status ?? stkLayer1?.status ?? data.status ?? '')
+        .trim()
+        .toLowerCase();
+      const rawErrorMsg = String(
+        stkNested?.ResponseDescription ||
+          stkNested?.responseDescription ||
+          stkNested?.response_description ||
+          stkNested?.CustomerMessage ||
+          stkNested?.customerMessage ||
+          stkNested?.detail ||
+          stkNested?.message ||
+          stkNested?.error ||
+          stkLayer1?.ResponseDescription ||
+          stkLayer1?.CustomerMessage ||
+          stkLayer1?.message ||
+          data.ResponseDescription ||
+          data.responseDescription ||
+          data.response_description ||
+          data.CustomerMessage ||
+          data.customerMessage ||
+          data.detail ||
+          data.message ||
+          data.error ||
+          data.errorMessage ||
+          `HTTP ${gatewayRes.status}`
+      ).trim();
+      const isAcceptedMsg = /request\s+accepted\s+for\s+processing|success\.\s*request\s+accepted/i.test(rawErrorMsg);
       const ok =
         gatewayRes.ok &&
         (Boolean(checkoutId) ||
-          data.ResponseCode === '0' ||
-          data.ResponseCode === 0 ||
-          stkNested?.ResponseCode === '0' ||
-          stkNested?.ResponseCode === 0 ||
+          String(stkResponseCode ?? '').trim() === '0' ||
           data.success === true ||
-          data.status === 'success' ||
-          data.status === 'pending');
+          stkLayer1?.success === true ||
+          stkNested?.success === true ||
+          ['success', 'pending', 'accepted', 'initiated', 'processing', 'queued'].includes(stkStatus) ||
+          isAcceptedMsg);
 
       const gatewayTxId = ok
-        ? String(checkoutId || stkNested?.transaction_id || data.transaction_id || '')
+        ? String(
+            checkoutId ||
+              stkNested?.transactionId ||
+              stkNested?.transaction_id ||
+              stkLayer1?.transactionId ||
+              stkLayer1?.transaction_id ||
+              data.transactionId ||
+              data.transaction_id ||
+              ''
+          )
         : '';
 
-      const rawErrorMsg = String(data.detail || data.message || data.error || data.errorMessage || `HTTP ${gatewayRes.status}`);
       const errorMessage = !ok && /cannot\s+post/i.test(rawErrorMsg)
         ? `GiftedPay STK Push endpoint (${stkPushPath}) was not found on ${baseUrl}. Confirm the exact endpoint path in your GiftedPay API Docs and set GIFTED_STK_PUSH_PATH in Supabase secrets.`
         : !ok && gatewayRes.status === 401
@@ -491,27 +557,25 @@ serve(async (req) => {
         resultCodeStr === '1037' ||
         /ds\s+timeout|timed?\s*out|unreachable/i.test(resultDesc);
 
+      const isAcceptedProcessing =
+        /request\s+accepted\s+for\s+processing|success\.\s*request\s+accepted|waiting\s+for\s+(user|pin)|stk\s+push\s+sent|prompt\s+sent/i.test(
+          resultDesc
+        );
+      const hasHardFailureCode = hasResultCode && resultCodeStr !== '0';
+
       const isFailed =
         !isCancelled &&
         !isTimeout &&
-        (data.success === false ||
+        (hasHardFailureCode ||
           statusText === 'failed' ||
           statusText === 'declined' ||
           statusText === 'rejected' ||
           statusText === 'reversed' ||
           statusText === 'error' ||
-          (hasResultCode && resultCodeStr !== '0') ||
-          /insufficient\s+(balance|funds)|wrong\s+pin|invalid\s+pin|transaction\s+failed|payment\s+failed|rejected|cannot\s+complete\s+payment|please\s+try\s+again\s+shortly/i.test(resultDesc));
-
-      const isPendingStatus =
-        !isCancelled &&
-        !isTimeout &&
-        !isFailed &&
-        (statusText === 'pending' ||
-          statusText === 'processing' ||
-          statusText === 'initiated' ||
-          statusText === 'queued' ||
-          statusText === 'waiting');
+          /insufficient\s+(balance|funds)|wrong\s+pin|invalid\s+pin|transaction\s+failed|payment\s+failed|rejected|cannot\s+complete\s+payment|please\s+try\s+again\s+shortly/i.test(
+            resultDesc
+          ) ||
+          (data.success === false && !isAcceptedProcessing));
 
       // Require BOTH a positive payment confirmation AND a verified M-Pesa receipt code.
       // Cancelled/failed/unpaid STK prompts never have an M-Pesa receipt number.
@@ -521,6 +585,18 @@ serve(async (req) => {
           statusText === 'completed' ||
           statusText === 'paid' ||
           statusText === 'success');
+
+      const isPendingStatus =
+        !isCancelled &&
+        !isTimeout &&
+        !isFailed &&
+        ((isAcceptedProcessing && !hasPositiveCompletionSignal) ||
+          statusText === 'pending' ||
+          statusText === 'processing' ||
+          statusText === 'accepted' ||
+          statusText === 'initiated' ||
+          statusText === 'queued' ||
+          statusText === 'waiting');
 
       const isComplete =
         gatewayRes.ok &&
