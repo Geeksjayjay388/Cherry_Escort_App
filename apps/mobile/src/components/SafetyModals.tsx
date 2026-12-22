@@ -1,5 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
+  Animated,
   Linking,
   Modal,
   Pressable,
@@ -11,6 +13,8 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
+  AlertTriangle,
+  ArrowLeft,
   CheckCircle2,
   Clock,
   Phone,
@@ -20,93 +24,293 @@ import {
 } from 'lucide-react-native';
 import { useCherry } from '../context/MobileCherryContext';
 import { REPORT_REASONS } from '../services/marketplaceData';
-import { C } from './CherryUI';
+import { C, triggerSelectionHaptic, useReducedMotion } from './CherryUI';
 
 export function ReportModal() {
   const insets = useSafeAreaInsets();
+  const reduced = useReducedMotion();
   const { reportTarget, closeReportModal, submitSafetyReport } = useCherry();
   const [reason, setReason] = useState<string>(REPORT_REASONS[0]);
   const [details, setDetails] = useState('');
+  const [step, setStep] = useState<'form' | 'confirm' | 'success'>('form');
+  const [submitting, setSubmitting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const fade = useRef(new Animated.Value(0)).current;
+  const slide = useRef(new Animated.Value(280)).current;
+
+  useEffect(() => {
+    if (!reportTarget) return;
+    setReason(REPORT_REASONS[0]);
+    setDetails('');
+    setStep('form');
+    setSubmitting(false);
+    setErrorMsg(null);
+    if (reduced) {
+      fade.setValue(1);
+      slide.setValue(0);
+    } else {
+      fade.setValue(0);
+      slide.setValue(240);
+      Animated.parallel([
+        Animated.timing(fade, { toValue: 1, duration: 190, useNativeDriver: true }),
+        Animated.spring(slide, {
+          toValue: 0,
+          damping: 26,
+          stiffness: 290,
+          mass: 0.9,
+          useNativeDriver: true,
+        }),
+      ]).start();
+    }
+  }, [reportTarget?.targetId, reportTarget?.targetType, reduced, fade, slide]);
 
   if (!reportTarget) return null;
 
-  const handleSubmit = async () => {
-    await submitSafetyReport({
-      targetType: reportTarget.targetType,
-      targetId: reportTarget.targetId,
-      targetName: reportTarget.targetName,
-      reason,
-      details: details || reason,
+  const handleClose = () => {
+    if (submitting) return;
+    if (reduced) {
+      closeReportModal();
+      return;
+    }
+    Animated.parallel([
+      Animated.timing(fade, { toValue: 0, duration: 140, useNativeDriver: true }),
+      Animated.timing(slide, { toValue: 260, duration: 160, useNativeDriver: true }),
+    ]).start(() => {
+      closeReportModal();
     });
-    setDetails('');
-    closeReportModal();
+  };
+
+  const handleConfirmSubmit = async () => {
+    if (submitting) return;
+    setSubmitting(true);
+    setErrorMsg(null);
+    try {
+      const res = await submitSafetyReport({
+        targetType: reportTarget.targetType,
+        targetId: reportTarget.targetId,
+        targetName: reportTarget.targetName,
+        reason,
+        details: details.trim(),
+      });
+      if (res.ok) {
+        triggerSelectionHaptic();
+        setStep('success');
+      } else {
+        setErrorMsg(res.error || 'Could not submit your report. Please try again.');
+      }
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
-    <Modal visible transparent animationType="slide" statusBarTranslucent onRequestClose={closeReportModal}>
+    <Modal visible transparent animationType="none" statusBarTranslucent onRequestClose={handleClose}>
       <View style={styles.overlay}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={closeReportModal} />
-        <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 16) }]}>
+        <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(37,19,31,0.58)', opacity: fade }]}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={handleClose} />
+        </Animated.View>
+        <Animated.View
+          style={[
+            styles.sheet,
+            { paddingBottom: Math.max(insets.bottom, 16), transform: [{ translateY: slide }] },
+          ]}
+        >
           <View style={styles.sheetHeader}>
             <View style={styles.headerTitleRow}>
-              <ShieldAlert size={18} color={C.roseDark} />
-              <Text style={styles.sheetTitle}>Report Safety Concern</Text>
+              {step === 'success' ? (
+                <CheckCircle2 size={18} color="#059669" />
+              ) : (
+                <ShieldAlert size={18} color={C.roseDark} />
+              )}
+              <Text style={styles.sheetTitle}>
+                {step === 'form'
+                  ? 'Report Account'
+                  : step === 'confirm'
+                  ? 'Confirm Report'
+                  : 'Report Received'}
+              </Text>
             </View>
-            <Pressable onPress={closeReportModal} style={styles.closeBtn}>
+            <Pressable disabled={submitting} onPress={handleClose} style={styles.closeBtn}>
               <X size={18} color={C.inkDark} />
             </Pressable>
           </View>
 
-          <ScrollView contentContainerStyle={styles.sheetBody}>
-            <View style={styles.targetPill}>
-              <Text style={styles.targetPillText}>
-                Reporting <Text style={{ fontWeight: '700' }}>{reportTarget.targetName}</Text> ({reportTarget.targetType})
-              </Text>
-            </View>
+          <ScrollView contentContainerStyle={styles.sheetBody} keyboardShouldPersistTaps="handled">
+            {step === 'form' && (
+              <>
+                <View style={styles.targetPill}>
+                  <Text style={styles.targetPillText}>
+                    Reporting <Text style={{ fontWeight: '700' }}>{reportTarget.targetName}</Text> ({reportTarget.targetType})
+                  </Text>
+                </View>
 
-            <Text style={styles.label}>Select reason</Text>
-            <View style={styles.reasonList}>
-              {REPORT_REASONS.map((r) => {
-                const active = reason === r;
-                return (
-                  <Pressable
-                    key={r}
-                    onPress={() => setReason(r)}
-                    style={[styles.reasonItem, active && styles.reasonItemActive]}
-                  >
-                    <View style={[styles.radio, active && styles.radioActive]}>
-                      {active ? <View style={styles.radioDot} /> : null}
-                    </View>
-                    <Text style={[styles.reasonText, active && { fontWeight: '600', color: C.inkDark }]}>
-                      {r}
-                    </Text>
+                <Text style={styles.label}>Select reason</Text>
+                <View style={styles.reasonList}>
+                  {REPORT_REASONS.map((r) => {
+                    const active = reason === r;
+                    return (
+                      <Pressable
+                        key={r}
+                        onPress={() => {
+                          triggerSelectionHaptic();
+                          setReason(r);
+                          setErrorMsg(null);
+                        }}
+                        style={[styles.reasonItem, active && styles.reasonItemActive]}
+                      >
+                        <View style={[styles.radio, active && styles.radioActive]}>
+                          {active ? <View style={styles.radioDot} /> : null}
+                        </View>
+                        <Text style={[styles.reasonText, active && { fontWeight: '600', color: C.inkDark }]}>
+                          {r}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 }}>
+                  <Text style={styles.label}>
+                    Additional details <Text style={{ fontWeight: '400', color: C.muted }}>(optional)</Text>
+                  </Text>
+                  <Text style={{ fontSize: 11, color: C.muted, fontVariant: ['tabular-nums'] }}>
+                    {details.length}/1000
+                  </Text>
+                </View>
+                <TextInput
+                  value={details}
+                  onChangeText={setDetails}
+                  maxLength={1000}
+                  placeholder="Share any relevant dates, messages, or context..."
+                  placeholderTextColor="#9A8991"
+                  multiline
+                  numberOfLines={3}
+                  textAlignVertical="top"
+                  style={styles.textarea}
+                />
+
+                <View style={styles.footerRow}>
+                  <Pressable onPress={handleClose} style={styles.cancelBtn}>
+                    <Text style={styles.cancelBtnText}>Cancel</Text>
                   </Pressable>
-                );
-              })}
-            </View>
+                  <Pressable
+                    onPress={() => {
+                      triggerSelectionHaptic();
+                      setErrorMsg(null);
+                      setStep('confirm');
+                    }}
+                    style={[styles.submitDangerBtn, { backgroundColor: C.inkDark }]}
+                  >
+                    <Text style={styles.submitDangerBtnText}>Review Report</Text>
+                  </Pressable>
+                </View>
+              </>
+            )}
 
-            <Text style={styles.label}>Details for Trust &amp; Safety Team</Text>
-            <TextInput
-              value={details}
-              onChangeText={setDetails}
-              placeholder="Describe what happened so our moderation team can take action..."
-              placeholderTextColor="#9A8991"
-              multiline
-              numberOfLines={3}
-              textAlignVertical="top"
-              style={styles.textarea}
-            />
+            {step === 'confirm' && (
+              <>
+                <View style={styles.cardBox}>
+                  <View>
+                    <Text style={{ fontSize: 11.5, color: C.muted }}>Account reported</Text>
+                    <Text style={{ fontSize: 14, fontWeight: '700', color: C.inkDark, marginTop: 2 }}>
+                      {reportTarget.targetName} ({reportTarget.targetType})
+                    </Text>
+                  </View>
+                  <View style={{ height: 1, backgroundColor: C.border }} />
+                  <View>
+                    <Text style={{ fontSize: 11.5, color: C.muted }}>Selected reason</Text>
+                    <Text style={{ fontSize: 13.5, fontWeight: '600', color: C.inkDark, marginTop: 2 }}>
+                      {reason}
+                    </Text>
+                  </View>
+                  <View style={{ height: 1, backgroundColor: C.border }} />
+                  <View>
+                    <Text style={{ fontSize: 11.5, color: C.muted }}>Additional context</Text>
+                    <Text style={{ fontSize: 13, color: C.ink2, marginTop: 2, lineHeight: 18 }}>
+                      {details.trim() || 'None provided'}
+                    </Text>
+                  </View>
+                </View>
 
-            <View style={styles.footerRow}>
-              <Pressable onPress={closeReportModal} style={styles.cancelBtn}>
-                <Text style={styles.cancelBtnText}>Cancel</Text>
-              </Pressable>
-              <Pressable onPress={() => void handleSubmit()} style={styles.submitDangerBtn}>
-                <Text style={styles.submitDangerBtnText}>Submit Report</Text>
-              </Pressable>
-            </View>
+                {errorMsg ? (
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'flex-start',
+                      gap: 8,
+                      borderRadius: 12,
+                      borderWidth: 1,
+                      borderColor: '#FECDD3',
+                      backgroundColor: '#FFF1F2',
+                      padding: 12,
+                    }}
+                  >
+                    <AlertTriangle size={16} color="#E11D48" />
+                    <Text style={{ flex: 1, fontSize: 12.5, color: '#9F1239', lineHeight: 18 }}>
+                      {errorMsg}
+                    </Text>
+                  </View>
+                ) : null}
+
+                <View style={[styles.footerRow, { justifyContent: 'space-between' }]}>
+                  <Pressable
+                    disabled={submitting}
+                    onPress={() => {
+                      setErrorMsg(null);
+                      setStep('form');
+                    }}
+                    style={[styles.cancelBtn, { flexDirection: 'row', gap: 6, opacity: submitting ? 0.5 : 1 }]}
+                  >
+                    <ArrowLeft size={15} color={C.inkDark} />
+                    <Text style={styles.cancelBtnText}>Edit</Text>
+                  </Pressable>
+                  <Pressable
+                    disabled={submitting}
+                    onPress={() => void handleConfirmSubmit()}
+                    style={[styles.submitDangerBtn, { minWidth: 152, opacity: submitting ? 0.75 : 1 }]}
+                  >
+                    {submitting ? (
+                      <ActivityIndicator size="small" color="#FFFFFF" />
+                    ) : (
+                      <Text style={styles.submitDangerBtnText}>Confirm &amp; Submit</Text>
+                    )}
+                  </Pressable>
+                </View>
+              </>
+            )}
+
+            {step === 'success' && (
+              <View style={{ alignItems: 'center', paddingVertical: 14, gap: 12 }}>
+                <View
+                  style={{
+                    width: 52,
+                    height: 52,
+                    borderRadius: 16,
+                    backgroundColor: '#ECFDF5',
+                    borderWidth: 1,
+                    borderColor: '#A7F3D0',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <CheckCircle2 size={26} color="#059669" />
+                </View>
+                <Text style={{ fontSize: 16.5, fontWeight: '700', color: C.inkDark, textAlign: 'center' }}>
+                  Your report has been submitted
+                </Text>
+                <Text style={{ fontSize: 13.5, color: C.muted, textAlign: 'center', lineHeight: 20, paddingHorizontal: 8 }}>
+                  Our Trust &amp; Safety team has received your confidential report regarding {reportTarget.targetName} and will review it promptly.
+                </Text>
+                <Pressable
+                  onPress={handleClose}
+                  style={[styles.darkBtn, { width: '100%', marginTop: 6 }]}
+                >
+                  <Text style={styles.darkBtnText}>Done</Text>
+                </Pressable>
+              </View>
+            )}
           </ScrollView>
-        </View>
+        </Animated.View>
       </View>
     </Modal>
   );

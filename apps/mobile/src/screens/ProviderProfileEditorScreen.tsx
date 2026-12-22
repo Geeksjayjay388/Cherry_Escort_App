@@ -661,131 +661,126 @@ export function ProviderProfileEditorScreen() {
       </View>
       </View>
 
-      {/* Companion Profile Completion & Activation Status */}
+      {/* Companion Profile Completion & Activation Status — hidden once 100% complete */}
       <View style={styles.checklistCard}>
-        <View style={styles.checklistTopRow}>
-          <View style={{ flex: 1 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-              <Text style={styles.checklistTitle}>Companion profile completion</Text>
-              <View
-                style={[
-                  styles.checklistBadge,
-                  completion.isComplete && styles.checklistBadgeDone,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.checklistBadgeText,
-                    completion.isComplete && styles.checklistBadgeTextDone,
-                  ]}
-                >
-                  {completion.percent}% Complete
+        {!completion.isComplete && (
+          <>
+            <View style={styles.checklistTopRow}>
+              <View style={{ flex: 1 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                  <Text style={styles.checklistTitle}>Companion profile completion</Text>
+                  <View style={styles.checklistBadge}>
+                    <Text style={styles.checklistBadgeText}>
+                      {completion.percent}% Complete
+                    </Text>
+                  </View>
+                </View>
+                <Text style={styles.checklistSub}>
+                  Your profile must reach 100% completion before becoming visible to clients.
                 </Text>
               </View>
             </View>
-            <Text style={styles.checklistSub}>
-              {completion.isComplete
-                ? 'Your profile is 100% complete and eligible to be visible to clients across Kenya.'
-                : 'Your profile must reach 100% completion before becoming visible to clients.'}
-            </Text>
-          </View>
-        </View>
 
-        {!completion.isComplete && (
-          <Pressable
-            onPress={() => {
-              triggerSelectionHaptic();
-              if (completion.firstIncompleteSection) {
-                handleNavigateSection(completion.firstIncompleteSection);
-              }
-            }}
-            style={{
-              backgroundColor: C.roseButton,
-              borderRadius: 12,
-              paddingVertical: 10,
-              paddingHorizontal: 14,
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 6,
-              marginTop: 4,
-            }}
-          >
-            <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '700' }}>
-              Complete Profile
-            </Text>
-            <ChevronRight size={14} color="#FFFFFF" />
-          </Pressable>
+            <Pressable
+              onPress={() => {
+                triggerSelectionHaptic();
+                if (completion.firstIncompleteSection) {
+                  handleNavigateSection(completion.firstIncompleteSection);
+                }
+              }}
+              style={{
+                backgroundColor: C.roseButton,
+                borderRadius: 12,
+                paddingVertical: 10,
+                paddingHorizontal: 14,
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 6,
+                marginTop: 4,
+              }}
+            >
+              <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '700' }}>
+                Complete Profile
+              </Text>
+              <ChevronRight size={14} color="#FFFFFF" />
+            </Pressable>
+
+            {completion.missingChecks.length > 0 && (
+              <View style={{ gap: 6, marginTop: 4 }}>
+                <Text style={{ fontSize: 11, fontWeight: '700', color: '#9F3154' }}>
+                  Outstanding information ({completion.missingChecks.length} remaining):
+                </Text>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                  {completion.missingChecks.map((chk) => (
+                    <Pressable
+                      key={chk.id}
+                      onPress={() => handleNavigateSection(chk.section)}
+                      style={{
+                        backgroundColor: '#FFFFFF',
+                        borderColor: '#F3C2D5',
+                        borderWidth: 1,
+                        borderRadius: 8,
+                        paddingHorizontal: 8,
+                        paddingVertical: 4,
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 4,
+                      }}
+                    >
+                      <Text style={{ fontSize: 11, fontWeight: '600', color: '#9F3154' }}>
+                        {chk.label}
+                      </Text>
+                      <ChevronRight size={12} color="#9F3154" />
+                    </Pressable>
+                  ))}
+                </View>
+              </View>
+            )}
+
+            <View style={styles.progressTrack}>
+              <View
+                style={[
+                  styles.progressFill,
+                  {
+                    width: `${completion.percent}%`,
+                    backgroundColor: C.roseButton,
+                  },
+                ]}
+              />
+            </View>
+          </>
         )}
 
         {completion.isComplete && !activeProvider.isOnline && (
-          <Pressable
-            onPress={() => {
-              triggerSelectionHaptic();
-              void activateCompanionProfile();
-            }}
-            style={{
-              backgroundColor: '#059669',
-              borderRadius: 12,
-              paddingVertical: 10,
-              paddingHorizontal: 14,
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 6,
-              marginTop: 4,
-            }}
-          >
-            <CheckCircle2 size={15} color="#FFFFFF" />
-            <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '700' }}>
-              Activate Profile
+          <View style={{ gap: 8 }}>
+            <Text style={styles.checklistTitle}>Your profile is currently hidden</Text>
+            <Text style={styles.checklistSub}>
+              Activate your profile whenever you want to appear to clients on discovery and search.
             </Text>
-          </Pressable>
-        )}
-
-        {!completion.isComplete && completion.missingChecks.length > 0 && (
-          <View style={{ gap: 6, marginTop: 4 }}>
-            <Text style={{ fontSize: 11, fontWeight: '700', color: '#9F3154' }}>
-              Outstanding information ({completion.missingChecks.length} remaining):
-            </Text>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-              {completion.missingChecks.map((chk) => (
-                <Pressable
-                  key={chk.id}
-                  onPress={() => handleNavigateSection(chk.section)}
-                  style={{
-                    backgroundColor: '#FFFFFF',
-                    borderColor: '#F3C2D5',
-                    borderWidth: 1,
-                    borderRadius: 8,
-                    paddingHorizontal: 8,
-                    paddingVertical: 4,
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    gap: 4,
-                  }}
-                >
-                  <Text style={{ fontSize: 11, fontWeight: '600', color: '#9F3154' }}>
-                    {chk.label}
-                  </Text>
-                  <ChevronRight size={12} color="#9F3154" />
-                </Pressable>
-              ))}
-            </View>
+            <Pressable
+              onPress={() => {
+                triggerSelectionHaptic();
+                void activateCompanionProfile();
+              }}
+              style={{
+                backgroundColor: '#059669',
+                borderRadius: 12,
+                paddingVertical: 10,
+                paddingHorizontal: 14,
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 6,
+              }}
+            >
+              <CheckCircle2 size={15} color="#FFFFFF" />
+              <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '700' }}>
+                Activate Profile
+              </Text>
+            </Pressable>
           </View>
         )}
-
-        <View style={styles.progressTrack}>
-          <View
-            style={[
-              styles.progressFill,
-              {
-                width: `${completion.percent}%`,
-                backgroundColor: completion.isComplete ? '#10B981' : C.roseButton,
-              },
-            ]}
-          />
-        </View>
 
         <View style={styles.checklistGrid}>
           {checklistItems.map((item) => (

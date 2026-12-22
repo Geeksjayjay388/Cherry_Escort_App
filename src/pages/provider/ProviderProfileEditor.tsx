@@ -561,33 +561,25 @@ export function ProviderProfileEditor() {
         </div>
       </section>
 
-      {/* Companion profile completion & activation status */}
+      {/* Companion profile completion & activation status — hides reminder once 100% complete */}
       <section className="rounded-[22px] border border-[#EFE0E7] bg-white/95 p-4 sm:p-5 shadow-[0_6px_22px_rgba(53,25,35,0.045)] space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-sm font-semibold text-[#25131F]">
-                Companion profile completion
-              </h2>
-              <span
-                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold tabular-nums ${
-                  completion.isComplete
-                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                    : 'bg-[#FFF1F6] text-[#8F294E] border border-[#F6D6E2]'
-                }`}
-              >
-                {completion.percent}% Complete
-              </span>
-            </div>
-            <p className="text-xs text-[#6B5362] mt-1 max-w-2xl">
-              {completion.isComplete
-                ? 'Your profile is 100% complete and eligible to be visible to clients on discovery, search, and maps.'
-                : 'Your profile must reach 100% completion before becoming visible to clients. Outstanding sections are highlighted below.'}
-            </p>
-          </div>
+        {!completion.isComplete && (
+          <>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2">
+                  <h2 className="text-sm font-semibold text-[#25131F]">
+                    Companion profile completion
+                  </h2>
+                  <span className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold tabular-nums bg-[#FFF1F6] text-[#8F294E] border border-[#F6D6E2]">
+                    {completion.percent}% Complete
+                  </span>
+                </div>
+                <p className="text-xs text-[#6B5362] mt-1 max-w-2xl">
+                  Your profile must reach 100% completion before becoming visible to clients. Outstanding sections are highlighted below.
+                </p>
+              </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            {!completion.isComplete ? (
               <button
                 type="button"
                 onClick={() => {
@@ -595,62 +587,61 @@ export function ProviderProfileEditor() {
                     handleNavigateSection(completion.firstIncompleteSection);
                   }
                 }}
-                className="h-9 px-4 rounded-xl bg-[#C13F69] hover:bg-[#9F3154] text-white text-xs font-semibold shadow-xs transition-colors inline-flex items-center gap-1.5"
+                className="h-9 px-4 rounded-xl bg-[#C13F69] hover:bg-[#9F3154] text-white text-xs font-semibold shadow-xs transition-colors inline-flex items-center gap-1.5 shrink-0"
               >
                 Complete Profile
                 <ChevronRight className="h-3.5 w-3.5" />
               </button>
-            ) : (
-              <div className="flex items-center gap-2">
-                <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 bg-emerald-50 px-3 py-1.5 rounded-xl border border-emerald-200">
-                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-                  Eligible for client discovery
-                </span>
-                {!activeProvider.isOnline && (
-                  <button
-                    type="button"
-                    onClick={() => void activateCompanionProfile()}
-                    className="h-9 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-colors"
-                  >
-                    Activate Profile
-                  </button>
-                )}
+            </div>
+
+            {completion.missingChecks.length > 0 && (
+              <div className="rounded-xl bg-[#FFF6F9] border border-[#FAD7E4] p-3 text-xs space-y-2">
+                <p className="font-semibold text-[#8F294E] flex items-center gap-1.5">
+                  <AlertCircle className="w-3.5 h-3.5" />
+                  Outstanding information required ({completion.missingChecks.length} remaining):
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {completion.missingChecks.map((chk) => (
+                    <button
+                      key={chk.id}
+                      type="button"
+                      onClick={() => handleNavigateSection(chk.section)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-[#F3C2D5] text-[#8F294E] text-[11px] font-medium hover:bg-[#FFEBF2] transition-colors"
+                    >
+                      <span>{chk.label}</span>
+                      <ChevronRight className="w-3 h-3 text-[#B3456D]" />
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
-          </div>
-        </div>
 
-        {/* Outstanding information required */}
-        {!completion.isComplete && completion.missingChecks.length > 0 && (
-          <div className="rounded-xl bg-[#FFF6F9] border border-[#FAD7E4] p-3 text-xs space-y-2">
-            <p className="font-semibold text-[#8F294E] flex items-center gap-1.5">
-              <AlertCircle className="w-3.5 h-3.5" />
-              Outstanding information required ({completion.missingChecks.length} remaining):
-            </p>
-            <div className="flex flex-wrap gap-1.5">
-              {completion.missingChecks.map((chk) => (
-                <button
-                  key={chk.id}
-                  type="button"
-                  onClick={() => handleNavigateSection(chk.section)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-[#F3C2D5] text-[#8F294E] text-[11px] font-medium hover:bg-[#FFEBF2] transition-colors"
-                >
-                  <span>{chk.label}</span>
-                  <ChevronRight className="w-3 h-3 text-[#B3456D]" />
-                </button>
-              ))}
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#F4EAEF]">
+              <div
+                className="h-full rounded-full transition-all duration-300 bg-[#C13F69]"
+                style={{ width: `${completion.percent}%` }}
+              />
             </div>
-          </div>
+          </>
         )}
 
-        <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#F4EAEF]">
-          <div
-            className={`h-full rounded-full transition-all duration-300 ${
-              completion.isComplete ? 'bg-emerald-500' : 'bg-[#C13F69]'
-            }`}
-            style={{ width: `${completion.percent}%` }}
-          />
-        </div>
+        {completion.isComplete && !activeProvider.isOnline && (
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl bg-[#FAF6F8] border border-[#EFE0E7] px-4 py-3">
+            <div>
+              <p className="text-sm font-semibold text-[#25131F]">Your profile is currently hidden</p>
+              <p className="text-xs text-[#6B5362] mt-0.5">
+                Activate your profile whenever you want to appear to clients on discovery and search.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void activateCompanionProfile()}
+              className="h-9 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-colors shrink-0"
+            >
+              Activate Profile
+            </button>
+          </div>
+        )}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
           {checklistItems.map((item) => {

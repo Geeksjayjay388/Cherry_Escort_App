@@ -324,6 +324,8 @@ export interface CherryContextValue {
   declinePaymentRequest: (paymentRequestId: string) => Promise<void>;
   releaseEscrowPayment: (paymentRequestId: string) => Promise<boolean>;
   markConversationRead: (conversationId: string) => Promise<void>;
+  clearConversation: (conversationId: string) => Promise<{ ok: boolean; error?: string }>;
+  deleteConversation: (conversationId: string) => Promise<{ ok: boolean; error?: string }>;
   toggleBlockConversation: (conversationId: string) => Promise<void>;
   unblockAccount: (targetId: string) => Promise<void>;
   startCallInvite: (conversationId: string, mode: 'audio' | 'video') => Promise<void>;
@@ -338,8 +340,8 @@ export interface CherryContextValue {
     targetId: string;
     targetName: string;
     reason: string;
-    details: string;
-  }) => Promise<void>;
+    details?: string;
+  }) => Promise<{ ok: boolean; error?: string; duplicate?: boolean }>;
   adminSetProviderVerification: (providerId: string, status: VerificationStatus) => Promise<void>;
   adminToggleProviderFeatured: (providerId: string) => Promise<void>;
   adminSetAccountStatus: (type: 'client' | 'provider', id: string, status: AccountStatus) => Promise<void>;
@@ -554,6 +556,10 @@ function mapConversationRow(row: Record<string, any>): Conversation {
     providerTyping: Boolean(row.provider_typing),
     isBlocked: Boolean(row.is_blocked),
     blockedBy: row.blocked_by ?? null,
+    clearedByClientAt: row.cleared_by_client_at ? String(row.cleared_by_client_at) : null,
+    clearedByProviderAt: row.cleared_by_provider_at ? String(row.cleared_by_provider_at) : null,
+    hiddenByClientAt: row.hidden_by_client_at ? String(row.hidden_by_client_at) : null,
+    hiddenByProviderAt: row.hidden_by_provider_at ? String(row.hidden_by_provider_at) : null,
   };
 }
 
@@ -2017,21 +2023,53 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
     setCurrency(currency === 'KES' ? 'USD' : 'KES');
   }, [currency, setCurrency]);
 
+  // Per-user visible conversations & active messages (respecting clear/delete timestamps)
+  const visibleConversations = useMemo(() => {
+    const uid = firebaseUser?.uid;
+    if (!uid) return conversations;
+    return conversations
+      .filter((c) => {
+        const isClient = c.clientId === uid;
+        const hiddenAt = isClient ? c.hiddenByClientAt : c.hiddenByProviderAt;
+        if (!hiddenAt) return true;
+        return new Date(c.lastMessageAt).getTime() > new Date(hiddenAt).getTime();
+      })
+      .map((c) => {
+        const isClient = c.clientId === uid;
+        const clearedAt = isClient ? c.clearedByClientAt : c.clearedByProviderAt;
+        if (clearedAt && new Date(c.lastMessageAt).getTime() <= new Date(clearedAt).getTime()) {
+          return { ...c, lastMessageText: 'No messages yet' };
+        }
+        return c;
+      });
+  }, [conversations, firebaseUser?.uid]);
+
+  const visibleActiveMessages = useMemo(() => {
+    const uid = firebaseUser?.uid;
+    if (!uid || !activeConversationId) return activeMessages;
+    const conv = conversations.find((c) => c.id === activeConversationId);
+    if (!conv) return activeMessages;
+    const clearedAt = conv.clientId === uid ? conv.clearedByClientAt : conv.clearedByProviderAt;
+    if (!clearedAt) return activeMessages;
+    const cutoffMs = new Date(clearedAt).getTime();
+    return activeMessages.filter((m) => new Date(m.timestamp).getTime() > cutoffMs);
+  }, [activeMessages, activeConversationId, conversations, firebaseUser?.uid]);
+
   // Counters
   const unreadClientMessages = useMemo(
     () =>
-      conversations
+      visibleConversations
         .filter((c) => c.clientId === firebaseUser?.uid)
         .reduce((acc, c) => acc + c.unreadByClient, 0),
-    [conversations, firebaseUser?.uid]
+    [visibleConversations, firebaseUser?.uid]
   );
 
   const unreadProviderMessages = useMemo(
     () =>
-      conversations
+      visibleConversations
         .filter((c) => c.providerOwnerUid === firebaseUser?.uid)
         .reduce((acc, c) => acc + c.unreadByProvider, 0),
-    [conversations, firebaseUser?.uid]
+    [visibleConversations, firebaseUser?.uid]
   );
 
   const unreadClientNotifications = useMemo(
@@ -4205,6 +4243,80 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
     [sb, conversations, activeRole, pushToast, refreshConversations]
   );
 
+  const clearConversation = useCallback(
+    async (conversationId: string): Promise<{ ok: boolean; error?: string }> => {
+      const uid = firebaseUser?.uid;
+      if (!sb || !uid) return { ok: false, error: 'Please sign in to manage your chats.' };
+      const conv = conversations.find((c) => c.id === conversationId);
+      const isClient = conv ? conv.clientId === uid : activeRole !== 'provider';
+      const nowIso = new Date().toISOString();
+      const { error } = await sb.rpc('clear_conversation_messages', {
+        p_conversation_id: conversationId,
+      });
+      if (error) {
+        const msg =
+          error.code === 'PGRST202' || error.code === '42883'
+            ? 'Chat clearing is not enabled in the database yet. Please run the latest Supabase migration.'
+            : error.message || 'Could not clear this chat. Please try again.';
+        pushToast({ title: 'Could not clear chat', description: msg, variant: 'error' });
+        return { ok: false, error: msg };
+      }
+      setConversations((prev) =>
+        prev.map((c) => {
+          if (c.id !== conversationId) return c;
+          return isClient
+            ? { ...c, clearedByClientAt: nowIso, unreadByClient: 0 }
+            : { ...c, clearedByProviderAt: nowIso, unreadByProvider: 0 };
+        })
+      );
+      activeMessageCacheRef.current[conversationId] = [];
+      if (activeConversationId === conversationId) {
+        setActiveMessages([]);
+      }
+      pushToast({ title: 'Chat cleared', description: 'Messages removed from your view.', variant: 'info' });
+      return { ok: true };
+    },
+    [sb, firebaseUser?.uid, conversations, activeRole, activeConversationId, pushToast]
+  );
+
+  const deleteConversation = useCallback(
+    async (conversationId: string): Promise<{ ok: boolean; error?: string }> => {
+      const uid = firebaseUser?.uid;
+      if (!sb || !uid) return { ok: false, error: 'Please sign in to manage your chats.' };
+      const conv = conversations.find((c) => c.id === conversationId);
+      const isClient = conv ? conv.clientId === uid : activeRole !== 'provider';
+      const nowIso = new Date().toISOString();
+      const { error } = await sb.rpc('delete_conversation_for_me', {
+        p_conversation_id: conversationId,
+      });
+      if (error) {
+        const msg =
+          error.code === 'PGRST202' || error.code === '42883'
+            ? 'Chat deletion is not enabled in the database yet. Please run the latest Supabase migration.'
+            : error.message || 'Could not delete this chat. Please try again.';
+        pushToast({ title: 'Could not delete chat', description: msg, variant: 'error' });
+        return { ok: false, error: msg };
+      }
+      setConversations((prev) =>
+        prev.map((c) => {
+          if (c.id !== conversationId) return c;
+          return isClient
+            ? { ...c, clearedByClientAt: nowIso, hiddenByClientAt: nowIso, unreadByClient: 0 }
+            : { ...c, clearedByProviderAt: nowIso, hiddenByProviderAt: nowIso, unreadByProvider: 0 };
+        })
+      );
+      delete activeMessageCacheRef.current[conversationId];
+      if (activeConversationId === conversationId) {
+        setActiveConversationId(null);
+        setActiveMessages([]);
+        setMobileChatOpen(false);
+      }
+      pushToast({ title: 'Chat deleted', description: 'Conversation removed from your list.', variant: 'info' });
+      return { ok: true };
+    },
+    [sb, firebaseUser?.uid, conversations, activeRole, activeConversationId, pushToast]
+  );
+
   const unblockAccount = useCallback(
     async (targetId: string) => {
       if (!firebaseUser?.uid || !userAccount) return;
@@ -4544,10 +4656,38 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
       targetId: string;
       targetName: string;
       reason: string;
-      details: string;
-    }) => {
+      details?: string;
+    }): Promise<{ ok: boolean; error?: string; duplicate?: boolean }> => {
       const uid = firebaseUser?.uid;
-      if (!sb || !uid || !userAccount) return;
+      if (!sb || !uid || !userAccount) {
+        return { ok: false, error: 'Please sign in before submitting a report.' };
+      }
+      const trimmedReason = input.reason.trim().slice(0, 160);
+      const trimmedDetails = (input.details ?? '').trim().slice(0, 1000);
+      if (!trimmedReason) {
+        return { ok: false, error: 'Please select a reason for this report.' };
+      }
+      if (input.targetId === uid) {
+        return { ok: false, error: 'You cannot report your own account.' };
+      }
+
+      const dayAgoIso = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+      const { data: existingRows } = await sb
+        .from('reports')
+        .select('id')
+        .eq('reporter_id', uid)
+        .eq('target_id', input.targetId)
+        .eq('reason', trimmedReason)
+        .in('status', ['open', 'reviewing'])
+        .gte('created_at', dayAgoIso)
+        .limit(1);
+
+      if (existingRows && existingRows.length > 0) {
+        const msg = 'You already have an active report for this account with the same reason. Our moderation team is reviewing it.';
+        pushToast({ title: 'Report already submitted', description: msg, variant: 'warning' });
+        return { ok: false, error: msg, duplicate: true };
+      }
+
       const nowIso = new Date().toISOString();
       const { error } = await sb.from('reports').insert({
         id: generateId('rpt'),
@@ -4557,16 +4697,27 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
         target_type: input.targetType,
         target_id: input.targetId,
         target_name: input.targetName.slice(0, 120),
-        reason: input.reason.slice(0, 160),
-        details: input.details.trim().slice(0, 1000),
+        reason: trimmedReason,
+        details: trimmedDetails,
         status: 'open',
         created_at: nowIso,
         updated_at: nowIso,
       });
-      if (!error) {
-        void refreshReports();
-        pushToast({ title: 'Safety report submitted', variant: 'success' });
+      if (error) {
+        const msg =
+          error.code === '42501'
+            ? 'You do not have permission to submit this report. Please sign out and back in.'
+            : error.message || 'Could not submit your report. Please try again.';
+        pushToast({ title: 'Report submission failed', description: msg, variant: 'error' });
+        return { ok: false, error: msg };
       }
+      void refreshReports();
+      pushToast({
+        title: 'Report submitted',
+        description: 'Our Trust & Safety team has received your confidential report.',
+        variant: 'success',
+      });
+      return { ok: true };
     },
     [sb, firebaseUser?.uid, userAccount, activeRole, pushToast, refreshReports]
   );
@@ -4837,9 +4988,9 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
     allUsers,
     bookings,
     bookingsLoaded,
-    conversations,
+    conversations: visibleConversations,
     conversationsLoaded,
-    activeMessages,
+    activeMessages: visibleActiveMessages,
     activeMessagesLoaded,
     chatLastSeenMap,
     paymentRequests,
@@ -4955,6 +5106,8 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
     declinePaymentRequest,
     releaseEscrowPayment,
     markConversationRead,
+    clearConversation,
+    deleteConversation,
     toggleBlockConversation,
     unblockAccount,
     startCallInvite,

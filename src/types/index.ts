@@ -287,6 +287,10 @@ export interface Conversation {
   providerTyping?: boolean;
   isBlocked: boolean;
   blockedBy?: 'client' | 'provider' | null;
+  clearedByClientAt?: string | null;
+  clearedByProviderAt?: string | null;
+  hiddenByClientAt?: string | null;
+  hiddenByProviderAt?: string | null;
 }
 
 export type NotificationType =
@@ -337,6 +341,17 @@ export interface SafetyReport {
   resolutionNote?: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface AdminAuditLog {
+  id: string;
+  adminId: string;
+  adminName: string;
+  action: string;
+  entityType: 'report' | 'provider' | 'user' | 'booking' | 'appeal' | 'admin';
+  entityId: string;
+  details: string;
+  createdAt: string;
 }
 
 export interface ToastItem {

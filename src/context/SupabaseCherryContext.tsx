@@ -3,6 +3,7 @@ import type { User as SupabaseUser } from '@supabase/supabase-js';
 import {
   AccountStatus,
   AdminAccount,
+  AdminAuditLog,
   AdminRoute,
   AppNotification,
   AvailabilityDay,
@@ -228,6 +229,10 @@ function mapConversationRow(row: Record<string, any>): Conversation {
     providerTyping: Boolean(row.provider_typing),
     isBlocked: Boolean(row.is_blocked),
     blockedBy: row.blocked_by ?? null,
+    clearedByClientAt: row.cleared_by_client_at ? String(row.cleared_by_client_at) : null,
+    clearedByProviderAt: row.cleared_by_provider_at ? String(row.cleared_by_provider_at) : null,
+    hiddenByClientAt: row.hidden_by_client_at ? String(row.hidden_by_client_at) : null,
+    hiddenByProviderAt: row.hidden_by_provider_at ? String(row.hidden_by_provider_at) : null,
   };
 }
 
@@ -319,6 +324,34 @@ function mapSuspensionAppealRow(row: Record<string, any>): SuspensionAppeal {
     adminResponse: String(row.admin_response || ''),
     createdAt: String(row.created_at || new Date().toISOString()),
     updatedAt: String(row.updated_at || new Date().toISOString()),
+  };
+}
+
+const AUDIT_ENTITY_TYPES: AdminAuditLog['entityType'][] = [
+  'report',
+  'provider',
+  'user',
+  'booking',
+  'appeal',
+  'admin',
+];
+
+function mapAdminAuditLogRow(row: Record<string, any>): AdminAuditLog {
+  const rawEntityType = String(row.entity_type || 'admin');
+  const entityType: AdminAuditLog['entityType'] = AUDIT_ENTITY_TYPES.includes(
+    rawEntityType as AdminAuditLog['entityType']
+  )
+    ? (rawEntityType as AdminAuditLog['entityType'])
+    : 'admin';
+  return {
+    id: String(row.id || ''),
+    adminId: String(row.admin_id || ''),
+    adminName: String(row.admin_name || row.admin_email || 'Admin'),
+    action: String(row.action || ''),
+    entityType,
+    entityId: String(row.entity_id || ''),
+    details: String(row.details || ''),
+    createdAt: String(row.created_at || new Date().toISOString()),
   };
 }
 
@@ -450,6 +483,7 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [swipes, setSwipes] = useState<SwipeRecord[]>([]);
   const [reports, setReports] = useState<SafetyReport[]>([]);
+  const [adminAuditLogs, setAdminAuditLogs] = useState<AdminAuditLog[]>([]);
   const [suspensionAppeals, setSuspensionAppeals] = useState<SuspensionAppeal[]>([]);
   const [providerReviews, setProviderReviews] = useState<ProviderReview[]>([]);
   const [mySubmittedReviews, setMySubmittedReviews] = useState<Record<string, number>>({});
@@ -526,6 +560,7 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
       setNotifications([]);
       setSwipes([]);
       setReports([]);
+      setAdminAuditLogs([]);
       setProviderReviews([]);
       setMySubmittedReviews({});
       initialNotifBootedRef.current = false;
@@ -1325,6 +1360,108 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
     return () => { void sb.removeChannel(channel); };
   }, [sb, authReady, firebaseUser?.uid, adminViewActive, refreshSuspensionAppeals]);
 
+  // Admin-only immutable audit log
+  const refreshAdminAuditLogs = useCallback(async () => {
+    if (!firebaseUser?.uid || !isSystemAdmin || !adminViewActive) {
+      setAdminAuditLogs([]);
+      return;
+    }
+    const { data, error } = await sb
+      .from('admin_audit_logs')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .limit(200);
+    if (error) {
+      if (error.code === '42P01' || error.code === 'PGRST205') {
+        setAdminAuditLogs([]);
+        return;
+      }
+      console.warn('Could not load admin audit logs:', error.message);
+      return;
+    }
+    setAdminAuditLogs((data || []).map(mapAdminAuditLogRow));
+  }, [sb, firebaseUser?.uid, isSystemAdmin, adminViewActive]);
+
+  useEffect(() => {
+    if (!authReady || !firebaseUser?.uid || !isSystemAdmin || !adminViewActive) {
+      setAdminAuditLogs([]);
+      return;
+    }
+    void refreshAdminAuditLogs();
+    const channel = sb
+      .channel(`sb-admin-audit-${firebaseUser.uid}`)
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'admin_audit_logs' }, () => {
+        void refreshAdminAuditLogs();
+      })
+      .subscribe();
+    return () => {
+      void sb.removeChannel(channel);
+    };
+  }, [sb, authReady, firebaseUser?.uid, isSystemAdmin, adminViewActive, refreshAdminAuditLogs]);
+
+  const logAdminAudit = useCallback(
+    async (
+      action: string,
+      entityType: AdminAuditLog['entityType'],
+      entityId: string,
+      details: string
+    ) => {
+      const uid = firebaseUser?.uid;
+      if (!uid || !isSystemAdmin || !adminViewActive) return;
+      const adminName = (
+        userAccount?.displayName ||
+        userAccount?.email ||
+        firebaseUser.email ||
+        'Admin'
+      )
+        .trim()
+        .slice(0, 120);
+      const safeAction = action.slice(0, 80);
+      const safeEntityId = entityId.slice(0, 120);
+      const safeDetails = details.slice(0, 800);
+      const nowIso = new Date().toISOString();
+      const { data: inserted, error } = await sb
+        .from('admin_audit_logs')
+        .insert({
+          admin_id: uid,
+          admin_name: adminName,
+          action: safeAction,
+          entity_type: entityType,
+          entity_id: safeEntityId,
+          details: safeDetails,
+          created_at: nowIso,
+        })
+        .select('id, created_at')
+        .maybeSingle();
+      if (error) {
+        if (error.code === '42P01' || error.code === 'PGRST205') return;
+        console.warn('Audit log write skipped:', error.message);
+        return;
+      }
+      const entryId = inserted?.id
+        ? String(inserted.id)
+        : typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : `${Date.now()}`;
+      setAdminAuditLogs((prev) =>
+        [
+          {
+            id: entryId,
+            adminId: uid,
+            adminName,
+            action: safeAction,
+            entityType,
+            entityId: safeEntityId,
+            details: safeDetails,
+            createdAt: inserted?.created_at ? String(inserted.created_at) : nowIso,
+          },
+          ...prev,
+        ].slice(0, 200)
+      );
+    },
+    [sb, firebaseUser?.uid, firebaseUser?.email, userAccount?.displayName, userAccount?.email, isSystemAdmin, adminViewActive]
+  );
+
   // Admin-only Users list
   const refreshAllUsers = useCallback(async () => {
     if (!isSystemAdmin || !adminViewActive) {
@@ -1430,21 +1567,53 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
     setCurrency(currency === 'KES' ? 'USD' : 'KES');
   }, [currency, setCurrency]);
 
+  // Per-user visible conversations & active messages (respecting clear/delete timestamps)
+  const visibleConversations = useMemo(() => {
+    const uid = firebaseUser?.uid;
+    if (!uid) return conversations;
+    return conversations
+      .filter((c) => {
+        const isClient = c.clientId === uid;
+        const hiddenAt = isClient ? c.hiddenByClientAt : c.hiddenByProviderAt;
+        if (!hiddenAt) return true;
+        return new Date(c.lastMessageAt).getTime() > new Date(hiddenAt).getTime();
+      })
+      .map((c) => {
+        const isClient = c.clientId === uid;
+        const clearedAt = isClient ? c.clearedByClientAt : c.clearedByProviderAt;
+        if (clearedAt && new Date(c.lastMessageAt).getTime() <= new Date(clearedAt).getTime()) {
+          return { ...c, lastMessageText: 'No messages yet' };
+        }
+        return c;
+      });
+  }, [conversations, firebaseUser?.uid]);
+
+  const visibleActiveMessages = useMemo(() => {
+    const uid = firebaseUser?.uid;
+    if (!uid || !activeConversationId) return activeMessages;
+    const conv = conversations.find((c) => c.id === activeConversationId);
+    if (!conv) return activeMessages;
+    const clearedAt = conv.clientId === uid ? conv.clearedByClientAt : conv.clearedByProviderAt;
+    if (!clearedAt) return activeMessages;
+    const cutoffMs = new Date(clearedAt).getTime();
+    return activeMessages.filter((m) => new Date(m.timestamp).getTime() > cutoffMs);
+  }, [activeMessages, activeConversationId, conversations, firebaseUser?.uid]);
+
   // Counters
   const unreadClientMessages = useMemo(
     () =>
-      conversations
+      visibleConversations
         .filter((c) => c.clientId === firebaseUser?.uid)
         .reduce((acc, c) => acc + c.unreadByClient, 0),
-    [conversations, firebaseUser?.uid]
+    [visibleConversations, firebaseUser?.uid]
   );
 
   const unreadProviderMessages = useMemo(
     () =>
-      conversations
+      visibleConversations
         .filter((c) => c.providerOwnerUid === firebaseUser?.uid)
         .reduce((acc, c) => acc + c.unreadByProvider, 0),
-    [conversations, firebaseUser?.uid]
+    [visibleConversations, firebaseUser?.uid]
   );
 
   const unreadClientNotifications = useMemo(
@@ -3934,6 +4103,78 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
     [sb, conversations, activeRole, pushToast, refreshConversations]
   );
 
+  const clearConversation = useCallback(
+    async (conversationId: string): Promise<{ ok: boolean; error?: string }> => {
+      const uid = firebaseUser?.uid;
+      if (!uid) return { ok: false, error: 'Please sign in to manage your chats.' };
+      const conv = conversations.find((c) => c.id === conversationId);
+      const isClient = conv ? conv.clientId === uid : activeRole !== 'provider';
+      const nowIso = new Date().toISOString();
+      const { error } = await sb.rpc('clear_conversation_messages', {
+        p_conversation_id: conversationId,
+      });
+      if (error) {
+        const msg =
+          error.code === 'PGRST202' || error.code === '42883'
+            ? 'Chat clearing is not enabled in the database yet. Please run the latest Supabase migration.'
+            : error.message || 'Could not clear this chat. Please try again.';
+        pushToast({ title: 'Could not clear chat', description: msg, variant: 'error' });
+        return { ok: false, error: msg };
+      }
+      setConversations((prev) =>
+        prev.map((c) => {
+          if (c.id !== conversationId) return c;
+          return isClient
+            ? { ...c, clearedByClientAt: nowIso, unreadByClient: 0 }
+            : { ...c, clearedByProviderAt: nowIso, unreadByProvider: 0 };
+        })
+      );
+      if (activeConversationId === conversationId) {
+        setActiveMessages([]);
+      }
+      pushToast({ title: 'Chat cleared', description: 'Messages were removed from your view.', variant: 'info' });
+      return { ok: true };
+    },
+    [sb, firebaseUser?.uid, conversations, activeRole, activeConversationId, pushToast]
+  );
+
+  const deleteConversation = useCallback(
+    async (conversationId: string): Promise<{ ok: boolean; error?: string }> => {
+      const uid = firebaseUser?.uid;
+      if (!uid) return { ok: false, error: 'Please sign in to manage your chats.' };
+      const conv = conversations.find((c) => c.id === conversationId);
+      const isClient = conv ? conv.clientId === uid : activeRole !== 'provider';
+      const nowIso = new Date().toISOString();
+      const { error } = await sb.rpc('delete_conversation_for_me', {
+        p_conversation_id: conversationId,
+      });
+      if (error) {
+        const msg =
+          error.code === 'PGRST202' || error.code === '42883'
+            ? 'Chat deletion is not enabled in the database yet. Please run the latest Supabase migration.'
+            : error.message || 'Could not delete this chat. Please try again.';
+        pushToast({ title: 'Could not delete chat', description: msg, variant: 'error' });
+        return { ok: false, error: msg };
+      }
+      setConversations((prev) =>
+        prev.map((c) => {
+          if (c.id !== conversationId) return c;
+          return isClient
+            ? { ...c, clearedByClientAt: nowIso, hiddenByClientAt: nowIso, unreadByClient: 0 }
+            : { ...c, clearedByProviderAt: nowIso, hiddenByProviderAt: nowIso, unreadByProvider: 0 };
+        })
+      );
+      if (activeConversationId === conversationId) {
+        setActiveConversationId(null);
+        setActiveMessages([]);
+        setMobileChatOpen(false);
+      }
+      pushToast({ title: 'Chat deleted', description: 'The conversation was removed from your list.', variant: 'info' });
+      return { ok: true };
+    },
+    [sb, firebaseUser?.uid, conversations, activeRole, activeConversationId, pushToast]
+  );
+
   const unblockAccount = useCallback(
     async (targetId: string) => {
       if (!firebaseUser?.uid || !userAccount) return;
@@ -3978,10 +4219,39 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
       targetId: string;
       targetName: string;
       reason: string;
-      details: string;
-    }) => {
+      details?: string;
+    }): Promise<{ ok: boolean; error?: string; duplicate?: boolean }> => {
       const uid = firebaseUser?.uid;
-      if (!uid || !userAccount) return;
+      if (!uid || !userAccount) {
+        return { ok: false, error: 'Please sign in before submitting a report.' };
+      }
+      const trimmedReason = input.reason.trim().slice(0, 160);
+      const trimmedDetails = (input.details ?? '').trim().slice(0, 1000);
+      if (!trimmedReason) {
+        return { ok: false, error: 'Please select a reason for this report.' };
+      }
+      if (input.targetId === uid) {
+        return { ok: false, error: 'You cannot report your own account.' };
+      }
+
+      // Duplicate check: same reporter + target + reason still active within the last 24h
+      const dayAgoIso = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+      const { data: existingRows } = await sb
+        .from('reports')
+        .select('id, status, created_at')
+        .eq('reporter_id', uid)
+        .eq('target_id', input.targetId)
+        .eq('reason', trimmedReason)
+        .in('status', ['open', 'reviewing'])
+        .gte('created_at', dayAgoIso)
+        .limit(1);
+
+      if (existingRows && existingRows.length > 0) {
+        const msg = 'You already have an active report for this account with the same reason. Our moderation team is reviewing it.';
+        pushToast({ title: 'Report already submitted', description: msg, variant: 'warning' });
+        return { ok: false, error: msg, duplicate: true };
+      }
+
       const reportId = generateId('rpt');
       const nowIso = new Date().toISOString();
       const { error } = await sb.from('reports').insert({
@@ -3992,20 +4262,27 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
         target_type: input.targetType,
         target_id: input.targetId,
         target_name: input.targetName.slice(0, 120),
-        reason: input.reason.slice(0, 160),
-        details: input.details.trim().slice(0, 1000),
+        reason: trimmedReason,
+        details: trimmedDetails,
         status: 'open',
         created_at: nowIso,
         updated_at: nowIso,
       });
-      if (!error) {
-        void refreshReports();
-        pushToast({
-          title: 'Safety report submitted',
-          description: 'Our Trust & Safety team has received your confidential report.',
-          variant: 'success',
-        });
+      if (error) {
+        const msg =
+          error.code === '42501'
+            ? 'You do not have permission to submit this report. Please sign out and back in.'
+            : error.message || 'Could not submit your report. Please try again.';
+        pushToast({ title: 'Report submission failed', description: msg, variant: 'error' });
+        return { ok: false, error: msg };
       }
+      void refreshReports();
+      pushToast({
+        title: 'Report submitted',
+        description: 'Our Trust & Safety team has received your confidential report.',
+        variant: 'success',
+      });
+      return { ok: true };
     },
     [sb, firebaseUser?.uid, userAccount, activeRole, pushToast, refreshReports]
   );
@@ -4050,6 +4327,7 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
       }
 
       setProviders((prev) => prev.map((p) => (p.id === providerId ? { ...p, verificationStatus: status } : p)));
+      void logAdminAudit('provider_verification_updated', 'provider', providerId, `Set ${prov.displayName} verification to ${status}`);
       pushToast({
         title: status === 'verified' ? `${prov.displayName} approved` : `Verification ${status}`,
         description: status === 'verified' ? 'The blue verified badge is now active across the app.' : `The companion can be reviewed again from the verification queue.`,
@@ -4075,7 +4353,7 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
         if (notificationError) console.warn('Verification saved, but companion notification failed:', notificationError);
       }
     },
-    [sb, firebaseUser?.uid, providers, isSystemAdmin, adminViewActive, pushToast]
+    [sb, firebaseUser?.uid, providers, isSystemAdmin, adminViewActive, pushToast, logAdminAudit]
   );
 
   const adminToggleProviderFeatured = useCallback(
@@ -4091,13 +4369,14 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
         .update({ is_featured: nextFeatured, updated_at: new Date().toISOString() })
         .eq('id', providerId);
       if (!error) {
+        void logAdminAudit('provider_featured_toggled', 'provider', providerId, `${nextFeatured ? 'Featured' : 'Unfeatured'} ${prov.displayName}`);
         pushToast({
           title: nextFeatured ? 'Companion featured' : 'Removed from featured',
           variant: 'info',
         });
       }
     },
-    [sb, providers, pushToast]
+    [sb, providers, pushToast, logAdminAudit]
   );
 
   const adminSetAccountStatus = useCallback(
@@ -4129,12 +4408,18 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
           prev.map((u) => (u.id === id ? { ...u, accountStatus: status } : u))
         );
       }
+      void logAdminAudit(
+        'account_status_updated',
+        type === 'provider' ? 'provider' : 'user',
+        id,
+        `Set ${type} account ${id} status to ${status}`
+      );
       pushToast({
         title: `Account ${status}`,
         variant: status === 'suspended' ? 'warning' : 'success',
       });
     },
-    [sb, pushToast]
+    [sb, pushToast, logAdminAudit]
   );
 
   const adminListAccounts = useCallback(async (): Promise<AdminAccount[]> => {
@@ -4208,18 +4493,29 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
 
   const adminUpdateReport = useCallback(
     async (reportId: string, status: SafetyReport['status'], resolutionNote?: string) => {
+      const report = reports.find((r) => r.id === reportId);
       const patch: Record<string, unknown> = {
         status,
         updated_at: new Date().toISOString(),
       };
-      if (resolutionNote) patch.resolution_note = resolutionNote.slice(0, 500);
+      if (typeof resolutionNote === 'string') patch.resolution_note = resolutionNote.trim().slice(0, 500);
       const { error } = await sb.from('reports').update(patch).eq('id', reportId);
-      if (!error) {
-        void refreshReports();
-        pushToast({ title: `Report marked ${status}`, variant: 'success' });
+      if (error) {
+        pushToast({ title: 'Could not update report', description: error.message, variant: 'error' });
+        return;
       }
+      const label =
+        status === 'open' ? 'Pending' : status === 'reviewing' ? 'Under Review' : status === 'resolved' ? 'Resolved' : 'Dismissed';
+      void logAdminAudit(
+        'report_status_updated',
+        'report',
+        reportId,
+        `Marked report on ${report?.targetName || reportId} as ${label}${resolutionNote?.trim() ? ` — Note: ${resolutionNote.trim().slice(0, 180)}` : ''}`
+      );
+      void refreshReports();
+      pushToast({ title: `Report marked ${label}`, variant: 'success' });
     },
-    [sb, pushToast, refreshReports]
+    [sb, reports, pushToast, refreshReports, logAdminAudit]
   );
 
   const submitSuspensionAppeal = useCallback(async (message: string, contactInfo = '') => {
@@ -4270,18 +4566,28 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
       return;
     }
     await refreshSuspensionAppeals();
+    void logAdminAudit('appeal_status_updated', 'appeal', appealId, `Updated appeal ${appealId} to ${status}`);
     pushToast({ title: 'Appeal review saved', variant: 'success' });
-  }, [sb, isSystemAdmin, adminViewActive, refreshSuspensionAppeals, pushToast]);
+  }, [sb, isSystemAdmin, adminViewActive, refreshSuspensionAppeals, pushToast, logAdminAudit]);
 
   const adminDeleteReport = useCallback(
     async (reportId: string) => {
-      setReports((prev) => prev.filter((r) => r.id !== reportId));
+      const report = reports.find((r) => r.id === reportId);
       const { error } = await sb.from('reports').delete().eq('id', reportId);
-      if (!error) {
-        pushToast({ title: 'Report removed', variant: 'info' });
+      if (error) {
+        pushToast({ title: 'Could not remove report', description: error.message, variant: 'error' });
+        return;
       }
+      setReports((prev) => prev.filter((r) => r.id !== reportId));
+      void logAdminAudit(
+        'report_deleted',
+        'report',
+        reportId,
+        `Deleted report against ${report?.targetName || reportId} (${report?.reason || 'no reason'})`
+      );
+      pushToast({ title: 'Report removed', variant: 'info' });
     },
-    [sb, pushToast]
+    [sb, reports, pushToast, logAdminAudit]
   );
 
   const payEscrowPaymentRequestWithStk = useCallback(
@@ -4612,9 +4918,9 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
     allUsers,
     bookings,
     bookingsLoaded,
-    conversations,
+    conversations: visibleConversations,
     conversationsLoaded,
-    activeMessages,
+    activeMessages: visibleActiveMessages,
     paymentRequests,
     paymentTransactions,
     paymentDisputes,
@@ -4622,6 +4928,7 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
     notifications,
     swipes,
     reports,
+    adminAuditLogs,
     suspensionAppeals,
     providerReviews,
     mySubmittedReviews,
@@ -4718,6 +5025,8 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
     submitPaymentDispute,
     resolvePaymentDisputeByAdmin,
     markConversationRead,
+    clearConversation,
+    deleteConversation,
     toggleBlockConversation,
     unblockAccount,
     markNotificationRead,

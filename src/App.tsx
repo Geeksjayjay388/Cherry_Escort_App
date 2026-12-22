@@ -1,4 +1,5 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react';
+import { MotionConfig } from 'motion/react';
 import { CheckCircle2 } from 'lucide-react';
 import { CherryProvider, useCherry } from './context/CherryContext';
 import { AppShell } from './layouts/AppShell';
@@ -284,9 +285,11 @@ export default function App() {
         </div>
       )}
       <Suspense fallback={<CherryLoading fullScreen message="Refreshing your feed" />}>
-        <CherryProvider>
-          <CherryRouter />
-        </CherryProvider>
+        <MotionConfig reducedMotion="user">
+          <CherryProvider>
+            <CherryRouter />
+          </CherryProvider>
+        </MotionConfig>
       </Suspense>
     </>
   );

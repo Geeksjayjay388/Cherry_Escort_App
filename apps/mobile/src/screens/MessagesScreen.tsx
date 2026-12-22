@@ -21,12 +21,14 @@ import * as ImagePicker from 'expo-image-picker';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { CherryDoodleBackdrop } from '../components/CherryDoodleBackdrop';
 import {
+  AlertTriangle,
   ArrowLeft,
   Ban,
   CalendarPlus,
   Check,
   CheckCheck,
   Clock,
+  Eraser,
   Film,
   Flag,
   ImagePlus,
@@ -44,6 +46,7 @@ import {
   Smartphone,
   Smile,
   Star,
+  Trash2,
   Video,
   VideoOff,
   Wallet,
@@ -52,7 +55,7 @@ import {
 import { useCherry } from '../context/MobileCherryContext';
 import { supabase } from '../lib/supabase';
 import { loadChatMediaAttachmentUrl, type MobileMediaAsset } from '../lib/chatMedia';
-import type { PaymentRequest } from '../types';
+import type { Conversation, PaymentRequest } from '../types';
 import { isValidKenyanPhone } from '../utils/mpesa';
 import {
   formatCurrency,
@@ -352,6 +355,8 @@ export function MessagesScreen() {
     toggleLocationConsent,
     openBookingModal,
     markConversationRead,
+    clearConversation,
+    deleteConversation,
     toggleBlockConversation,
     openReportModal,
     viewProviderProfile,
@@ -412,6 +417,14 @@ export function MessagesScreen() {
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [composerFocused, setComposerFocused] = useState(false);
   const [visibleMsgCount, setVisibleMsgCount] = useState(36);
+  const [chatMenuConv, setChatMenuConv] = useState<Conversation | null>(null);
+  const [chatConfirmAction, setChatConfirmAction] = useState<'clear' | 'delete' | null>(null);
+  const [chatActionBusy, setChatActionBusy] = useState(false);
+  const [chatActionError, setChatActionError] = useState<string | null>(null);
+  const longPressHandledRef = useRef(false);
+  const chatSheetFade = useRef(new Animated.Value(0)).current;
+  const chatSheetSlide = useRef(new Animated.Value(280)).current;
+  const chatReducedMotion = useReducedMotion();
   const successCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const chatContainerRef = useRef<View | null>(null);
@@ -1098,6 +1111,70 @@ export function MessagesScreen() {
     }
   };
 
+  const openChatMenu = (conv: Conversation) => {
+    longPressHandledRef.current = true;
+    triggerImpactHaptic();
+    setChatConfirmAction(null);
+    setChatActionError(null);
+    setChatActionBusy(false);
+    setChatMenuConv(conv);
+    if (chatReducedMotion) {
+      chatSheetFade.setValue(1);
+      chatSheetSlide.setValue(0);
+    } else {
+      chatSheetFade.setValue(0);
+      chatSheetSlide.setValue(240);
+      Animated.parallel([
+        Animated.timing(chatSheetFade, { toValue: 1, duration: 190, useNativeDriver: true }),
+        Animated.spring(chatSheetSlide, {
+          toValue: 0,
+          damping: 26,
+          stiffness: 300,
+          mass: 0.9,
+          useNativeDriver: true,
+        }),
+      ]).start();
+    }
+  };
+
+  const closeChatMenu = (force = false) => {
+    if (chatActionBusy && !force) return;
+    if (chatReducedMotion) {
+      setChatMenuConv(null);
+      setChatConfirmAction(null);
+      setChatActionError(null);
+      return;
+    }
+    Animated.parallel([
+      Animated.timing(chatSheetFade, { toValue: 0, duration: 150, useNativeDriver: true }),
+      Animated.timing(chatSheetSlide, { toValue: 260, duration: 170, useNativeDriver: true }),
+    ]).start(() => {
+      setChatMenuConv(null);
+      setChatConfirmAction(null);
+      setChatActionError(null);
+    });
+  };
+
+  const handleConfirmChatAction = async () => {
+    if (!chatMenuConv || !chatConfirmAction || chatActionBusy) return;
+    setChatActionBusy(true);
+    setChatActionError(null);
+    try {
+      const res =
+        chatConfirmAction === 'clear'
+          ? await clearConversation(chatMenuConv.id)
+          : await deleteConversation(chatMenuConv.id);
+      if (res.ok) {
+        triggerSelectionHaptic();
+        closeChatMenu(true);
+      } else {
+        setChatActionError(res.error || 'Action could not be completed. Please try again.');
+      }
+    } finally {
+      setChatActionBusy(false);
+    }
+  };
+
   const quickReplies = isProvider ? QUICK_REPLIES_PROVIDER : QUICK_REPLIES_CLIENT;
 
   // ------------------------------------------------------------------
@@ -1192,11 +1269,29 @@ export function MessagesScreen() {
                 return (
                   <Pressable
                     key={conv.id}
+                    delayLongPress={320}
+                    onLongPress={() => openChatMenu(conv)}
+                    onPressOut={() => {
+                      if (longPressHandledRef.current) {
+                        setTimeout(() => {
+                          longPressHandledRef.current = false;
+                        }, 180);
+                      }
+                    }}
                     onPress={() => {
+                      if (longPressHandledRef.current) {
+                        longPressHandledRef.current = false;
+                        return;
+                      }
                       triggerSelectionHaptic();
                       openConversation(conv.id);
                     }}
-                    style={({ pressed }) => [styles.convRow, pressed && styles.rowPressed]}
+                    accessibilityHint="Tap to open chat, or press and hold for chat actions"
+                    style={({ pressed }) => [
+                      styles.convRow,
+                      chatMenuConv?.id === conv.id && styles.convRowSelected,
+                      pressed && styles.rowPressed,
+                    ]}
                   >
                     <View style={styles.convAvatarWrap}>
                       <CherryAvatar
@@ -1266,6 +1361,194 @@ export function MessagesScreen() {
             </ScrollView>
           </View>
         )}
+
+        {/* WhatsApp-style long-press contextual menu & confirmation sheet */}
+        <Modal
+          visible={Boolean(chatMenuConv)}
+          transparent
+          animationType="none"
+          statusBarTranslucent
+          onRequestClose={() => closeChatMenu()}
+        >
+          <View style={styles.chatMenuOverlay}>
+            <Animated.View style={[styles.chatMenuBackdrop, { opacity: chatSheetFade }]}>
+              <Pressable style={StyleSheet.absoluteFill} onPress={() => closeChatMenu()} />
+            </Animated.View>
+
+            {chatMenuConv && (() => {
+              const targetName = isProvider ? chatMenuConv.clientName : chatMenuConv.providerName;
+              const targetPhoto = isProvider ? chatMenuConv.clientPhoto : chatMenuConv.providerPhoto;
+              return (
+                <Animated.View
+                  style={[
+                    styles.chatMenuSheet,
+                    {
+                      paddingBottom: Math.max(insets.bottom, 16) + 8,
+                      transform: [{ translateY: chatSheetSlide }],
+                    },
+                  ]}
+                >
+                  <View style={styles.chatMenuHandle} />
+
+                  {!chatConfirmAction ? (
+                    <>
+                      <View style={styles.chatMenuHeader}>
+                        <CherryAvatar
+                          uri={targetPhoto}
+                          initials={targetName.slice(0, 2) || 'CH'}
+                          size={42}
+                        />
+                        <View style={styles.chatMenuHeaderText}>
+                          <Text numberOfLines={1} style={styles.chatMenuTitle}>
+                            {targetName}
+                          </Text>
+                          <Text style={styles.chatMenuSub}>
+                            Manage this conversation
+                          </Text>
+                        </View>
+                        <Pressable
+                          onPress={() => closeChatMenu()}
+                          style={styles.chatMenuCloseBtn}
+                          accessibilityLabel="Close menu"
+                        >
+                          <X size={18} color="#6D5865" />
+                        </Pressable>
+                      </View>
+
+                      <View style={styles.chatMenuDivider} />
+
+                      <Pressable
+                        onPress={() => {
+                          triggerSelectionHaptic();
+                          setChatActionError(null);
+                          setChatConfirmAction('clear');
+                        }}
+                        style={({ pressed }) => [
+                          styles.chatMenuActionRow,
+                          pressed && styles.chatMenuActionRowPressed,
+                        ]}
+                      >
+                        <View style={styles.chatMenuIconNeutral}>
+                          <Eraser size={19} color="#8B5A12" />
+                        </View>
+                        <View style={styles.chatMenuActionTextWrap}>
+                          <Text style={styles.chatMenuActionTitle}>Clear Chat</Text>
+                          <Text style={styles.chatMenuActionSub}>
+                            Remove messages from your view, keep the conversation in your list
+                          </Text>
+                        </View>
+                      </Pressable>
+
+                      <Pressable
+                        onPress={() => {
+                          triggerSelectionHaptic();
+                          setChatActionError(null);
+                          setChatConfirmAction('delete');
+                        }}
+                        style={({ pressed }) => [
+                          styles.chatMenuActionRow,
+                          pressed && styles.chatMenuActionRowPressed,
+                        ]}
+                      >
+                        <View style={styles.chatMenuIconDanger}>
+                          <Trash2 size={19} color="#B4233C" />
+                        </View>
+                        <View style={styles.chatMenuActionTextWrap}>
+                          <Text style={[styles.chatMenuActionTitle, { color: '#B4233C' }]}>
+                            Delete Chat
+                          </Text>
+                          <Text style={styles.chatMenuActionSub}>
+                            Remove this chat and its messages from your conversation list
+                          </Text>
+                        </View>
+                      </Pressable>
+
+                      <Pressable
+                        onPress={() => closeChatMenu()}
+                        style={({ pressed }) => [
+                          styles.chatMenuCancelBtn,
+                          pressed && styles.rowPressed,
+                        ]}
+                      >
+                        <Text style={styles.chatMenuCancelText}>Cancel</Text>
+                      </Pressable>
+                    </>
+                  ) : (
+                    <View style={styles.chatConfirmBody}>
+                      <View
+                        style={[
+                          styles.chatConfirmIconWrap,
+                          chatConfirmAction === 'delete'
+                            ? styles.chatMenuIconDanger
+                            : styles.chatMenuIconNeutral,
+                        ]}
+                      >
+                        <AlertTriangle
+                          size={22}
+                          color={chatConfirmAction === 'delete' ? '#B4233C' : '#8B5A12'}
+                        />
+                      </View>
+                      <Text style={styles.chatConfirmTitle}>
+                        {chatConfirmAction === 'clear'
+                          ? `Clear chat with ${targetName}?`
+                          : `Delete chat with ${targetName}?`}
+                      </Text>
+                      <Text style={styles.chatConfirmDesc}>
+                        {chatConfirmAction === 'clear'
+                          ? 'Messages will be cleared from your view while the conversation stays in your inbox. This only affects your account.'
+                          : 'This conversation and its messages will be removed from your inbox. If a new message arrives later, the chat will reappear.'}
+                      </Text>
+
+                      {chatActionError ? (
+                        <View style={styles.chatActionErrorBox}>
+                          <Text style={styles.chatActionErrorText}>{chatActionError}</Text>
+                        </View>
+                      ) : null}
+
+                      <View style={styles.chatConfirmBtnRow}>
+                        <Pressable
+                          disabled={chatActionBusy}
+                          onPress={() => {
+                            setChatActionError(null);
+                            setChatConfirmAction(null);
+                          }}
+                          style={({ pressed }) => [
+                            styles.chatConfirmSecondaryBtn,
+                            pressed && styles.rowPressed,
+                            chatActionBusy && { opacity: 0.6 },
+                          ]}
+                        >
+                          <Text style={styles.chatConfirmSecondaryText}>Back</Text>
+                        </Pressable>
+
+                        <Pressable
+                          disabled={chatActionBusy}
+                          onPress={() => void handleConfirmChatAction()}
+                          style={({ pressed }) => [
+                            styles.chatConfirmPrimaryBtn,
+                            chatConfirmAction === 'delete'
+                              ? { backgroundColor: '#B4233C' }
+                              : { backgroundColor: '#351923' },
+                            pressed && { opacity: 0.9 },
+                            chatActionBusy && { opacity: 0.75 },
+                          ]}
+                        >
+                          {chatActionBusy ? (
+                            <ActivityIndicator size="small" color="#FFFFFF" />
+                          ) : (
+                            <Text style={styles.chatConfirmPrimaryText}>
+                              {chatConfirmAction === 'clear' ? 'Clear Chat' : 'Delete Chat'}
+                            </Text>
+                          )}
+                        </Pressable>
+                      </View>
+                    </View>
+                  )}
+                </Animated.View>
+              );
+            })()}
+          </View>
+        </Modal>
       </View>
     );
   }
@@ -4351,5 +4634,197 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     fontSize: 14,
     color: '#25131F',
+  },
+  convRowSelected: {
+    backgroundColor: '#FBF1F5',
+  },
+  chatMenuOverlay: {
+    flex: 1,
+    justifyContent: 'flex-end',
+  },
+  chatMenuBackdrop: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(28, 12, 22, 0.44)',
+  },
+  chatMenuSheet: {
+    backgroundColor: '#FFFFFF',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    paddingHorizontal: 18,
+    paddingTop: 10,
+    shadowColor: '#25131F',
+    shadowOffset: { width: 0, height: -4 },
+    shadowOpacity: 0.14,
+    shadowRadius: 16,
+    elevation: 18,
+  },
+  chatMenuHandle: {
+    alignSelf: 'center',
+    width: 38,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: '#DED4D9',
+    marginBottom: 14,
+  },
+  chatMenuHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingBottom: 14,
+  },
+  chatMenuHeaderText: {
+    flex: 1,
+    minWidth: 0,
+  },
+  chatMenuTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#25131F',
+  },
+  chatMenuSub: {
+    fontSize: 12.5,
+    color: '#76616E',
+    marginTop: 2,
+  },
+  chatMenuCloseBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#F6F1F3',
+  },
+  chatMenuDivider: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: '#EAE0E5',
+    marginBottom: 8,
+  },
+  chatMenuActionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    paddingVertical: 13,
+    paddingHorizontal: 10,
+    borderRadius: 14,
+  },
+  chatMenuActionRowPressed: {
+    backgroundColor: '#F8F2F5',
+  },
+  chatMenuIconNeutral: {
+    width: 42,
+    height: 42,
+    borderRadius: 12,
+    backgroundColor: '#FEF6E7',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  chatMenuIconDanger: {
+    width: 42,
+    height: 42,
+    borderRadius: 12,
+    backgroundColor: '#FDECEF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  chatMenuActionTextWrap: {
+    flex: 1,
+  },
+  chatMenuActionTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#25131F',
+  },
+  chatMenuActionSub: {
+    fontSize: 12.5,
+    color: '#76616E',
+    marginTop: 2,
+    lineHeight: 17,
+  },
+  chatMenuCancelBtn: {
+    marginTop: 10,
+    height: 46,
+    borderRadius: 14,
+    backgroundColor: '#F6F1F3',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  chatMenuCancelText: {
+    fontSize: 14.5,
+    fontWeight: '600',
+    color: '#351923',
+  },
+  chatConfirmBody: {
+    paddingTop: 4,
+    paddingBottom: 4,
+    alignItems: 'center',
+  },
+  chatConfirmIconWrap: {
+    width: 50,
+    height: 50,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 12,
+  },
+  chatConfirmTitle: {
+    fontSize: 17,
+    fontWeight: '700',
+    color: '#25131F',
+    textAlign: 'center',
+  },
+  chatConfirmDesc: {
+    fontSize: 13.5,
+    color: '#6C5864',
+    textAlign: 'center',
+    lineHeight: 20,
+    marginTop: 6,
+    marginBottom: 16,
+    paddingHorizontal: 6,
+  },
+  chatActionErrorBox: {
+    width: '100%',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#F5C2CC',
+    backgroundColor: '#FFF1F3',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginBottom: 14,
+  },
+  chatActionErrorText: {
+    fontSize: 12.5,
+    color: '#A61B36',
+    lineHeight: 17,
+    textAlign: 'center',
+  },
+  chatConfirmBtnRow: {
+    flexDirection: 'row',
+    gap: 10,
+    width: '100%',
+  },
+  chatConfirmSecondaryBtn: {
+    flex: 1,
+    height: 46,
+    borderRadius: 14,
+    backgroundColor: '#F6F1F3',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  chatConfirmSecondaryText: {
+    fontSize: 14.5,
+    fontWeight: '600',
+    color: '#351923',
+  },
+  chatConfirmPrimaryBtn: {
+    flex: 1.4,
+    height: 46,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  chatConfirmPrimaryText: {
+    fontSize: 14.5,
+    fontWeight: '700',
+    color: '#FFFFFF',
   },
 });

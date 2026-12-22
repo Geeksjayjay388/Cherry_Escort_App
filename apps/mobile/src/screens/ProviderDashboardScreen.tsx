@@ -182,7 +182,7 @@ export function ProviderDashboardScreen({
     {
       id: 'profile' as const,
       label: 'Profile & Gallery',
-      sublabel: `${completion.percent}% ready`,
+      sublabel: completion.isComplete ? 'Edit details & gallery' : `${completion.percent}% ready`,
       badge: 0,
       Icon: UserCog,
       tintBg: '#F6F0F3',
@@ -530,137 +530,115 @@ export function ProviderDashboardScreen({
         </View>
       </View>
 
-      {/* Profile Completion & Visibility Gate Card */}
-      <View style={styles.strengthCard}>
-        <View style={styles.strengthTop}>
-          <View style={{ flex: 1 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-              <Text style={styles.strengthTitle}>Profile completion</Text>
-              <View
-                style={{
-                  backgroundColor: completion.isComplete ? '#ECFDF5' : '#FFF1F6',
-                  paddingHorizontal: 8,
-                  paddingVertical: 2,
-                  borderRadius: 10,
-                  borderWidth: 1,
-                  borderColor: completion.isComplete ? '#A7F3D0' : '#FBCFE8',
-                }}
-              >
-                <Text
+      {/* Profile Completion & Visibility Gate — hidden automatically once 100% complete */}
+      {!completion.isComplete ? (
+        <View style={styles.strengthCard}>
+          <View style={styles.strengthTop}>
+            <View style={{ flex: 1 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                <Text style={styles.strengthTitle}>Profile completion</Text>
+                <View
                   style={{
-                    fontSize: 11,
-                    fontWeight: '700',
-                    color: completion.isComplete ? '#047857' : '#9F3154',
+                    backgroundColor: '#FFF1F6',
+                    paddingHorizontal: 8,
+                    paddingVertical: 2,
+                    borderRadius: 10,
+                    borderWidth: 1,
+                    borderColor: '#FBCFE8',
                   }}
                 >
-                  {completion.percent}% Complete
-                </Text>
+                  <Text
+                    style={{
+                      fontSize: 11,
+                      fontWeight: '700',
+                      color: '#9F3154',
+                    }}
+                  >
+                    {completion.percent}% Complete
+                  </Text>
+                </View>
+              </View>
+              <Text style={styles.strengthSub}>
+                Your profile must reach 100% completion before becoming visible to clients.
+              </Text>
+            </View>
+          </View>
+
+          {completion.missingChecks.length > 0 && (
+            <View style={{ marginTop: 10, gap: 6 }}>
+              <Text style={{ fontSize: 11, fontWeight: '700', color: '#9F3154' }}>
+                Outstanding information ({completion.missingChecks.length} remaining):
+              </Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                {completion.missingChecks.map((chk) => (
+                  <Pressable
+                    key={chk.id}
+                    onPress={() => {
+                      triggerSelectionHaptic();
+                      navigateProviderProfileSection(chk.section);
+                    }}
+                    style={{
+                      backgroundColor: '#FFFFFF',
+                      borderColor: '#F3C2D5',
+                      borderWidth: 1,
+                      borderRadius: 8,
+                      paddingHorizontal: 8,
+                      paddingVertical: 4,
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 4,
+                    }}
+                  >
+                    <Text style={{ fontSize: 11, fontWeight: '600', color: '#9F3154' }}>
+                      {chk.label}
+                    </Text>
+                    <ChevronRight size={12} color="#9F3154" />
+                  </Pressable>
+                ))}
               </View>
             </View>
-            <Text style={styles.strengthSub}>
-              {completion.isComplete
-                ? 'Your profile is 100% complete and eligible to be visible to clients across Kenya.'
-                : 'Your profile must reach 100% completion before becoming visible to clients.'}
-            </Text>
-          </View>
-        </View>
-
-        {/* Missing requirements chips */}
-        {!completion.isComplete && completion.missingChecks.length > 0 && (
-          <View style={{ marginTop: 10, gap: 6 }}>
-            <Text style={{ fontSize: 11, fontWeight: '700', color: '#9F3154' }}>
-              Outstanding information ({completion.missingChecks.length} remaining):
-            </Text>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-              {completion.missingChecks.map((chk) => (
-                <Pressable
-                  key={chk.id}
-                  onPress={() => {
-                    triggerSelectionHaptic();
-                    navigateProviderProfileSection(chk.section);
-                  }}
-                  style={{
-                    backgroundColor: '#FFFFFF',
-                    borderColor: '#F3C2D5',
-                    borderWidth: 1,
-                    borderRadius: 8,
-                    paddingHorizontal: 8,
-                    paddingVertical: 4,
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    gap: 4,
-                  }}
-                >
-                  <Text style={{ fontSize: 11, fontWeight: '600', color: '#9F3154' }}>
-                    {chk.label}
-                  </Text>
-                  <ChevronRight size={12} color="#9F3154" />
-                </Pressable>
-              ))}
-            </View>
-          </View>
-        )}
-
-        <View style={styles.progressTrack}>
-          <LinearGradient
-            colors={completion.isComplete ? ['#059669', '#10B981'] : ['#9F3154', '#F42E85']}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 0 }}
-            style={[styles.progressFill, { width: `${completion.percent}%` }]}
-          />
-        </View>
-
-        <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
-          {!completion.isComplete ? (
-            <Pressable
-              onPress={() => {
-                triggerSelectionHaptic();
-                if (completion.firstIncompleteSection) {
-                  navigateProviderProfileSection(completion.firstIncompleteSection);
-                } else {
-                  navigateProvider('profile');
-                }
-              }}
-              style={[styles.strengthBtn, { flex: 1 }]}
-            >
-              <Text style={styles.strengthBtnText}>Complete Profile</Text>
-            </Pressable>
-          ) : (
-            <View style={{ flex: 1, flexDirection: 'row', gap: 8 }}>
-              {!activeProvider.isOnline && (
-                <Pressable
-                  onPress={() => {
-                    triggerSelectionHaptic();
-                    void activateCompanionProfile();
-                  }}
-                  style={[styles.strengthBtn, { flex: 1, backgroundColor: '#059669' }]}
-                >
-                  <Text style={styles.strengthBtnText}>Activate Profile</Text>
-                </Pressable>
-              )}
-              <Pressable
-                onPress={() => {
-                  triggerSelectionHaptic();
-                  navigateProvider('profile');
-                }}
-                style={[
-                  styles.strengthBtn,
-                  {
-                    flex: 1,
-                    backgroundColor: '#FAF5F7',
-                    borderWidth: 1,
-                    borderColor: '#EFE0E7',
-                  },
-                ]}
-              >
-                <Text style={[styles.strengthBtnText, { color: '#43303C' }]}>
-                  Edit Profile
-                </Text>
-              </Pressable>
-            </View>
           )}
+
+          <View style={styles.progressTrack}>
+            <LinearGradient
+              colors={['#9F3154', '#F42E85']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 0 }}
+              style={[styles.progressFill, { width: `${completion.percent}%` }]}
+            />
+          </View>
+
+          <Pressable
+            onPress={() => {
+              triggerSelectionHaptic();
+              if (completion.firstIncompleteSection) {
+                navigateProviderProfileSection(completion.firstIncompleteSection);
+              } else {
+                navigateProvider('profile');
+              }
+            }}
+            style={[styles.strengthBtn, { marginTop: 4 }]}
+          >
+            <Text style={styles.strengthBtnText}>Complete Profile</Text>
+          </Pressable>
         </View>
-      </View>
+      ) : !activeProvider.isOnline ? (
+        <View style={styles.strengthCard}>
+          <Text style={styles.strengthTitle}>Your profile is currently hidden</Text>
+          <Text style={styles.strengthSub}>
+            Turn online whenever you are ready to appear in client discovery and search.
+          </Text>
+          <Pressable
+            onPress={() => {
+              triggerSelectionHaptic();
+              void activateCompanionProfile();
+            }}
+            style={[styles.strengthBtn, { marginTop: 8, backgroundColor: '#059669' }]}
+          >
+            <Text style={styles.strengthBtnText}>Activate Profile</Text>
+          </Pressable>
+        </View>
+      ) : null}
 
       {/* Incoming Requests Preview */}
       <View style={styles.sectionBlock}>

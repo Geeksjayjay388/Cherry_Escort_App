@@ -169,6 +169,10 @@ create table if not exists public.conversations (
   provider_typing boolean not null default false,
   is_blocked boolean not null default false,
   blocked_by text check (blocked_by in ('client', 'provider')),
+  cleared_by_client_at timestamptz,
+  cleared_by_provider_at timestamptz,
+  hidden_by_client_at timestamptz,
+  hidden_by_provider_at timestamptz,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
@@ -374,6 +378,25 @@ create table if not exists public.suspension_appeals (
 
 create unique index if not exists suspension_appeals_one_per_account
   on public.suspension_appeals (user_id);
+
+create table if not exists public.admin_audit_logs (
+  id uuid primary key default gen_random_uuid(),
+  admin_id uuid not null references public.users(id) on delete cascade,
+  admin_name text not null,
+  action text not null check (char_length(btrim(action)) between 1 and 80),
+  entity_type text not null check (entity_type in ('report', 'provider', 'user', 'booking', 'appeal', 'admin')),
+  entity_id text not null,
+  details text not null default '' check (char_length(details) <= 800),
+  created_at timestamptz not null default now()
+);
+
+create index if not exists admin_audit_logs_created_at_idx
+  on public.admin_audit_logs (created_at desc);
+
+create index if not exists admin_audit_logs_entity_idx
+  on public.admin_audit_logs (entity_type, entity_id);
+
+alter table public.admin_audit_logs enable row level security;
 
 -- Enable Row Level Security across every table
 alter table public.admins enable row level security;
@@ -694,8 +717,18 @@ create policy "push_tokens_delete_own" on public.push_tokens for delete to authe
 create policy "swipes_owner" on public.swipes for all using (auth.uid() = client_id or public.is_admin()) with check (auth.uid() = client_id);
 
 create policy "reports_read_own_or_admin" on public.reports for select using (auth.uid() = reporter_id or public.is_admin());
-create policy "reports_insert_reporter" on public.reports for insert with check (auth.uid() = reporter_id and status = 'open');
+create policy "reports_insert_reporter" on public.reports for insert with check (
+  auth.uid() = reporter_id
+  and status = 'open'
+  and char_length(btrim(reason)) between 1 and 160
+  and char_length(coalesce(details, '')) <= 1000
+);
 create policy "reports_admin_update_delete" on public.reports for all using (public.is_admin()) with check (public.is_admin());
+
+create policy "admin_audit_logs_select_admin" on public.admin_audit_logs
+  for select using (public.is_admin());
+create policy "admin_audit_logs_insert_admin" on public.admin_audit_logs
+  for insert with check (public.is_admin() and auth.uid() = admin_id);
 
 create policy "suspension_appeals_read_own_or_admin" on public.suspension_appeals
   for select using (auth.uid() = user_id or public.is_admin());

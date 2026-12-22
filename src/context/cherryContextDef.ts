@@ -2,6 +2,7 @@ import { createContext } from 'react';
 import {
   AccountStatus,
   AdminAccount,
+  AdminAuditLog,
   AdminRoute,
   AppNotification,
   AvailabilityDay,
@@ -84,6 +85,7 @@ export interface CherryContextValue {
   notifications: AppNotification[];
   swipes: SwipeRecord[];
   reports: SafetyReport[];
+  adminAuditLogs: AdminAuditLog[];
   suspensionAppeals: SuspensionAppeal[];
   providerReviews: ProviderReview[];
   mySubmittedReviews: Record<string, number>;
@@ -211,6 +213,8 @@ export interface CherryContextValue {
   submitPaymentDispute: (input: { bookingId?: string; paymentRequestId?: string; reason: string; details: string }) => Promise<void>;
   resolvePaymentDisputeByAdmin: (disputeId: string, action: 'refund' | 'release' | 'dismiss', adminNotes?: string) => Promise<void>;
   markConversationRead: (conversationId: string) => Promise<void>;
+  clearConversation: (conversationId: string) => Promise<{ ok: boolean; error?: string }>;
+  deleteConversation: (conversationId: string) => Promise<{ ok: boolean; error?: string }>;
   toggleBlockConversation: (conversationId: string) => Promise<void>;
   unblockAccount: (targetId: string) => Promise<void>;
   // Notifications
@@ -223,7 +227,7 @@ export interface CherryContextValue {
     targetName: string;
     reason: string;
     details: string;
-  }) => Promise<void>;
+  }) => Promise<{ ok: boolean; error?: string; duplicate?: boolean }>;
   adminSetProviderVerification: (providerId: string, status: VerificationStatus) => Promise<void>;
   adminToggleProviderFeatured: (providerId: string) => Promise<void>;
   adminSetAccountStatus: (type: 'client' | 'provider', id: string, status: AccountStatus) => Promise<void>;

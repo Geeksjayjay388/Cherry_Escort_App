@@ -1,15 +1,19 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   Bell,
   CalendarCheck,
+  ChevronDown,
   Coins,
   Compass,
   Home,
   Inbox,
   LayoutDashboard,
+  LogOut,
   Mail,
   MapPin,
   MessageCircle,
+  Shield,
   ShieldAlert,
   ShieldCheck,
   User,
@@ -97,6 +101,8 @@ export function AppShell({ children }: AppShellProps) {
     pendingAdminVerificationsCount,
     openAdminReportsCount,
     suspensionAppeals,
+    setEmergencyModalOpen,
+    requestSignOut,
   } = useCherry();
 
   const role = activeRole;
@@ -179,6 +185,34 @@ export function AppShell({ children }: AppShellProps) {
   const swipeResetTimerRef = useRef<number | null>(null);
   const [layoutShrankByKeyboard, setLayoutShrankByKeyboard] = useState(false);
   const [swipeEnterDirection, setSwipeEnterDirection] = useState<'left' | 'right' | null>(null);
+  const [headerScrolled, setHeaderScrolled] = useState(false);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const accountMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const onScroll = () => setHeaderScrolled(window.scrollY > 8);
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
+  useEffect(() => {
+    if (!accountMenuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (accountMenuRef.current && !accountMenuRef.current.contains(e.target as Node)) {
+        setAccountMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setAccountMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [accountMenuOpen]);
 
   const handlePageTouchStart = (event: React.TouchEvent<HTMLElement>) => {
     const target = event.target;
@@ -459,8 +493,15 @@ export function AppShell({ children }: AppShellProps) {
 
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0 lg:pl-[264px] overflow-x-clip">
-        {/* iOS-style contextual top bar */}
-        <header data-cherry-header="" className="sticky top-0 z-30 h-16 lg:h-[72px] bg-white/85 backdrop-blur-xl border-b border-[#EEE6E9] px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-2.5 sm:gap-4">
+        {/* Upgraded Desktop & Mobile Contextual Top Navbar */}
+        <header
+          data-cherry-header=""
+          className={`sticky top-0 z-30 h-16 lg:h-[72px] backdrop-blur-xl border-b px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-2.5 sm:gap-4 transition-all duration-200 ${
+            headerScrolled
+              ? 'bg-white/95 border-[#E6DCE0] shadow-[0_6px_22px_rgba(37,19,31,0.06)]'
+              : 'bg-white/85 border-[#EEE6E9]'
+          }`}
+        >
           <div className="flex min-w-0 items-center gap-2.5 sm:gap-3.5">
             <button
               type="button"
@@ -483,16 +524,132 @@ export function AppShell({ children }: AppShellProps) {
             </div>
           </div>
 
+          {/* Center Horizontal Quick Navigation (desktop xl+) */}
+          <nav
+            aria-label="Quick navigation"
+            className="hidden xl:flex items-center gap-1 h-full"
+          >
+            {role === 'client' &&
+              clientNav.slice(0, 4).map((item) => {
+                const Icon = item.icon;
+                const active =
+                  clientRoute === item.id ||
+                  (item.id === 'explore' && clientRoute === 'provider-detail');
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => navigateClient(item.id)}
+                    className={`relative h-full px-3.5 inline-flex items-center gap-2 text-[13px] whitespace-nowrap transition-colors ${
+                      active
+                        ? 'text-[#351923] font-semibold'
+                        : 'text-[#6E5C67] font-medium hover:text-[#351923]'
+                    }`}
+                  >
+                    <Icon className={`w-4 h-4 ${active ? 'text-[#C13F69]' : 'text-[#96838E]'}`} />
+                    <span>{item.label}</span>
+                    {Boolean(item.badge && item.badge > 0) && (
+                      <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-semibold inline-flex items-center justify-center tabular-nums">
+                        {item.badge}
+                      </span>
+                    )}
+                    {active && (
+                      <motion.span
+                        layoutId="cherry-top-nav-underline"
+                        transition={{ type: 'spring', stiffness: 460, damping: 36 }}
+                        className="absolute bottom-0 left-3 right-3 h-[2.5px] rounded-t-full bg-[#C13F69]"
+                      />
+                    )}
+                  </button>
+                );
+              })}
+
+            {role === 'provider' &&
+              [
+                { id: 'dashboard' as ProviderRoute, label: 'Dashboard', icon: LayoutDashboard, badge: 0 },
+                { id: 'requests' as ProviderRoute, label: 'Requests', icon: Inbox, badge: pendingProviderRequestsCount },
+                { id: 'bookings' as ProviderRoute, label: 'Bookings', icon: CalendarCheck, badge: 0 },
+                { id: 'messages' as ProviderRoute, label: 'Messages', icon: MessageCircle, badge: unreadProviderMessages },
+              ].map((item) => {
+                const Icon = item.icon;
+                const active = providerRoute === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => navigateProvider(item.id)}
+                    className={`relative h-full px-3.5 inline-flex items-center gap-2 text-[13px] whitespace-nowrap transition-colors ${
+                      active
+                        ? 'text-[#351923] font-semibold'
+                        : 'text-[#6E5C67] font-medium hover:text-[#351923]'
+                    }`}
+                  >
+                    <Icon className={`w-4 h-4 ${active ? 'text-[#C13F69]' : 'text-[#96838E]'}`} />
+                    <span>{item.label}</span>
+                    {item.badge > 0 && (
+                      <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-semibold inline-flex items-center justify-center tabular-nums">
+                        {item.badge}
+                      </span>
+                    )}
+                    {active && (
+                      <motion.span
+                        layoutId="cherry-top-nav-underline"
+                        transition={{ type: 'spring', stiffness: 460, damping: 36 }}
+                        className="absolute bottom-0 left-3 right-3 h-[2.5px] rounded-t-full bg-[#C13F69]"
+                      />
+                    )}
+                  </button>
+                );
+              })}
+
+            {role === 'admin' &&
+              [
+                { id: 'overview' as AdminRoute, label: 'Overview', icon: LayoutDashboard, badge: 0 },
+                { id: 'providers' as AdminRoute, label: 'Companions', icon: UserCheck, badge: pendingAdminVerificationsCount },
+                { id: 'reports' as AdminRoute, label: 'Reports', icon: ShieldAlert, badge: openAdminReportsCount },
+                { id: 'revenue' as AdminRoute, label: 'Escrow', icon: Coins, badge: 0 },
+              ].map((item) => {
+                const Icon = item.icon;
+                const active = adminRoute === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => navigateAdmin(item.id)}
+                    className={`relative h-full px-3.5 inline-flex items-center gap-2 text-[13px] whitespace-nowrap transition-colors ${
+                      active
+                        ? 'text-[#351923] font-semibold'
+                        : 'text-[#6E5C67] font-medium hover:text-[#351923]'
+                    }`}
+                  >
+                    <Icon className={`w-4 h-4 ${active ? 'text-[#C13F69]' : 'text-[#96838E]'}`} />
+                    <span>{item.label}</span>
+                    {item.badge > 0 && (
+                      <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#C13F69] text-white text-[10px] font-semibold inline-flex items-center justify-center tabular-nums">
+                        {item.badge}
+                      </span>
+                    )}
+                    {active && (
+                      <motion.span
+                        layoutId="cherry-top-nav-underline"
+                        transition={{ type: 'spring', stiffness: 460, damping: 36 }}
+                        className="absolute bottom-0 left-3 right-3 h-[2.5px] rounded-t-full bg-[#C13F69]"
+                      />
+                    )}
+                  </button>
+                );
+              })}
+          </nav>
+
           {/* Right actions */}
           <div className="flex items-center gap-1 sm:gap-2 shrink-0">
             <div
               title={cityLabel}
               aria-label={`Location: ${cityLabel}`}
-              className="hidden sm:inline-flex h-8 sm:h-9 items-center gap-1.5 rounded-full border border-[#EEE6E9] bg-[#FAF6F8] px-3 text-[11px] font-medium text-[#6B5362]"
+              className="hidden sm:inline-flex h-8 sm:h-9 items-center gap-1.5 px-2.5 text-[11px] font-medium text-[#6B5362]"
             >
               <MapPin className="h-3.5 w-3.5 shrink-0 text-[#C13F69]" />
               <span className="truncate">{cityName}</span>
-              <span className="hidden md:inline shrink-0 text-[#9B8D94]">· Kenya</span>
             </div>
 
             {isSystemAdmin && (
@@ -559,19 +716,157 @@ export function AppShell({ children }: AppShellProps) {
               </button>
             )}
 
-            <div className="hidden lg:flex min-w-0 items-center gap-2.5 border-l border-[#EEE6E9] pl-3.5">
-              <SafeImage
-                src={avatarSrc}
-                alt={displayName}
-                fallbackName={displayName}
-                className="h-9 w-9 shrink-0 rounded-full ring-1 ring-[#EEE6E9]"
-              />
-              <div className="min-w-0 max-w-[150px]">
-                <p className="truncate text-xs font-semibold text-[#351923]">{displayName}</p>
-                <p className="truncate text-[10px] text-[#8D8187]">
-                  {role === 'provider' ? activeProvider?.isOnline ? 'Available now' : 'Currently offline' : role === 'client' ? 'Cherry member' : 'Administrator'}
-                </p>
-              </div>
+            {/* Interactive Desktop Account Dropdown */}
+            <div ref={accountMenuRef} className="hidden lg:block relative pl-2.5 ml-0.5 border-l border-[#EEE6E9]">
+              <button
+                type="button"
+                onClick={() => setAccountMenuOpen((v) => !v)}
+                aria-expanded={accountMenuOpen}
+                aria-haspopup="menu"
+                className="flex min-w-0 items-center gap-2.5 rounded-xl py-1 px-2 hover:bg-[#FAF6F8] transition-colors focus:outline-none focus:ring-2 focus:ring-[#C13F69]/25"
+              >
+                <SafeImage
+                  src={avatarSrc}
+                  alt={displayName}
+                  fallbackName={displayName}
+                  className="h-9 w-9 shrink-0 rounded-full ring-1 ring-[#EEE6E9]"
+                />
+                <div className="min-w-0 max-w-[138px] text-left">
+                  <p className="truncate text-xs font-semibold text-[#351923]">{displayName}</p>
+                  <p className="truncate text-[10px] text-[#8D8187]">
+                    {role === 'provider' ? (activeProvider?.isOnline ? 'Available now' : 'Currently offline') : role === 'client' ? 'Cherry member' : 'Administrator'}
+                  </p>
+                </div>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 text-[#8D8187] transition-transform duration-150 ${
+                    accountMenuOpen ? 'rotate-180 text-[#C13F69]' : ''
+                  }`}
+                />
+              </button>
+
+              <AnimatePresence>
+                {accountMenuOpen && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 6, scale: 0.98 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: 4, scale: 0.98 }}
+                    transition={{ duration: 0.15, ease: 'easeOut' }}
+                    role="menu"
+                    className="absolute right-0 mt-2 w-60 rounded-2xl border border-[#EEE6E9] bg-white shadow-[0_14px_40px_rgba(37,19,31,0.12)] py-2 z-50 overflow-hidden"
+                  >
+                    <div className="px-4 py-2.5 border-b border-[#F3ECEF]">
+                      <p className="text-sm font-semibold text-[#351923] truncate">{displayName}</p>
+                      <p className="text-xs text-[#8D8187] truncate">{userAccount?.email || subtitle}</p>
+                    </div>
+
+                    <div className="py-1.5">
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setAccountMenuOpen(false);
+                          if (role === 'client') navigateClient('profile');
+                          else if (role === 'provider') navigateProvider('profile');
+                          else navigateAdmin('overview');
+                        }}
+                        className="w-full px-4 py-2 text-left text-xs font-medium text-[#351923] hover:bg-[#FAF6F8] flex items-center gap-2.5 transition-colors"
+                      >
+                        <User className="w-4 h-4 text-[#8D8187]" />
+                        <span>{isAdmin ? 'Admin overview' : 'Account & profile'}</span>
+                      </button>
+
+                      {!isAdmin && (
+                        <>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setAccountMenuOpen(false);
+                              if (role === 'client') navigateClient('messages');
+                              else navigateProvider('messages');
+                            }}
+                            className="w-full px-4 py-2 text-left text-xs font-medium text-[#351923] hover:bg-[#FAF6F8] flex items-center justify-between transition-colors"
+                          >
+                            <span className="flex items-center gap-2.5">
+                              <MessageCircle className="w-4 h-4 text-[#8D8187]" />
+                              <span>Messages</span>
+                            </span>
+                            {(role === 'client' ? unreadClientMessages : unreadProviderMessages) > 0 && (
+                              <span className="text-[11px] font-semibold text-[#C13F69] tabular-nums">
+                                {role === 'client' ? unreadClientMessages : unreadProviderMessages}
+                              </span>
+                            )}
+                          </button>
+
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setAccountMenuOpen(false);
+                              if (role === 'client') navigateClient('notifications');
+                              else navigateProvider('notifications');
+                            }}
+                            className="w-full px-4 py-2 text-left text-xs font-medium text-[#351923] hover:bg-[#FAF6F8] flex items-center justify-between transition-colors"
+                          >
+                            <span className="flex items-center gap-2.5">
+                              <Bell className="w-4 h-4 text-[#8D8187]" />
+                              <span>Notifications</span>
+                            </span>
+                            {unreadNotifs > 0 && (
+                              <span className="text-[11px] font-semibold text-[#C13F69] tabular-nums">
+                                {unreadNotifs}
+                              </span>
+                            )}
+                          </button>
+                        </>
+                      )}
+
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setAccountMenuOpen(false);
+                          setEmergencyModalOpen(true);
+                        }}
+                        className="w-full px-4 py-2 text-left text-xs font-medium text-[#351923] hover:bg-[#FAF6F8] flex items-center gap-2.5 transition-colors"
+                      >
+                        <Shield className="w-4 h-4 text-[#8D8187]" />
+                        <span>Safety center</span>
+                      </button>
+
+                      {isSystemAdmin && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setAccountMenuOpen(false);
+                            setAdminMode(!isAdmin);
+                          }}
+                          className="w-full px-4 py-2 text-left text-xs font-medium text-[#9F3154] hover:bg-[#FFF5F8] flex items-center gap-2.5 transition-colors"
+                        >
+                          <ShieldCheck className="w-4 h-4" />
+                          <span>{isAdmin ? 'Exit admin console' : 'Open admin console'}</span>
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="border-t border-[#F3ECEF] pt-1.5">
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setAccountMenuOpen(false);
+                          requestSignOut();
+                        }}
+                        className="w-full px-4 py-2 text-left text-xs font-semibold text-[#B4233C] hover:bg-[#FFF1F3] flex items-center gap-2.5 transition-colors"
+                      >
+                        <LogOut className="w-4 h-4" />
+                        <span>Sign out</span>
+                      </button>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </div>
 
             <button
