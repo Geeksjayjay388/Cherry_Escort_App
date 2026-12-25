@@ -53,29 +53,93 @@ export async function clearCorruptSupabaseSession(
   }
 }
 
-async function syncNativeAutoRefresh(authClient: ReturnType<typeof createClient<any>>, active: boolean) {
-  if (!active) {
-    await authClient.auth.stopAutoRefresh().catch(() => {});
-    return;
-  }
-  try {
-    const { data, error } = await authClient.auth.getSession();
-    if (error || (data.session && !data.session.refresh_token)) {
-      if (isInvalidRefreshTokenError(error) || (data.session && !data.session.refresh_token)) {
-        await clearCorruptSupabaseSession(authClient);
+const memoryFallbackStorage = new Map<string, string>();
+
+const safeStorage = {
+  getItem: (key: string): string | null => {
+    try {
+      const storage = globalThis.localStorage;
+      if (storage && typeof storage.getItem === 'function') {
+        const value = storage.getItem(key);
+        if (value !== null) memoryFallbackStorage.set(key, value);
+        return value;
       }
-      return;
+    } catch (err) {
+      console.warn('Supabase storage getItem failed; using fallback.', err);
     }
-    if (data.session?.refresh_token) {
-      await authClient.auth.startAutoRefresh();
-    } else {
-      await authClient.auth.stopAutoRefresh().catch(() => {});
+    return memoryFallbackStorage.get(key) ?? null;
+  },
+  setItem: (key: string, value: string): void => {
+    memoryFallbackStorage.set(key, value);
+    try {
+      const storage = globalThis.localStorage;
+      if (storage && typeof storage.setItem === 'function') {
+        storage.setItem(key, value);
+      }
+    } catch (err) {
+      console.warn('Supabase storage setItem failed; keeping in memory.', err);
     }
-  } catch (err) {
-    if (isInvalidRefreshTokenError(err)) {
-      await clearCorruptSupabaseSession(authClient);
+  },
+  removeItem: (key: string): void => {
+    memoryFallbackStorage.delete(key);
+    try {
+      const storage = globalThis.localStorage;
+      if (storage && typeof storage.removeItem === 'function') {
+        storage.removeItem(key);
+      }
+    } catch (err) {
+      console.warn('Supabase storage removeItem failed.', err);
     }
+  },
+};
+
+let refreshSyncPromise: Promise<void> | null = null;
+let pendingActiveState: boolean | null = null;
+
+async function syncNativeAutoRefresh(authClient: ReturnType<typeof createClient<any>>, active: boolean) {
+  pendingActiveState = active;
+  if (refreshSyncPromise) {
+    return refreshSyncPromise;
   }
+
+  refreshSyncPromise = (async () => {
+    while (pendingActiveState !== null) {
+      const targetActive = pendingActiveState;
+      pendingActiveState = null;
+
+      if (!targetActive) {
+        try {
+          await authClient.auth.stopAutoRefresh();
+        } catch {
+          // Ignore teardown errors when app enters background
+        }
+        continue;
+      }
+
+      try {
+        const { data, error } = await authClient.auth.getSession();
+        if (error || (data.session && !data.session.refresh_token)) {
+          if (isInvalidRefreshTokenError(error) || (data.session && !data.session.refresh_token)) {
+            await clearCorruptSupabaseSession(authClient);
+          }
+          continue;
+        }
+        if (data.session?.refresh_token) {
+          await authClient.auth.startAutoRefresh();
+        } else {
+          await authClient.auth.stopAutoRefresh().catch(() => {});
+        }
+      } catch (err) {
+        if (isInvalidRefreshTokenError(err)) {
+          await clearCorruptSupabaseSession(authClient);
+        }
+      }
+    }
+  })().finally(() => {
+    refreshSyncPromise = null;
+  });
+
+  return refreshSyncPromise;
 }
 
 // Keep one client and one lifecycle listener during Expo Fast Refresh. Creating
@@ -85,7 +149,7 @@ if (runtime.__cherrySupabase === undefined) {
   runtime.__cherrySupabase = isSupabaseConfigured
     ? createClient(url, anonKey, {
       auth: {
-        storage: globalThis.localStorage,
+        storage: safeStorage,
         // Browsers manage tab visibility themselves. Native refresh is managed
         // below from AppState so there is only one active ticker.
         autoRefreshToken: Platform.OS === 'web',

@@ -187,7 +187,7 @@ export function ClientBookingsScreen() {
       ) : (
         <View style={{ gap: 14 }}>
           {activeList.map((bk) => {
-            const meta = BOOKING_STATUS_META[bk.status];
+            const meta = BOOKING_STATUS_META[bk.status] ?? BOOKING_STATUS_META.pending;
             const canCancel = ['pending', 'accepted', 'confirmed'].includes(bk.status);
             const verified = providers.some(
               (p) => p.id === bk.providerId && p.verificationStatus === 'verified'
@@ -384,11 +384,11 @@ export function ClientBookingsScreen() {
                       style={{
                         fontSize: 12,
                         fontWeight: '600',
-                        color: BOOKING_STATUS_META[detailBooking.status].color,
+                        color: (BOOKING_STATUS_META[detailBooking.status] ?? BOOKING_STATUS_META.pending).color,
                       }}
                     >
-                      {BOOKING_STATUS_META[detailBooking.status].label} —{' '}
-                      {BOOKING_STATUS_META[detailBooking.status].description}
+                      {(BOOKING_STATUS_META[detailBooking.status] ?? BOOKING_STATUS_META.pending).label} —{' '}
+                      {(BOOKING_STATUS_META[detailBooking.status] ?? BOOKING_STATUS_META.pending).description}
                     </Text>
                   </View>
                   <Pressable onPress={() => setSelectedBookingId(null)} style={styles.closeBtn}>

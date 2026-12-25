@@ -469,10 +469,10 @@ export function ClientProfileScreen() {
                       <Text
                         style={[
                           styles.historyStatus,
-                          { color: BOOKING_STATUS_META[bk.status].color },
+                          { color: (BOOKING_STATUS_META[bk.status] ?? BOOKING_STATUS_META.pending).color },
                         ]}
                       >
-                        {BOOKING_STATUS_META[bk.status].label}
+                        {(BOOKING_STATUS_META[bk.status] ?? BOOKING_STATUS_META.pending).label}
                       </Text>
                     </View>
                   </View>

@@ -991,7 +991,7 @@ export function AdminDashboardScreen() {
             </View>
           ) : (
             filteredBookings.map((bk) => {
-              const meta = BOOKING_STATUS_META[bk.status];
+              const meta = BOOKING_STATUS_META[bk.status] ?? BOOKING_STATUS_META.pending;
               return (
                 <View key={bk.id} style={styles.entityCard}>
                   <View style={styles.entityTopRow}>

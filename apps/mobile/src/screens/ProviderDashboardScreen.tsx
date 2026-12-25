@@ -79,7 +79,16 @@ export function ProviderDashboardScreen({
     () =>
       activeProvider
         ? calculateProfileCompletion(activeProvider, { payoutAccount })
-        : calculateProfileCompletion(null),
+        : {
+            percent: 0,
+            isComplete: false,
+            completedCount: 0,
+            totalCount: 9,
+            missing: [],
+            missingChecks: [],
+            checks: [],
+            firstIncompleteSection: 'photos' as const,
+          },
     [activeProvider, payoutAccount]
   );
 
@@ -339,7 +348,9 @@ export function ProviderDashboardScreen({
             <Pressable onPress={() => navigateProvider('profile')} style={styles.glassStat}>
               <Text style={styles.glassStatLabel}>RATING</Text>
               <View style={styles.glassRatingRow}>
-                <Text style={styles.glassStatVal}>{activeProvider.rating.toFixed(1)}</Text>
+                <Text style={styles.glassStatVal}>
+                  {Number.isFinite(activeProvider.rating) ? activeProvider.rating.toFixed(1) : '0.0'}
+                </Text>
                 <Star size={13} color="#FF8DB7" fill="#FF8DB7" />
               </View>
             </Pressable>
@@ -512,12 +523,14 @@ export function ProviderDashboardScreen({
             <Text style={styles.bentoSub}>Your profile performance</Text>
             <View style={styles.viewsRow}>
               <Text style={styles.bentoValue}>
-                {activeProvider.profileViews.toLocaleString()}
+                {Number(activeProvider.profileViews || 0).toLocaleString()}
               </Text>
               <View style={styles.viewsDivider} />
               <View style={styles.viewsStarRow}>
                 <Star size={14} color="#E84D8A" fill="#E84D8A" />
-                <Text style={styles.viewsRatingNum}>{activeProvider.rating.toFixed(1)}</Text>
+                <Text style={styles.viewsRatingNum}>
+                  {Number.isFinite(activeProvider.rating) ? activeProvider.rating.toFixed(1) : '0.0'}
+                </Text>
               </View>
             </View>
             <View style={styles.bentoFooterRow}>
@@ -747,8 +760,13 @@ export function ProviderDashboardScreen({
                   </Text>
                   <Text style={styles.listRowSub}>
                     {formatDate(bk.date)} · {formatTime12h(bk.time)} · {bk.durationHours} hrs ·{' '}
-                    <Text style={{ color: BOOKING_STATUS_META[bk.status].color, fontWeight: '700' }}>
-                      {BOOKING_STATUS_META[bk.status].label}
+                    <Text
+                      style={{
+                        color: (BOOKING_STATUS_META[bk.status] ?? BOOKING_STATUS_META.pending).color,
+                        fontWeight: '700',
+                      }}
+                    >
+                      {(BOOKING_STATUS_META[bk.status] ?? BOOKING_STATUS_META.pending).label}
                     </Text>
                   </Text>
                 </View>

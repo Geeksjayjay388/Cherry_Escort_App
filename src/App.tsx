@@ -257,6 +257,46 @@ function CherryRouter() {
   );
 }
 
+class CherryWebErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  { hasError: boolean }
+> {
+  state = { hasError: false };
+
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+
+  componentDidCatch(error: unknown, info: React.ErrorInfo) {
+    console.error('Cherry web runtime error caught by boundary:', error, info?.componentStack);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="min-h-screen bg-[#FAF9FA] flex items-center justify-center px-6">
+          <div className="w-full max-w-sm rounded-2xl border border-[#EEE6E9] bg-white p-7 text-center shadow-[0_20px_60px_rgba(37,19,31,0.08)]">
+            <h1 className="font-display text-xl font-semibold text-[#351923]">
+              Something went wrong
+            </h1>
+            <p className="mt-2 text-sm leading-relaxed text-[#6E6268]">
+              Cherry hit an unexpected error. Reload the page to continue where you left off.
+            </p>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="mt-5 inline-flex h-11 w-full items-center justify-center rounded-xl bg-[#C13F69] hover:bg-[#9F3154] px-5 text-sm font-semibold text-white transition-colors"
+            >
+              Reload Cherry
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export default function App() {
   const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState(false);
 
@@ -267,7 +307,7 @@ export default function App() {
   }, []);
 
   return (
-    <>
+    <CherryWebErrorBoundary>
       {mapsQuotaExceeded && (
         <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
           <span>
@@ -291,6 +331,6 @@ export default function App() {
           </CherryProvider>
         </MotionConfig>
       </Suspense>
-    </>
+    </CherryWebErrorBoundary>
   );
 }

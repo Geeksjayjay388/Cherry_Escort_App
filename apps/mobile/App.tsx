@@ -5,6 +5,7 @@ import {
   Easing,
   Image,
   PanResponder,
+  Pressable,
   StatusBar,
   StyleSheet,
   Text,
@@ -455,12 +456,63 @@ function CherryRootRouter() {
   );
 }
 
+interface ErrorBoundaryState {
+  hasError: boolean;
+  message: string;
+}
+
+class CherryErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  ErrorBoundaryState
+> {
+  state: ErrorBoundaryState = { hasError: false, message: '' };
+
+  static getDerivedStateFromError(error: unknown): ErrorBoundaryState {
+    const message =
+      error instanceof Error ? error.message : 'An unexpected error occurred.';
+    return { hasError: true, message };
+  }
+
+  componentDidCatch(error: unknown, info: React.ErrorInfo) {
+    console.error('Cherry mobile runtime error caught by boundary:', error, info?.componentStack);
+  }
+
+  handleRetry = () => {
+    this.setState({ hasError: false, message: '' });
+  };
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <SafeAreaView style={styles.configScreen}>
+          <StatusBar barStyle="dark-content" />
+          <Image
+            source={require('./assets/cherry.png')}
+            style={styles.configLogo}
+            resizeMode="contain"
+          />
+          <Text style={styles.configTitle}>Something went wrong</Text>
+          <Text style={styles.configDesc}>
+            Cherry ran into an unexpected hiccup. Tap below to recover without losing your account session.
+          </Text>
+          <Pressable onPress={this.handleRetry} style={styles.errorRetryBtn}>
+            <Text style={styles.errorRetryText}>Try Again</Text>
+          </Pressable>
+        </SafeAreaView>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export default function App() {
   return (
     <SafeAreaProvider>
-      <MobileCherryProvider>
-        <CherryRootRouter />
-      </MobileCherryProvider>
+      <CherryErrorBoundary>
+        <MobileCherryProvider>
+          <CherryRootRouter />
+        </MobileCherryProvider>
+      </CherryErrorBoundary>
     </SafeAreaProvider>
   );
 }
@@ -506,5 +558,19 @@ const styles = StyleSheet.create({
     color: C.muted,
     textAlign: 'center',
     lineHeight: 20,
+  },
+  errorRetryBtn: {
+    marginTop: 8,
+    height: 44,
+    paddingHorizontal: 28,
+    borderRadius: 14,
+    backgroundColor: C.roseButton,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  errorRetryText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '700',
   },
 });

@@ -105,8 +105,9 @@ export function generateRefCode(): string {
   return `CHR-${num}`;
 }
 
-export function getPrimaryPhoto(provider: ProviderProfile): string | undefined {
-  const primary = provider.photos.find((p) => p.isPrimary);
+export function getPrimaryPhoto(provider?: ProviderProfile | null): string | undefined {
+  if (!provider || !Array.isArray(provider.photos)) return undefined;
+  const primary = provider.photos.find((p) => p?.isPrimary && Boolean(p?.url));
   return primary?.url ?? provider.photos[0]?.url;
 }
 
@@ -158,26 +159,43 @@ export function normalizeWeeklyAvailability(availability?: AvailabilityDay[]): A
 }
 
 export function calculateProfileCompletion(
-  provider: ProviderProfile,
+  provider?: ProviderProfile | null,
   options?: { payoutAccount?: ProviderPayoutAccount | null; includePayoutCheck?: boolean }
 ): ProfileCompletionResult {
   const includePayoutCheck = options?.includePayoutCheck !== false;
+  if (!provider) {
+    return {
+      percent: 0,
+      isComplete: false,
+      completedCount: 0,
+      totalCount: includePayoutCheck ? 9 : 8,
+      missing: [],
+      missingChecks: [],
+      checks: [],
+      firstIncompleteSection: 'photos',
+    };
+  }
   const payoutDigits = (options?.payoutAccount?.mpesaPhone ?? '').replace(/\D/g, '');
+  const photos = Array.isArray(provider.photos) ? provider.photos : [];
+  const serviceAreas = Array.isArray(provider.serviceAreas) ? provider.serviceAreas : [];
+  const languages = Array.isArray(provider.languages) ? provider.languages : [];
+  const boundaries = Array.isArray(provider.boundaries) ? provider.boundaries : [];
+  const availability = Array.isArray(provider.availability) ? provider.availability : [];
 
-  const validPhotos = provider.photos.filter((photo) => Boolean(photo.url?.trim()));
-  const hasPrimaryPhoto = provider.photos.some((photo) => photo.isPrimary && Boolean(photo.url?.trim()));
+  const validPhotos = photos.filter((photo) => Boolean(photo?.url?.trim()));
+  const hasPrimaryPhoto = photos.some((photo) => photo?.isPrimary && Boolean(photo?.url?.trim()));
   const hasGalleryPhotos = validPhotos.length >= 2;
   const hasBasics =
-    provider.displayName.trim().length >= 2 &&
+    (provider.displayName ?? '').trim().length >= 2 &&
     Number(provider.age || 0) >= 18 &&
-    Boolean(provider.neighborhood.trim()) &&
-    provider.serviceAreas.some((area) => Boolean(area.trim()));
-  const hasBio = Boolean(provider.shortBio.trim());
+    Boolean((provider.neighborhood ?? '').trim()) &&
+    serviceAreas.some((area) => Boolean(area?.trim()));
+  const hasBio = Boolean((provider.shortBio ?? '').trim());
   const hasRate = Number.isFinite(provider.startingPriceKes) && provider.startingPriceKes > 0;
-  const hasLanguages = provider.languages.some((lang) => Boolean(lang.trim()));
-  const hasBoundaries = provider.boundaries.some((boundary) => Boolean(boundary.trim()));
-  const hasAvailability = provider.availability.some(
-    (day) => day.enabled && Array.isArray(day.slots) && day.slots.length > 0
+  const hasLanguages = languages.some((lang) => Boolean(lang?.trim()));
+  const hasBoundaries = boundaries.some((boundary) => Boolean(boundary?.trim()));
+  const hasAvailability = availability.some(
+    (day) => day?.enabled && Array.isArray(day.slots) && day.slots.length > 0
   );
 
   const checks: ProfileCompletionCheck[] = [

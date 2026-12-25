@@ -158,7 +158,7 @@ export function ProviderBookingsScreen() {
       ) : (
         <View style={{ gap: 14 }}>
           {activeList.map((bk) => {
-            const meta = BOOKING_STATUS_META[bk.status];
+            const meta = BOOKING_STATUS_META[bk.status] ?? BOOKING_STATUS_META.pending;
             return (
               <View key={bk.id} style={styles.card}>
                 <View style={styles.cardTop}>

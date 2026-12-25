@@ -827,7 +827,9 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
         }
       )
       .subscribe();
-    const statusRefresh = window.setInterval(() => void refreshUser(), 30_000);
+    const statusRefresh = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void refreshUser();
+    }, 30_000);
     const refreshWhenVisible = () => {
       if (document.visibilityState === 'visible') {
         void refreshUser();
@@ -860,7 +862,9 @@ export function SupabaseCherryProvider({ children }: { children: React.ReactNode
 
     const updateLastSeen = () => {
       if (document.visibilityState !== 'visible') return;
-      void sb.from('users').update({ last_seen_at: new Date().toISOString() }).eq('id', uid);
+      void Promise.resolve(
+        sb.from('users').update({ last_seen_at: new Date().toISOString() }).eq('id', uid)
+      ).catch(() => {});
     };
     updateLastSeen();
     const interval = window.setInterval(updateLastSeen, 60_000);

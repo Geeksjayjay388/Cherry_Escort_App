@@ -68,19 +68,23 @@ import {
 } from '../utils/format';
 import { recordMissedCallInChat } from '../utils/missedCallLog';
 
-Notifications.setNotificationHandler({
-  handleNotification: async (notification) => {
-    const foregroundCall =
-      AppState.currentState === 'active' &&
-      ['call', 'call_status'].includes(String(notification.request.content.data?.type || ''));
-    return {
-      shouldShowBanner: !foregroundCall,
-      shouldShowList: !foregroundCall,
-      shouldPlaySound: !foregroundCall,
-      shouldSetBadge: true,
-    };
-  },
-});
+try {
+  Notifications.setNotificationHandler({
+    handleNotification: async (notification) => {
+      const foregroundCall =
+        AppState.currentState === 'active' &&
+        ['call', 'call_status'].includes(String(notification.request.content.data?.type || ''));
+      return {
+        shouldShowBanner: !foregroundCall,
+        shouldShowList: !foregroundCall,
+        shouldPlaySound: !foregroundCall,
+        shouldSetBadge: true,
+      };
+    },
+  });
+} catch (err) {
+  console.warn('Could not register notification handler.', err);
+}
 
 // Android 8+ notification channels are immutable once created, so define every
 // channel once with its final importance, sound, vibration, and lockscreen settings.
@@ -1272,9 +1276,11 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
       void completeOAuthCallbackUrl(url);
     });
 
-    void Linking.getInitialURL().then((initial) => {
-      if (initial) void completeOAuthCallbackUrl(initial);
-    });
+    void Linking.getInitialURL()
+      .then((initial) => {
+        if (initial) void completeOAuthCallbackUrl(initial);
+      })
+      .catch(() => {});
 
     return () => {
       active = false;
@@ -1289,17 +1295,24 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
     const uid = firebaseUser.uid;
 
     const refreshUser = async () => {
-      const { data } = await sb.from('users').select('*').eq('id', uid).maybeSingle();
-      if (data) {
-        const profile = mapUserRow(data);
-        setUserAccount(profile);
-        setCurrencyState(profile.preferredCurrency);
+      try {
+        const { data } = await sb.from('users').select('*').eq('id', uid).maybeSingle();
+        if (data) {
+          const profile = mapUserRow(data);
+          setUserAccount(profile);
+          setCurrencyState(profile.preferredCurrency);
+        }
+      } catch {
+        // Transient network failure on resume/background; ignore cleanly.
       }
     };
 
     const updateLastSeen = () => {
       if (userAccount?.accountStatus === 'suspended') return;
-      void sb.from('users').update({ last_seen_at: new Date().toISOString() }).eq('id', uid);
+      if (appStateRef.current !== 'active') return;
+      void Promise.resolve(
+        sb.from('users').update({ last_seen_at: new Date().toISOString() }).eq('id', uid)
+      ).catch(() => {});
     };
 
     updateLastSeen();
@@ -1316,6 +1329,7 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
       .subscribe();
 
     const interval = setInterval(() => {
+      if (appStateRef.current !== 'active') return;
       void refreshUser();
       updateLastSeen();
     }, 45_000);
@@ -1352,6 +1366,8 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
       if (!error && data) {
         setProviders(data.map(mapProviderRow));
       }
+    } catch {
+      // Transient network error while resuming/backgrounding
     } finally {
       setProvidersLoaded(true);
     }
@@ -1387,6 +1403,8 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
               .limit(100);
       const { data, error } = await req;
       if (!error && data) setBookings(data.map(mapBookingRow));
+    } catch {
+      // Transient network error while resuming/backgrounding
     } finally {
       setBookingsLoaded(true);
     }
@@ -1418,6 +1436,8 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
         .order('updated_at', { ascending: false })
         .limit(60);
       if (!error && data) setConversations(data.map(mapConversationRow));
+    } catch {
+      // Transient network error while resuming/backgrounding
     } finally {
       setConversationsLoaded(true);
     }
@@ -1437,20 +1457,28 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
     };
   }, [sb, authReady, firebaseUser?.uid, needsOnboarding, refreshConversations]);
 
-  // Chat Last Seen RPC
-  useEffect(() => {
-    if (!sb || !firebaseUser?.uid || conversations.length === 0) return;
-    const uid = firebaseUser.uid;
-    const otherIds = Array.from(
+  // Chat Last Seen RPC — keyed on a stable ID string so message updates do not churn the interval
+  const chatLastSeenIdsKey = useMemo(() => {
+    const uid = firebaseUser?.uid;
+    if (!uid || conversations.length === 0) return '';
+    return Array.from(
       new Set(
         conversations
           .map((c) => (c.clientId === uid ? c.providerOwnerUid : c.clientId))
           .filter(Boolean)
       )
-    );
+    )
+      .sort()
+      .join(',');
+  }, [firebaseUser?.uid, conversations]);
+
+  useEffect(() => {
+    if (!sb || !firebaseUser?.uid || !chatLastSeenIdsKey) return;
+    const otherIds = chatLastSeenIdsKey.split(',').filter(Boolean);
     if (otherIds.length === 0) return;
 
     const refreshLastSeen = async () => {
+      if (appStateRef.current !== 'active') return;
       try {
         const { data, error } = await sb.rpc('get_chat_last_seen', { target_ids: otherIds });
         if (!error && Array.isArray(data)) {
@@ -1462,14 +1490,14 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
           setChatLastSeenMap(map);
         }
       } catch {
-        // Ignore if RPC not present
+        // Ignore if RPC not present or offline
       }
     };
 
     void refreshLastSeen();
     const t = setInterval(() => void refreshLastSeen(), 40_000);
     return () => clearInterval(t);
-  }, [sb, firebaseUser?.uid, conversations]);
+  }, [sb, firebaseUser?.uid, chatLastSeenIdsKey]);
 
   // Active Messages
   const refreshActiveMessages = useCallback(async () => {
@@ -1478,17 +1506,21 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
       setActiveMessagesLoaded(false);
       return;
     }
-    const { data, error } = await sb
-      .from('messages')
-      .select('*')
-      .eq('conversation_id', activeConversationId)
-      .order('created_at', { ascending: false })
-      .limit(80);
-    if (!error && data) {
-      const messages = data.slice().reverse().map(mapMessageRow);
-      activeMessageCacheRef.current[activeConversationId] = messages;
-      setActiveMessages(messages);
-      setActiveMessagesLoaded(true);
+    try {
+      const { data, error } = await sb
+        .from('messages')
+        .select('*')
+        .eq('conversation_id', activeConversationId)
+        .order('created_at', { ascending: false })
+        .limit(80);
+      if (!error && data) {
+        const messages = data.slice().reverse().map(mapMessageRow);
+        activeMessageCacheRef.current[activeConversationId] = messages;
+        setActiveMessages(messages);
+        setActiveMessagesLoaded(true);
+      }
+    } catch {
+      // Transient network error while resuming/backgrounding
     }
   }, [sb, activeConversationId]);
 
@@ -1526,17 +1558,21 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
   const refreshPaymentRequests = useCallback(async () => {
     if (!sb || !firebaseUser?.uid) return;
     const uid = firebaseUser.uid;
-    const req =
-      isSystemAdmin && adminViewActive
-        ? sb.from('payment_requests').select('*').order('created_at', { ascending: false }).limit(100)
-        : sb
-            .from('payment_requests')
-            .select('*')
-            .or(`client_id.eq.${uid},provider_owner_uid.eq.${uid}`)
-            .order('created_at', { ascending: false })
-            .limit(100);
-    const { data, error } = await req;
-    if (!error && data) setPaymentRequests(data.map(mapPaymentRequestRow));
+    try {
+      const req =
+        isSystemAdmin && adminViewActive
+          ? sb.from('payment_requests').select('*').order('created_at', { ascending: false }).limit(100)
+          : sb
+              .from('payment_requests')
+              .select('*')
+              .or(`client_id.eq.${uid},provider_owner_uid.eq.${uid}`)
+              .order('created_at', { ascending: false })
+              .limit(100);
+      const { data, error } = await req;
+      if (!error && data) setPaymentRequests(data.map(mapPaymentRequestRow));
+    } catch {
+      // Transient network error while resuming/backgrounding
+    }
   }, [sb, firebaseUser?.uid, isSystemAdmin, adminViewActive]);
 
   useEffect(() => {
@@ -1556,24 +1592,28 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
   // Provider Payout Account (for companion onboarding checklist & payouts)
   const refreshPayoutAccount = useCallback(async () => {
     if (!sb || !firebaseUser?.uid || activeRole !== 'provider') return;
-    const { data } = await sb
-      .from('provider_payout_accounts')
-      .select('*')
-      .eq('user_id', firebaseUser.uid)
-      .maybeSingle();
-    if (data) {
-      setPayoutAccount({
-        id: String(data.id || ''),
-        providerId: String(data.provider_id || ''),
-        userId: String(data.user_id || ''),
-        mpesaPhone: String(data.mpesa_phone || ''),
-        accountName: String(data.account_name || ''),
-        verified: Boolean(data.verified),
-        createdAt: String(data.created_at || ''),
-        updatedAt: String(data.updated_at || ''),
-      });
-    } else {
-      setPayoutAccount(null);
+    try {
+      const { data } = await sb
+        .from('provider_payout_accounts')
+        .select('*')
+        .eq('user_id', firebaseUser.uid)
+        .maybeSingle();
+      if (data) {
+        setPayoutAccount({
+          id: String(data.id || ''),
+          providerId: String(data.provider_id || ''),
+          userId: String(data.user_id || ''),
+          mpesaPhone: String(data.mpesa_phone || ''),
+          accountName: String(data.account_name || ''),
+          verified: Boolean(data.verified),
+          createdAt: String(data.created_at || ''),
+          updatedAt: String(data.updated_at || ''),
+        });
+      } else {
+        setPayoutAccount(null);
+      }
+    } catch {
+      // Transient network error while resuming/backgrounding
     }
   }, [sb, firebaseUser?.uid, activeRole]);
 
@@ -1594,60 +1634,64 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
   // Notifications
   const refreshNotifications = useCallback(async () => {
     if (!sb || !firebaseUser?.uid) return;
-    const { data, error } = await sb
-      .from('notifications')
-      .select('*')
-      .eq('recipient_id', firebaseUser.uid)
-      .order('created_at', { ascending: false })
-      .limit(50);
-    if (!error && data) {
-      const list = data.map(mapNotificationRow);
-      if (initialNotifBootedRef.current) {
-        const newlyArrived = list.find((n) => !seenNotifIdsRef.current[n.id] && !n.read);
-        if (newlyArrived) {
-          const isInForeground = appStateRef.current === 'active';
-          if (isInForeground) {
-            // Never show the "New message" live notification banner while the user is inside the app
-            if (newlyArrived.type !== 'message') {
-              setLiveNotificationBanner(newlyArrived);
-            }
-          } else if (
-            Platform.OS !== 'web' &&
-            !scheduledLocalNotifIdsRef.current[newlyArrived.id]
-          ) {
-            // Ensure out-of-app notifications appear in the top OS shade even if remote FCM token wasn't available
-            scheduledLocalNotifIdsRef.current[newlyArrived.id] = true;
-            void Notifications.scheduleNotificationAsync({
-              identifier: newlyArrived.id,
-              content: {
-                title: newlyArrived.title || 'Cherry',
-                body: newlyArrived.body,
-                sound: (newlyArrived.type as string) === 'call' ? 'cherry_ringtone.wav' : true,
-                priority: Notifications.AndroidNotificationPriority.MAX,
-                data: {
-                  type: newlyArrived.type,
-                  conversationId: newlyArrived.relatedConversationId ?? undefined,
-                  bookingId: newlyArrived.relatedBookingId ?? undefined,
+    try {
+      const { data, error } = await sb
+        .from('notifications')
+        .select('*')
+        .eq('recipient_id', firebaseUser.uid)
+        .order('created_at', { ascending: false })
+        .limit(50);
+      if (!error && data) {
+        const list = data.map(mapNotificationRow);
+        if (initialNotifBootedRef.current) {
+          const newlyArrived = list.find((n) => !seenNotifIdsRef.current[n.id] && !n.read);
+          if (newlyArrived) {
+            const isInForeground = appStateRef.current === 'active';
+            if (isInForeground) {
+              // Never show the "New message" live notification banner while the user is inside the app
+              if (newlyArrived.type !== 'message') {
+                setLiveNotificationBanner(newlyArrived);
+              }
+            } else if (
+              Platform.OS !== 'web' &&
+              !scheduledLocalNotifIdsRef.current[newlyArrived.id]
+            ) {
+              // Ensure out-of-app notifications appear in the top OS shade even if remote FCM token wasn't available
+              scheduledLocalNotifIdsRef.current[newlyArrived.id] = true;
+              void Notifications.scheduleNotificationAsync({
+                identifier: newlyArrived.id,
+                content: {
+                  title: newlyArrived.title || 'Cherry',
+                  body: newlyArrived.body,
+                  sound: (newlyArrived.type as string) === 'call' ? 'cherry_ringtone.wav' : true,
+                  priority: Notifications.AndroidNotificationPriority.MAX,
+                  data: {
+                    type: newlyArrived.type,
+                    conversationId: newlyArrived.relatedConversationId ?? undefined,
+                    bookingId: newlyArrived.relatedBookingId ?? undefined,
+                  },
+                  ...(Platform.OS === 'android'
+                    ? {
+                        channelId:
+                          newlyArrived.type === 'message'
+                            ? 'messages_v2'
+                            : (newlyArrived.type as string) === 'call'
+                            ? 'calls_v5'
+                            : 'bookings_v2',
+                      }
+                    : {}),
                 },
-                ...(Platform.OS === 'android'
-                  ? {
-                      channelId:
-                        newlyArrived.type === 'message'
-                          ? 'messages_v2'
-                          : (newlyArrived.type as string) === 'call'
-                          ? 'calls_v5'
-                          : 'bookings_v2',
-                    }
-                  : {}),
-              },
-              trigger: null,
-            }).catch(() => {});
+                trigger: null,
+              }).catch(() => {});
+            }
           }
         }
+        for (const n of list) seenNotifIdsRef.current[n.id] = true;
+        initialNotifBootedRef.current = true;
+        setNotifications(list);
       }
-      for (const n of list) seenNotifIdsRef.current[n.id] = true;
-      initialNotifBootedRef.current = true;
-      setNotifications(list);
+    } catch {
+      // Transient network error while resuming/backgrounding
     }
   }, [sb, firebaseUser?.uid]);
 
@@ -1673,21 +1717,25 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
   // Swipes
   const refreshSwipes = useCallback(async () => {
     if (!sb || !firebaseUser?.uid) return;
-    const { data, error } = await sb
-      .from('swipes')
-      .select('*')
-      .eq('client_id', firebaseUser.uid)
-      .limit(200);
-    if (!error && data) {
-      setSwipes(
-        data.map((row) => ({
-          id: String(row.id || ''),
-          clientId: String(row.client_id || ''),
-          providerId: String(row.provider_id || ''),
-          direction: row.direction === 'right' ? 'right' : 'left',
-          createdAt: String(row.created_at || new Date().toISOString()),
-        }))
-      );
+    try {
+      const { data, error } = await sb
+        .from('swipes')
+        .select('*')
+        .eq('client_id', firebaseUser.uid)
+        .limit(200);
+      if (!error && data) {
+        setSwipes(
+          data.map((row) => ({
+            id: String(row.id || ''),
+            clientId: String(row.client_id || ''),
+            providerId: String(row.provider_id || ''),
+            direction: row.direction === 'right' ? 'right' : 'left',
+            createdAt: String(row.created_at || new Date().toISOString()),
+          }))
+        );
+      }
+    } catch {
+      // Transient network error while resuming/backgrounding
     }
   }, [sb, firebaseUser?.uid]);
 
@@ -1709,27 +1757,31 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
       setProviderReviews([]);
       return;
     }
-    const { data, error } = await sb
-      .from('provider_reviews')
-      .select('*')
-      .eq('provider_id', targetReviewProviderId)
-      .eq('verified_booking', true)
-      .order('created_at', { ascending: false })
-      .limit(30);
-    if (!error && data) {
-      setProviderReviews(
-        data.map((row) => ({
-          id: String(row.id || ''),
-          clientId: String(row.client_id || ''),
-          providerId: String(row.provider_id || targetReviewProviderId),
-          clientName: String(row.client_name || 'Member'),
-          rating: Number(row.rating || 5),
-          date: String(row.created_at || new Date().toISOString()).slice(0, 10),
-          comment: String(row.comment || ''),
-          serviceTitle: String(row.service_title || ''),
-          verifiedBooking: Boolean(row.verified_booking),
-        }))
-      );
+    try {
+      const { data, error } = await sb
+        .from('provider_reviews')
+        .select('*')
+        .eq('provider_id', targetReviewProviderId)
+        .eq('verified_booking', true)
+        .order('created_at', { ascending: false })
+        .limit(30);
+      if (!error && data) {
+        setProviderReviews(
+          data.map((row) => ({
+            id: String(row.id || ''),
+            clientId: String(row.client_id || ''),
+            providerId: String(row.provider_id || targetReviewProviderId),
+            clientName: String(row.client_name || 'Member'),
+            rating: Number(row.rating || 5),
+            date: String(row.created_at || new Date().toISOString()).slice(0, 10),
+            comment: String(row.comment || ''),
+            serviceTitle: String(row.service_title || ''),
+            verifiedBooking: Boolean(row.verified_booking),
+          }))
+        );
+      }
+    } catch {
+      // Transient network error while resuming/backgrounding
     }
   }, [sb, targetReviewProviderId]);
 
@@ -1765,18 +1817,22 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
       setMySubmittedReviews({});
       return;
     }
-    const { data, error } = await sb
-      .from('provider_reviews')
-      .select('id, rating')
-      .eq('client_id', uid)
-      .limit(200);
-    if (!error && data) {
-      const next: Record<string, number> = {};
-      for (const row of data) {
-        const id = String(row.id || '');
-        if (id) next[id] = Number(row.rating || 5);
+    try {
+      const { data, error } = await sb
+        .from('provider_reviews')
+        .select('id, rating')
+        .eq('client_id', uid)
+        .limit(200);
+      if (!error && data) {
+        const next: Record<string, number> = {};
+        for (const row of data) {
+          const id = String(row.id || '');
+          if (id) next[id] = Number(row.rating || 5);
+        }
+        setMySubmittedReviews(next);
       }
-      setMySubmittedReviews(next);
+    } catch {
+      // Transient network error while resuming/backgrounding
     }
   }, [sb, firebaseUser?.uid]);
 
@@ -1791,17 +1847,21 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
   // Reports
   const refreshReports = useCallback(async () => {
     if (!sb || !firebaseUser?.uid) return;
-    const req =
-      isSystemAdmin && adminViewActive
-        ? sb.from('reports').select('*').order('created_at', { ascending: false }).limit(100)
-        : sb
-            .from('reports')
-            .select('*')
-            .eq('reporter_id', firebaseUser.uid)
-            .order('created_at', { ascending: false })
-            .limit(30);
-    const { data, error } = await req;
-    if (!error && data) setReports(data.map(mapReportRow));
+    try {
+      const req =
+        isSystemAdmin && adminViewActive
+          ? sb.from('reports').select('*').order('created_at', { ascending: false }).limit(100)
+          : sb
+              .from('reports')
+              .select('*')
+              .eq('reporter_id', firebaseUser.uid)
+              .order('created_at', { ascending: false })
+              .limit(30);
+      const { data, error } = await req;
+      if (!error && data) setReports(data.map(mapReportRow));
+    } catch {
+      // Transient network error while resuming/backgrounding
+    }
   }, [sb, firebaseUser?.uid, isSystemAdmin, adminViewActive]);
 
   useEffect(() => {
@@ -1824,14 +1884,18 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
       setSuspensionAppeals([]);
       return;
     }
-    const query = sb
-      .from('suspension_appeals')
-      .select('*')
-      .order('created_at', { ascending: false })
-      .limit(200);
-    const { data, error } =
-      isSystemAdmin && adminViewActive ? await query : await query.eq('user_id', firebaseUser.uid).limit(20);
-    if (!error && data) setSuspensionAppeals(data.map(mapSuspensionAppealRow));
+    try {
+      const query = sb
+        .from('suspension_appeals')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(200);
+      const { data, error } =
+        isSystemAdmin && adminViewActive ? await query : await query.eq('user_id', firebaseUser.uid).limit(20);
+      if (!error && data) setSuspensionAppeals(data.map(mapSuspensionAppealRow));
+    } catch {
+      // Transient network error while resuming/backgrounding
+    }
   }, [sb, firebaseUser?.uid, isSystemAdmin, adminViewActive]);
 
   useEffect(() => {
@@ -1857,8 +1921,12 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
       setAllUsers([]);
       return;
     }
-    const { data, error } = await sb.from('users').select('*').limit(100);
-    if (!error && data) setAllUsers(data.map(mapUserRow));
+    try {
+      const { data, error } = await sb.from('users').select('*').limit(100);
+      if (!error && data) setAllUsers(data.map(mapUserRow));
+    } catch {
+      // Transient network error while resuming/backgrounding
+    }
   }, [sb, isSystemAdmin, adminViewActive]);
 
   useEffect(() => {
@@ -1884,59 +1952,63 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
     const uid = firebaseUser.uid;
 
     const refreshCalls = async () => {
-      const { data } = await sb
-        .from('calls')
-        .select('*')
-        .or(`callee_id.eq.${uid},caller_id.eq.${uid}`)
-        .in('status', ['ringing', 'connected'])
-        .order('created_at', { ascending: false })
-        .limit(5);
+      try {
+        const { data } = await sb
+          .from('calls')
+          .select('*')
+          .or(`callee_id.eq.${uid},caller_id.eq.${uid}`)
+          .in('status', ['ringing', 'connected'])
+          .order('created_at', { ascending: false })
+          .limit(5);
 
-      const now = Date.now();
-      const freshRinging = (data || []).find((row) => {
-        if (row.callee_id !== uid || row.status !== 'ringing') return false;
-        const createdMs = Date.parse(String(row.created_at || ''));
-        return Number.isNaN(createdMs) || now - createdMs < 65_000;
-      });
+        const now = Date.now();
+        const freshRinging = (data || []).find((row) => {
+          if (row.callee_id !== uid || row.status !== 'ringing') return false;
+          const createdMs = Date.parse(String(row.created_at || ''));
+          return Number.isNaN(createdMs) || now - createdMs < 65_000;
+        });
 
-      if (freshRinging) {
-        const ringingInvite = mapCallInviteRow(freshRinging);
-        setIncomingCall(ringingInvite);
-        if (
-          appStateRef.current !== 'active' &&
-          !scheduledCallNotifRef.current[freshRinging.id]
-        ) {
-          scheduledCallNotifRef.current[freshRinging.id] = true;
-          void Notifications.scheduleNotificationAsync({
-            identifier: `call_${freshRinging.id}`,
-            content: {
-              title: `Incoming ${freshRinging.mode === 'video' ? 'Video' : 'Voice'} Call`,
-              body: `${freshRinging.caller_name || 'Companion'} is calling you on Cherry...`,
-              data: { type: 'call', conversationId: freshRinging.conversation_id },
-              sound: 'cherry_ringtone.wav',
-              priority: Notifications.AndroidNotificationPriority.MAX,
-              ...(Platform.OS === 'android' ? { channelId: 'calls_v5' } : {}),
-            },
-            trigger: null,
-          }).then((notifId) => {
-            activeCallNotifIdRef.current = notifId;
-          }).catch(() => {});
+        if (freshRinging) {
+          const ringingInvite = mapCallInviteRow(freshRinging);
+          setIncomingCall(ringingInvite);
+          if (
+            appStateRef.current !== 'active' &&
+            !scheduledCallNotifRef.current[freshRinging.id]
+          ) {
+            scheduledCallNotifRef.current[freshRinging.id] = true;
+            void Notifications.scheduleNotificationAsync({
+              identifier: `call_${freshRinging.id}`,
+              content: {
+                title: `Incoming ${freshRinging.mode === 'video' ? 'Video' : 'Voice'} Call`,
+                body: `${freshRinging.caller_name || 'Companion'} is calling you on Cherry...`,
+                data: { type: 'call', conversationId: freshRinging.conversation_id },
+                sound: 'cherry_ringtone.wav',
+                priority: Notifications.AndroidNotificationPriority.MAX,
+                ...(Platform.OS === 'android' ? { channelId: 'calls_v5' } : {}),
+              },
+              trigger: null,
+            }).then((notifId) => {
+              activeCallNotifIdRef.current = notifId;
+            }).catch(() => {});
+          }
+        } else {
+          setIncomingCall(null);
+          if (activeCallNotifIdRef.current) {
+            const notifId = activeCallNotifIdRef.current;
+            activeCallNotifIdRef.current = null;
+            void Notifications.dismissNotificationAsync(notifId).catch(() => {});
+          }
         }
-      } else {
-        setIncomingCall(null);
-        if (activeCallNotifIdRef.current) {
-          const notifId = activeCallNotifIdRef.current;
-          activeCallNotifIdRef.current = null;
-          void Notifications.dismissNotificationAsync(notifId).catch(() => {});
-        }
+
+        const currentActive = (data || []).find(
+          (row) =>
+            (row.status === 'connected' || (row.caller_id === uid && row.status === 'ringing')) &&
+            Date.now() - Date.parse(String(row.created_at || '')) < 3_600_000
+        );
+        setActiveCall(currentActive ? mapCallInviteRow(currentActive) : null);
+      } catch {
+        // Transient network error while resuming/backgrounding
       }
-
-      const currentActive = (data || []).find(
-        (row) =>
-          (row.status === 'connected' || (row.caller_id === uid && row.status === 'ringing')) &&
-          Date.now() - Date.parse(String(row.created_at || '')) < 3_600_000
-      );
-      setActiveCall(currentActive ? mapCallInviteRow(currentActive) : null);
     };
 
     void refreshCalls();
@@ -2165,9 +2237,13 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
     if (Platform.OS === 'web' || !sb || !authReady || !firebaseUser?.uid || needsOnboarding) return;
     let cancelled = false;
     let registering = false;
+    let lastRegisteredAt = 0;
 
-    const registerPushToken = async () => {
+    const registerPushToken = async (force = false) => {
       if (cancelled || registering) return;
+      if (!force && expoPushTokenRef.current && Date.now() - lastRegisteredAt < 5 * 60_000) {
+        return;
+      }
       registering = true;
       try {
         await ensureAndroidNotificationChannels();
@@ -2189,6 +2265,7 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
         });
         if (cancelled) return;
         expoPushTokenRef.current = tokenResponse.data;
+        lastRegisteredAt = Date.now();
         const { error } = await sb.from('push_tokens').upsert(
           {
             user_id: firebaseUser.uid,
@@ -2206,12 +2283,12 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
       }
     };
 
-    void registerPushToken();
+    void registerPushToken(true);
 
     const appStateSubscription = AppState.addEventListener('change', (nextState) => {
       // Users can grant notification permission in system Settings while Cherry
-      // is backgrounded. Retry token registration when they return.
-      if (nextState === 'active') void registerPushToken();
+      // is backgrounded. Retry token registration when they return (throttled).
+      if (nextState === 'active') void registerPushToken(false);
     });
 
     return () => {
@@ -2220,9 +2297,16 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
     };
   }, [sb, authReady, firebaseUser?.uid, needsOnboarding]);
 
+  const handledNotifResponseIdsRef = useRef<Record<string, boolean>>({});
+
   useEffect(() => {
     if (Platform.OS === 'web' || !authReady || !firebaseUser?.uid) return;
     const handleResponse = (response: Notifications.NotificationResponse) => {
+      const responseId = response?.notification?.request?.identifier;
+      if (responseId) {
+        if (handledNotifResponseIdsRef.current[responseId]) return;
+        handledNotifResponseIdsRef.current[responseId] = true;
+      }
       const data = response.notification.request.content.data || {};
       const conversationId = data.conversationId;
       const bookingId = data.bookingId;
@@ -2255,9 +2339,11 @@ export function MobileCherryProvider({ children }: { children: React.ReactNode }
       }
     };
     const subscription = Notifications.addNotificationResponseReceivedListener(handleResponse);
-    void Notifications.getLastNotificationResponseAsync().then((response) => {
-      if (response) handleResponse(response);
-    });
+    void Notifications.getLastNotificationResponseAsync()
+      .then((response) => {
+        if (response) handleResponse(response);
+      })
+      .catch(() => {});
     return () => subscription.remove();
   }, [authReady, firebaseUser?.uid, activeRole, navigateProvider, navigateAdmin, navigateClient]);
 

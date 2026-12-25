@@ -264,8 +264,13 @@ export function ClientHomeScreen({
               </Text>
               <Text style={styles.bookingAlertMeta} numberOfLines={1}>
                 {formatDate(nextBooking.date)} · {formatTime12h(nextBooking.time)} ·{' '}
-                <Text style={{ color: BOOKING_STATUS_META[nextBooking.status].color, fontWeight: '700' }}>
-                  {BOOKING_STATUS_META[nextBooking.status].label}
+                <Text
+                  style={{
+                    color: (BOOKING_STATUS_META[nextBooking.status] ?? BOOKING_STATUS_META.pending).color,
+                    fontWeight: '700',
+                  }}
+                >
+                  {(BOOKING_STATUS_META[nextBooking.status] ?? BOOKING_STATUS_META.pending).label}
                 </Text>
                 {activeBookings.length > 1 ? ` · +${activeBookings.length - 1} more` : ''}
               </Text>
